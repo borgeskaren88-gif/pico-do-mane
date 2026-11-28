@@ -2,7 +2,7 @@ import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import { nomeCookie, papelDaSessao } from '../../../lib/auth';
 import { bancoDaSessao } from '../../../lib/negocioAtual';
-import { disponibilidadeCardapio, aplicarBaixasVendas, aplicarMovimentoItem, qtdNaUnidadeDoItem } from '../../../lib/estoque';
+import { disponibilidadeCardapio, aplicarBaixasVendas, aplicarMovimentoItem, qtdNaUnidadeDoItem, ingredientesDoSabor } from '../../../lib/estoque';
 import { num, limparNome, fiadoDaVenda, abertoDaVenda, brl, diaOperacional } from '../../../lib/util';
 import { precoAgora, promoValeAgora } from '../../../lib/promocao';
 import { fiadoEmAberto, situacaoFiado } from '../../../lib/clientes';
@@ -140,14 +140,14 @@ function montarItem(cardapio, pedido) {
       .filter((x) => x.n > 0);
     const soma = escolhidos.reduce((a, x) => a + x.n, 0);
     if (soma !== totalSab) return { erro: `Escolha ${totalSab} no total (você marcou ${soma}).`, status: 400 };
-    extras = escolhidos.map((x) => ({ estoqueId: String(x.s.estoqueId), qtd: qStr(num(x.s.qtd) * x.n), unidade: String(x.s.unidade || '') }));
+    extras = escolhidos.flatMap((x) => ingredientesDoSabor(x.s).map((g) => ({ estoqueId: g.estoqueId, qtd: qStr(num(g.qtd) * x.n), unidade: String(g.unidade || '') })));
     sabor = escolhidos.map((x) => `${x.n} ${x.s.nome}`).join(', ');
     mergeKey = null; // cada distribuição é uma linha própria (nunca junta)
   } else if (temSabores) {
     const s = prod.sabores.find((x) => (x.nome || '').trim().toLowerCase() === saborNome.trim().toLowerCase());
     if (!s) return { erro: 'Escolha o sabor.', status: 400 };
     sabor = s.nome;
-    extras = [{ estoqueId: String(s.estoqueId), qtd: String(s.qtd), unidade: String(s.unidade || '') }];
+    extras = ingredientesDoSabor(s).map((g) => ({ estoqueId: g.estoqueId, qtd: String(g.qtd), unidade: String(g.unidade || '') }));
     mergeKey = sabor;
   }
   // Adicionais pagos (ex.: açaí + granola + leite condensado). Cada um soma o
@@ -761,7 +761,7 @@ export async function POST(request) {
       const extras = [];
       if (saborNome && Array.isArray(prod?.sabores)) {
         const sv = prod.sabores.find((x) => (x.nome || '').trim().toLowerCase() === saborNome.trim().toLowerCase());
-        if (sv && sv.estoqueId) extras.push({ estoqueId: String(sv.estoqueId), qtd: sv.qtd, unidade: sv.unidade || '' });
+        if (sv) for (const g of ingredientesDoSabor(sv)) extras.push({ estoqueId: g.estoqueId, qtd: g.qtd, unidade: g.unidade || '' });
       }
 
       const novoEstoque = estoque.slice();

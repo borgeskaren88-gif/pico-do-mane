@@ -72,6 +72,10 @@ export default function Cardapio({ dados = [], onChange, estoque = [], categoria
   // açúcar) fica na ficha técnica normal do item.
   const addSabor = () => setNovo((f) => ({ ...f, sabores: [...(f.sabores || []), { nome: '', estoqueId: '', qtd: '', unidade: '' }] }));
   const setSabor = (i, patch) => setNovo((f) => ({ ...f, sabores: (f.sabores || []).map((s, j) => (j === i ? { ...s, ...patch } : s)) }));
+  // OUTRA FRUTA NO MESMO SABOR (maracujá COM limão): `mais` leva as frutas extras.
+  const addMais = (i) => setNovo((f) => ({ ...f, sabores: (f.sabores || []).map((s, j) => (j === i ? { ...s, mais: [...(s.mais || []), { estoqueId: '', qtd: '', unidade: '' }] } : s)) }));
+  const setMais = (i, k, patch) => setNovo((f) => ({ ...f, sabores: (f.sabores || []).map((s, j) => (j === i ? { ...s, mais: (s.mais || []).map((m, n) => (n === k ? { ...m, ...patch } : m)) } : s)) }));
+  const removerMais = (i, k) => setNovo((f) => ({ ...f, sabores: (f.sabores || []).map((s, j) => (j === i ? { ...s, mais: (s.mais || []).filter((_, n) => n !== k) } : s)) }));
   const removerSabor = (i) => setNovo((f) => ({ ...f, sabores: (f.sabores || []).filter((_, j) => j !== i) }));
 
   // Adicionais pagos (ex.: açaí + granola, leite condensado…). Cada um tem o
@@ -102,7 +106,11 @@ export default function Cardapio({ dados = [], onChange, estoque = [], categoria
       if (typeof window !== 'undefined' && !window.confirm(`Já existe um item chamado "${nomeLimpo}" no cardápio. Quer mesmo criar outro igual?`)) return;
     }
     const saboresLimpos = (novo.sabores || [])
-      .map((s) => ({ nome: limparNome(s.nome), estoqueId: String(s.estoqueId || ''), qtd: String(s.qtd || ''), unidade: String(s.unidade || '') }))
+      .map((s) => {
+        const base = { nome: limparNome(s.nome), estoqueId: String(s.estoqueId || ''), qtd: String(s.qtd || ''), unidade: String(s.unidade || '') };
+        const mais = (s.mais || []).map((m) => ({ estoqueId: String(m.estoqueId || ''), qtd: String(m.qtd || ''), unidade: String(m.unidade || '') })).filter((m) => m.estoqueId && num(m.qtd) > 0);
+        return mais.length ? { ...base, mais } : base;
+      })
       .filter((s) => s.nome && s.estoqueId && num(s.qtd) > 0);
     // Total de escolhas por sabor (combo): >0 = o garçom distribui N unidades
     // entre os sabores (ex.: 5 energéticos = 3 Tropical + 2 Melancia). Vazio/0 =
@@ -351,6 +359,33 @@ export default function Cardapio({ dados = [], onChange, estoque = [], categoria
                   </div>
                 );
               })()}
+
+              {/* MARACUJÁ COM LIMÃO: um sabor que leva mais de uma fruta. */}
+              {(s.mais || []).map((m, k) => {
+                const itM = estoque.find((x) => x && x.id === m.estoqueId);
+                const convM = itM && m.unidade && num(m.qtd) > 0 ? conversaoDaReceita(m.unidade, itM) : null;
+                return (
+                  <div key={k} data-fruta-extra style={{ borderTop: `1px dashed ${C.line}`, paddingTop: 8, marginTop: 4 }}>
+                    <Field label="Mais uma fruta neste sabor (do estoque)">
+                      <select value={m.estoqueId} onChange={(e) => setMais(i, k, { estoqueId: e.target.value })} style={{ ...inputStyle, appearance: 'none' }}>
+                        <option value="">Selecione…</option>
+                        {estoqueOrdenado.map((it) => <option key={it.id} value={it.id}>{it.nome} ({it.unidade})</option>)}
+                      </select>
+                    </Field>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                      <Field label="Quantidade"><NumInput value={m.qtd} onChange={(v) => setMais(i, k, { qtd: v })} /></Field>
+                      <Field label="Unidade"><Select value={m.unidade} onChange={(v) => setMais(i, k, { unidade: v })} options={UNIDADES} /></Field>
+                    </div>
+                    {convM && !convM.ok && (
+                      <div style={{ fontSize: 11.5, color: C.amber, lineHeight: 1.45, marginBottom: 6 }}>
+                        Não dá pra converter <b>{m.unidade}</b> para <b>{itM.unidade}</b> ({itM.nome}). Preenche o conteúdo no Estoque — senão a conta vira chute.
+                      </div>
+                    )}
+                    <button onClick={() => removerMais(i, k)} style={{ background: 'none', border: 'none', color: C.red, cursor: 'pointer', fontSize: 12, fontWeight: 700, padding: '2px 0' }}>Tirar esta fruta</button>
+                  </div>
+                );
+              })}
+              <div style={{ marginBottom: 4 }}><Btn kind="ghost" small onClick={() => addMais(i)}>+ Outra fruta neste sabor (ex.: maracujá com limão)</Btn></div>
 
               <button onClick={() => removerSabor(i)} style={{ background: 'none', border: 'none', color: C.red, cursor: 'pointer', fontSize: 12, fontWeight: 700, padding: '4px 0' }}>Remover sabor</button>
             </div>
