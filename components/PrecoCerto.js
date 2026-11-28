@@ -2,7 +2,7 @@
 import React, { useMemo, useState, useEffect } from 'react';
 import { C, Card, Btn, Field, TextInput, NumInput, Select, Empty, PageTitle, Label } from './ui';
 import { brl, num, todayISO, ymOf, uid } from '../lib/util';
-import { custoDaFicha, custoDosSabores, tamanhoQueResolve, comprasComCustoEstranho } from '../lib/estoque';
+import { custoDaFicha, custoDosSabores, tamanhoQueResolve, comprasComCustoEstranho, ingredientesDoSabor } from '../lib/estoque';
 import { CMV_BOM, CMV_ATENCAO, estoqueNoMes} from '../lib/cmv';
 import { rateioDoMes, mesFechadoAnterior } from '../lib/rateio';
 
@@ -139,7 +139,7 @@ export default function PrecoCerto({ cardapio = [], fichas = [], estoque = [], c
     const ids = new Set();
     if (modo === 'cardapio' && item) {
       for (const f of (fichaPorId.get(item.id) || [])) if (f && f.estoqueId) ids.add(f.estoqueId);
-      for (const sb of (item.sabores || [])) if (sb && sb.estoqueId) ids.add(sb.estoqueId);
+      for (const sb of (item.sabores || [])) for (const g of ingredientesDoSabor(sb)) ids.add(g.estoqueId);
     }
     if (!ids.size) return [];
     const soDesteProduto = estoque.filter((it) => it && ids.has(it.id));
