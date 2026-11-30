@@ -2,7 +2,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { C, Card, Btn, TextInput, inputStyle } from './ui';
 import { todayISO, addDays, weekday, fmtDate, ymOf } from '../lib/util';
-import { semanaSegunda, posNaSemana, LETRAS_SEMANA_SEG, diasDoEvento, agruparSemana, bolinhas, faixasDaSemana, iconeDoEvento } from '../lib/agendaSemana';
+import { SEM_ABREV, semanaSegunda, posNaSemana, LETRAS_SEMANA_SEG, diasDoEvento, agruparSemana, bolinhas, faixasDaSemana, iconeDoEvento } from '../lib/agendaSemana';
 import IconeAgenda from './IconeAgenda';
 
 const MESES_LONGOS = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
@@ -37,6 +37,11 @@ export default function AgendaMes() {
   const [evHora, setEvHora] = useState('19:00');
   // Último dia, quando o compromisso dura vários dias (vazio = um dia só).
   const [evAte, setEvAte] = useState('');
+  // Como ela quer ver a semana: 'grupos' (por período, como na foto) ou 'lista'
+  // (dia a dia). Fica lembrado neste aparelho.
+  const [visao, setVisao] = useState('grupos');
+  useEffect(() => { try { const v = localStorage.getItem('picoos-agenda-visao'); if (v === 'lista' || v === 'grupos') setVisao(v); } catch { /* ignora */ } }, []);
+  const escolherVisao = (v) => { setVisao(v); try { localStorage.setItem('picoos-agenda-visao', v); } catch { /* ignora */ } };
   const [evDiaTodo, setEvDiaTodo] = useState(false);
   const [salvandoEv, setSalvandoEv] = useState(false);
   const [evErro, setEvErro] = useState('');
@@ -190,84 +195,57 @@ export default function AgendaMes() {
   const etiquetaEvento = (ev) => (ev.periodo ? `dia ${ev.periodo.i} de ${ev.periodo.n}` : ev.reserva ? 'Mesa reservada' : ehBoleto(ev) ? 'A pagar' : ev.tarefa ? 'Tarefa' : ev.diaTodo ? 'Dia todo' : ev.proprio ? 'Compromisso' : ev.inicio.slice(11, 16));
   const horaEvento = (ev) => (ev.diaTodo || !ev.inicio || ev.inicio.length < 16 ? '' : ev.inicio.slice(11, 16));
 
-  // A lista do dia em forma de linha do tempo: bolinha, fio ligando e o cartão
-  // colorido — dá pra ver a sequência do dia sem ler tudo.
+  // A lista do dia, COMPACTA: um cartão baixo por compromisso, com o "feito"
+  // num botão redondo à esquerda e o editar/apagar miúdo à direita. Antes cada
+  // um ocupava três linhas (etiqueta, título, botões) e um dia com cinco coisas
+  // virava uma tela inteira de rolagem.
   const listaDoDia = (dia) => {
     const evs = porDia.get(dia) || [];
     if (!evs.length) {
       return (
-        <div style={{ textAlign: 'center', padding: '22px 10px', border: `1px dashed ${C.line}`, borderRadius: 14, color: C.faint, fontSize: 13, lineHeight: 1.5 }}>
-          Nada marcado {dia === hoje ? 'pra hoje' : 'nesse dia'}.<br />
-          <span style={{ fontSize: 12 }}>Toque em “+ Novo compromisso” pra marcar.</span>
+        <div style={{ textAlign: 'center', padding: '14px 10px', border: `1px dashed ${C.line}`, borderRadius: 12, color: C.faint, fontSize: 13, lineHeight: 1.5 }}>
+          Nada marcado {dia === hoje ? 'pra hoje' : 'nesse dia'}.
         </div>
       );
     }
     return (
-      <div>
-        {evs.map((ev, idx) => {
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+        {evs.map((ev) => {
           const cor = corEvento(ev);
-          const ultimo = idx === evs.length - 1;
+          const hora = horaEvento(ev);
+          const etiqueta = etiquetaEvento(ev);
+          const podeOk = (ev.tarefa && !ehBoleto(ev)) || ev.proprio;
           return (
-            <div key={ev.idDia || ev.id} style={{ display: 'flex', gap: 11, alignItems: 'stretch' }}>
-              {/* trilho: bolinha do evento + fio até o próximo */}
-              <div style={{ width: 18, display: 'flex', flexDirection: 'column', alignItems: 'center', flexShrink: 0, paddingTop: 14 }}>
-                <span style={{
-                  width: 14, height: 14, borderRadius: 999, flexShrink: 0,
-                  background: ev.concluida ? cor : 'transparent', border: `3px solid ${cor}`,
-                }} />
-                {!ultimo && <span style={{ flex: 1, width: 2, background: C.line, borderRadius: 2, marginTop: 4 }} />}
-              </div>
-              <div style={{
-                flex: 1, minWidth: 0, marginBottom: ultimo ? 0 : 10, borderRadius: 14, padding: '11px 14px',
-                background: `color-mix(in srgb, ${cor} 13%, transparent)`,
-                borderLeft: `3px solid ${cor}`, opacity: ev.concluida ? 0.7 : 1,
-              }}>
+            <div key={ev.idDia || ev.id} data-cartao-dia style={{
+              display: 'flex', gap: 10, alignItems: 'center', borderRadius: 12, padding: '8px 10px 8px 11px',
+              background: `color-mix(in srgb, ${cor} 11%, transparent)`, borderLeft: `3px solid ${cor}`, opacity: ev.concluida ? 0.7 : 1,
+            }}>
+              {podeOk && (
+                <button onClick={() => alternarTarefaAg(ev)} disabled={concluindo === ev.id} aria-label={ev.concluida ? 'Desmarcar' : 'Marcar como feito'} title={ev.concluida ? 'Desmarcar' : 'Marcar como feito'}
+                  style={{ flexShrink: 0, width: 28, height: 28, borderRadius: 999, border: `2px solid ${cor}`, background: ev.concluida ? cor : 'transparent', color: '#fff', fontSize: 14, fontWeight: 900, lineHeight: 1, cursor: 'pointer', padding: 0 }}>
+                  {concluindo === ev.id ? '…' : ev.concluida ? '✓' : ''}
+                </button>
+              )}
+              <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: 11.5, fontWeight: 700, color: cor, fontVariantNumeric: 'tabular-nums', display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <IconeAgenda nome={iconeDoEvento(ev)} size={14} />
-                  {horaEvento(ev) || etiquetaEvento(ev)}
+                  <IconeAgenda nome={iconeDoEvento(ev)} size={13} />
+                  {hora || etiqueta}{hora && etiqueta && etiqueta !== hora ? <span style={{ opacity: 0.8 }}> · {etiqueta}</span> : null}
                 </div>
-                <div style={{ fontSize: 14.5, fontWeight: 800, color: C.text, lineHeight: 1.35, margin: '3px 0 7px', textDecoration: ev.concluida ? 'line-through' : 'none', overflowWrap: 'anywhere' }}>
+                <div style={{ fontSize: 14.5, fontWeight: 800, color: C.text, lineHeight: 1.3, marginTop: 1, textDecoration: ev.concluida ? 'line-through' : 'none', overflowWrap: 'anywhere' }}>
                   {ev.titulo}
-                  {ev.obs ? <span style={{ display: 'block', fontSize: 12, fontWeight: 500, color: C.faint, marginTop: 3, lineHeight: 1.45 }}>{ev.obs}</span> : null}
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                  {/* A etiqueta só aparece quando o alto do cartão mostra a hora;
-                      senão ela repetia exatamente o que já está escrito em cima. */}
-                  {horaEvento(ev) && (
-                    <span style={{ fontSize: 11, fontWeight: 800, color: cor, background: `color-mix(in srgb, ${cor} 20%, transparent)`, borderRadius: 999, padding: '3px 10px' }}>
-                      {etiquetaEvento(ev)}
-                    </span>
-                  )}
-                  {/* Mudar o que ficou errado. Antes daqui só dava pra APAGAR
-                      e marcar de novo — e remarcar do zero perde o que já
-                      estava certo e ainda cria um evento novo no Google, em vez
-                      de mover o que existe. */}
-                  {ev.proprio && (
-                    <button onClick={() => abrirEditar(ev)}
-                      style={{ marginLeft: 'auto', border: 'none', background: 'none', color: C.accent, fontSize: 12, fontWeight: 800, cursor: 'pointer', padding: '4px 2px', whiteSpace: 'nowrap' }}>
-                      editar
-                    </button>
-                  )}
-                  {ev.proprio && (
-                    <button onClick={() => apagarCompromisso(ev)} disabled={apagando === ev.id}
-                      style={{ border: 'none', background: 'none', color: C.faint, fontSize: 12, fontWeight: 800, cursor: 'pointer', padding: '4px 2px', whiteSpace: 'nowrap' }}>
-                      {apagando === ev.id ? '…' : 'apagar'}
-                    </button>
-                  )}
-                  {/* Mesa reservada não se edita aqui: ela é da tela de Reservas,
-                      onde tem nome, telefone e quantas pessoas. Dizer isso evita
-                      ela procurar um botão que não vai existir. */}
-                  {ev.reserva && (
-                    <span style={{ marginLeft: 'auto', fontSize: 11, color: C.faint, whiteSpace: 'nowrap' }}>muda em Reservas</span>
-                  )}
-                  {((ev.tarefa && !ehBoleto(ev)) || ev.proprio) && (
-                    <button onClick={() => alternarTarefaAg(ev)} disabled={concluindo === ev.id} title={ev.concluida ? 'Desmarcar' : 'Marcar como feito'}
-                      style={{ marginLeft: ev.proprio ? 0 : 'auto', border: `1px solid ${cor}`, background: ev.concluida ? cor : 'transparent', color: ev.concluida ? '#fff' : cor, borderRadius: 999, padding: '4px 13px', fontSize: 12, fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap' }}>
-                      {concluindo === ev.id ? '…' : ev.concluida ? '✓ feito' : 'ok'}
-                    </button>
-                  )}
+                  {ev.obs ? <span style={{ display: 'block', fontSize: 12, fontWeight: 500, color: C.faint, marginTop: 2, lineHeight: 1.4 }}>{ev.obs}</span> : null}
                 </div>
               </div>
+              {/* Mudar o que ficou errado — antes só dava pra apagar e marcar
+                  de novo, e remarcar do zero cria outro evento no Google. */}
+              {ev.proprio && (
+                <div style={{ flexShrink: 0, display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 1 }}>
+                  <button onClick={() => abrirEditar(ev)} style={{ border: 'none', background: 'none', color: C.accent, fontSize: 12, fontWeight: 800, cursor: 'pointer', padding: '3px 2px' }}>editar</button>
+                  <button onClick={() => apagarCompromisso(ev)} disabled={apagando === ev.id} style={{ border: 'none', background: 'none', color: C.faint, fontSize: 12, fontWeight: 800, cursor: 'pointer', padding: '3px 2px' }}>{apagando === ev.id ? '…' : 'apagar'}</button>
+                </div>
+              )}
+              {/* Mesa reservada não se edita aqui: ela é da tela de Reservas. */}
+              {ev.reserva && <span style={{ flexShrink: 0, fontSize: 10.5, color: C.faint, maxWidth: 70, textAlign: 'right', lineHeight: 1.25 }}>muda em Reservas</span>}
             </div>
           );
         })}
@@ -425,21 +403,32 @@ export default function AgendaMes() {
         {/* A SEMANA AGRUPADA POR PERÍODO — "Seg–Qua (2–4)" com a lista ao lado,
             "Qui (4)" com a viagem. É a visão de relance; o dia escolhido
             continua logo abaixo, com os botões de ok, editar e apagar. */}
-        {gruposDaSemana.length > 0 && (
-          <div data-semana-grupos style={{ marginBottom: 18, paddingBottom: 6 }}>
-            <div style={{ fontSize: 11, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '.1em', color: C.faint, marginBottom: 12 }}>Esta semana</div>
-            {gruposDaSemana.map((g, gi) => (
-              <div key={g.chave} data-grupo={g.chave} style={{ display: 'flex', gap: 14, alignItems: 'stretch', marginTop: gi ? 14 : 0, paddingTop: gi ? 14 : 0, borderTop: gi ? `1px solid ${C.hair}` : 'none' }}>
-                <button onClick={() => setDiaSel(g.ini)} style={{ flex: '0 0 78px', textAlign: 'left', background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: C.text, alignSelf: 'center' }}>
-                  <div data-grupo-rotulo style={{ fontSize: 15, fontWeight: 900, lineHeight: 1.2, letterSpacing: '-.01em' }}>{g.dias}</div>
-                  <div style={{ fontSize: 12, color: C.faint, fontWeight: 700, marginTop: 2 }}>{g.datas}</div>
+        {(gruposDaSemana.length > 0 || visao === 'lista') && (
+          <div data-semana-grupos={visao} style={{ marginBottom: 14 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 10 }}>
+              <div style={{ fontSize: 11, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '.1em', color: C.faint }}>Esta semana</div>
+              <div role="group" aria-label="Como ver a semana" style={{ display: 'flex', background: C.panel2, border: `1px solid ${C.line}`, borderRadius: 999, padding: 2, gap: 2 }}>
+                {[['grupos', 'Períodos'], ['lista', 'Lista']].map(([v, rot]) => (
+                  <button key={v} data-visao={v} onClick={() => escolherVisao(v)} aria-pressed={visao === v} style={{
+                    border: 'none', cursor: 'pointer', borderRadius: 999, padding: '4px 12px', fontSize: 11.5, fontWeight: 800,
+                    background: visao === v ? C.accent : 'transparent', color: visao === v ? '#06101F' : C.muted,
+                  }}>{rot}</button>
+                ))}
+              </div>
+            </div>
+
+            {visao === 'grupos' && gruposDaSemana.map((g, gi) => (
+              <div key={g.chave} data-grupo={g.chave} style={{ display: 'flex', gap: 11, alignItems: 'stretch', marginTop: gi ? 10 : 0, paddingTop: gi ? 10 : 0, borderTop: gi ? `1px solid ${C.hair}` : 'none' }}>
+                <button onClick={() => setDiaSel(g.ini)} style={{ flex: '0 0 66px', textAlign: 'left', background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: C.text, alignSelf: 'center' }}>
+                  <div data-grupo-rotulo style={{ fontSize: 14, fontWeight: 900, lineHeight: 1.2, letterSpacing: '-.01em' }}>{g.dias}</div>
+                  <div style={{ fontSize: 11.5, color: C.faint, fontWeight: 700, marginTop: 1 }}>{g.datas}</div>
                 </button>
                 <div style={{ width: 2, borderRadius: 2, background: C.accent, opacity: 0.55, flexShrink: 0 }} />
-                <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 10, padding: '2px 0' }}>
+                <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 7 }}>
                   {g.itens.map((ev) => (
-                    <button key={ev.id} data-item-grupo onClick={() => setDiaSel(g.ini)} style={{ display: 'flex', alignItems: 'center', gap: 12, background: 'none', border: 'none', padding: 0, cursor: 'pointer', textAlign: 'left', color: ev.concluida ? C.faint : C.text, minWidth: 0 }}>
-                      <span style={{ color: ev.concluida ? C.faint : C.accent, display: 'inline-flex', width: 26, height: 26, borderRadius: 8, alignItems: 'center', justifyContent: 'center', background: `color-mix(in srgb, ${C.accent} 12%, transparent)`, flexShrink: 0 }}><IconeAgenda nome={iconeDoEvento(ev)} size={16} /></span>
-                      <span style={{ fontSize: 14, fontWeight: 600, lineHeight: 1.35, overflowWrap: 'anywhere', textDecoration: ev.concluida ? 'line-through' : 'none' }}>
+                    <button key={ev.id} data-item-grupo onClick={() => setDiaSel(g.ini)} style={{ display: 'flex', alignItems: 'center', gap: 9, background: 'none', border: 'none', padding: 0, cursor: 'pointer', textAlign: 'left', color: ev.concluida ? C.faint : C.text, minWidth: 0 }}>
+                      <span style={{ color: ev.concluida ? C.faint : C.accent, display: 'inline-flex', width: 22, height: 22, borderRadius: 7, alignItems: 'center', justifyContent: 'center', background: `color-mix(in srgb, ${C.accent} 12%, transparent)`, flexShrink: 0 }}><IconeAgenda nome={iconeDoEvento(ev)} size={14} /></span>
+                      <span style={{ fontSize: 13.5, fontWeight: 600, lineHeight: 1.3, overflowWrap: 'anywhere', textDecoration: ev.concluida ? 'line-through' : 'none' }}>
                         {ev.titulo}
                         {horaEvento(ev) && g.ini === g.fim ? <span style={{ color: C.faint, fontWeight: 700 }}> · {horaEvento(ev)}</span> : null}
                       </span>
@@ -448,6 +437,51 @@ export default function AgendaMes() {
                 </div>
               </div>
             ))}
+
+            {/* A SEMANA EM LISTA, dia a dia: o número do dia à esquerda e, ao
+                lado, o que tem nele — uma linha por compromisso. Dia livre
+                ocupa uma linha só, pra a semana inteira caber numa olhada. */}
+            {visao === 'lista' && semana.map((d, i) => {
+              const evs = porDia.get(d) || [];
+              const ehH = d === hoje; const sel = d === diaSel;
+              // Compromisso de vários dias não se repete linha por linha: no
+              // primeiro dia aparece inteiro ("até Qua"), nos seguintes vira UMA
+              // linha ("continuam 4 do período"). Senão 4 compromissos × 3 dias
+              // eram 12 linhas dizendo a mesma coisa.
+              const continuam = evs.filter((e) => e.periodo && e.periodo.i > 1);
+              const colapsa = continuam.length >= 2;
+              const linhas = colapsa ? evs.filter((e) => !(e.periodo && e.periodo.i > 1)) : evs;
+              return (
+                <div key={d} data-lista-dia={d} style={{
+                  display: 'flex', gap: 11, alignItems: evs.length ? 'flex-start' : 'center', padding: evs.length ? '8px 6px' : '5px 6px',
+                  borderTop: i ? `1px solid ${C.hair}` : 'none', borderRadius: 10, background: sel ? C.panel2 : 'transparent',
+                }}>
+                  <button onClick={() => setDiaSel(d)} aria-label={`Abrir ${weekday(d)} ${Number(d.slice(8))}`} style={{ flex: '0 0 38px', background: 'none', border: 'none', padding: 0, cursor: 'pointer', textAlign: 'center', color: C.text }}>
+                    <div style={{ fontSize: 9.5, fontWeight: 800, letterSpacing: '.08em', color: ehH ? C.accent : C.faint }}>{SEM_CURTO[diaDaSemana(d)]}</div>
+                    <div style={{ fontSize: 16, fontWeight: 900, lineHeight: 1.15, fontVariantNumeric: 'tabular-nums', ...(ehH ? { color: '#fff', background: C.accent, borderRadius: 999, width: 28, height: 28, display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '1px auto 0' } : {}) }}>{Number(d.slice(8))}</div>
+                  </button>
+                  <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 5 }}>
+                    {evs.length === 0 && <span style={{ fontSize: 12, color: C.faint }}>livre</span>}
+                    {linhas.map((ev) => (
+                      <button key={ev.idDia || ev.id} data-linha-lista onClick={() => setDiaSel(d)} style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'none', border: 'none', padding: 0, cursor: 'pointer', textAlign: 'left', color: ev.concluida ? C.faint : C.text, minWidth: 0 }}>
+                        <span style={{ color: ev.concluida ? C.faint : corEvento(ev), display: 'inline-flex' }}><IconeAgenda nome={iconeDoEvento(ev)} size={14} /></span>
+                        <span style={{ fontSize: 13.5, fontWeight: 600, lineHeight: 1.3, overflowWrap: 'anywhere', textDecoration: ev.concluida ? 'line-through' : 'none' }}>
+                          {ev.titulo}
+                          {horaEvento(ev) ? <span style={{ color: C.faint, fontWeight: 700 }}> · {horaEvento(ev)}</span> : null}
+                          {ev.periodo ? <span style={{ color: C.faint, fontWeight: 600, fontSize: 12 }}> · {ev.periodo.i === 1 && ev.ate ? `até ${SEM_ABREV[diaDaSemana(ev.ate)]}` : `dia ${ev.periodo.i}/${ev.periodo.n}`}</span> : null}
+                        </span>
+                      </button>
+                    ))}
+                    {colapsa && (
+                      <button data-linha-lista onClick={() => setDiaSel(d)} style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'none', border: 'none', padding: 0, cursor: 'pointer', textAlign: 'left', color: C.faint, minWidth: 0 }}>
+                        <span style={{ display: 'inline-flex', width: 14, justifyContent: 'center', fontSize: 14, lineHeight: 1 }}>↳</span>
+                        <span style={{ fontSize: 12.5, fontWeight: 600 }}>continuam {continuam.length} do período · dia {continuam[0].periodo.i}/{continuam[0].periodo.n}</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
           </div>
         )}
 

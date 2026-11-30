@@ -84,6 +84,43 @@ const corpo = limpa(await pg.locator('.agenda-dia-lista').innerText());
 cobra('aparece "dia 2 de 3"', /dia 2 de 3/i.test(corpo), corpo.slice(0, 120).replace(/\n/g, ' · '));
 cobra('os 4 compromissos estão na terça também, cada um com o "dia 2 de 3" escrito UMA vez', (corpo.match(/dia 2 de 3/gi) || []).length === 4 && (corpo.match(/editar/g) || []).length === 4, String((corpo.match(/dia 2 de 3/gi) || []).length));
 
+console.log('\n### os cartões do dia são BAIXOS (e o "feito" é um botão redondo)');
+const alturas = await pg.$$eval('[data-cartao-dia]', (els) => els.map((e) => Math.round(e.getBoundingClientRect().height)));
+cobra('quatro cartões, cada um com menos de 80 px de altura', alturas.length === 4 && alturas.every((h) => h <= 80), JSON.stringify(alturas));
+await pg.locator('[data-cartao-dia] button[aria-label="Marcar como feito"]').first().click();
+await pg.waitForTimeout(1200);
+const riscado = (await lista()).filter((c) => c.concluida).length;
+cobra('o botão redondo marca como feito', riscado === 1, String(riscado));
+cobra('e o cartão mostra o ✓', (await pg.locator('[data-cartao-dia] button[aria-label="Desmarcar"]').count()) === 1);
+
+console.log('\n### a semana em LISTA, dia a dia');
+cobra('começa na visão por períodos', (await pg.locator('[data-semana-grupos]').getAttribute('data-semana-grupos')) === 'grupos' && (await pg.locator('[data-grupo]').count()) >= 2);
+await pg.locator('[data-visao="lista"]').click();
+await pg.waitForTimeout(500);
+cobra('a lista tem os 7 dias', (await pg.locator('[data-lista-dia]').count()) === 7);
+cobra('e some a visão por períodos', (await pg.locator('[data-grupo]').count()) === 0);
+const linhasDia = (d) => pg.$$eval(`[data-lista-dia="${d}"] [data-linha-lista]`, (els) => els.map((e) => e.innerText.replace(/\s+/g, ' ').trim()));
+const seg = await linhasDia(SEG);
+cobra('segunda lista os 4 compromissos do período', seg.length === 4, JSON.stringify(seg));
+cobra('segunda diz "até Qua" em cada um', seg.every((t) => /até Qua/.test(t)), JSON.stringify(seg));
+const ter = await linhasDia(TER);
+cobra('o dia do meio vira UMA linha: "continuam 4 do período · dia 2/3"', ter.length === 1 && /continuam 4/.test(ter[0]) && /dia 2\/3/.test(ter[0]), JSON.stringify(ter));
+const qui2 = await linhasDia(QUI);
+cobra('quinta lista a viagem', qui2.length === 1 && /Viagem internacional/.test(qui2[0]), JSON.stringify(qui2));
+
+const semFeira = await pg.$$eval('[data-lista-dia]', (els) => els.map((e) => ({ d: e.getAttribute('data-lista-dia'), t: e.innerText.replace(/\s+/g, ' ').trim() })));
+// a feira (sexta a domingo) só nasce mais abaixo no teste: aqui sexta a domingo estão livres
+cobra('dia sem nada diz "livre"', /livre/.test((semFeira.find((x) => x.d === SEX) || {}).t || ''), JSON.stringify(semFeira.find((x) => x.d === SEX)));
+
+await pg.reload({ waitUntil: 'domcontentloaded' });
+await pg.waitForTimeout(3800);
+await pg.evaluate(() => { const x = [...document.querySelectorAll('button')].find((e) => (e.innerText || '').trim() === 'Brain'); if (x) x.click(); });
+await pg.waitForTimeout(2200);
+cobra('o aparelho lembra a escolha (continua em lista)', (await pg.locator('[data-semana-grupos]').getAttribute('data-semana-grupos')) === 'lista');
+await pg.locator('[data-visao="grupos"]').click();
+await pg.waitForTimeout(400);
+cobra('dá pra voltar pros períodos', (await pg.locator('[data-grupo]').count()) >= 2);
+
 console.log('\n### o formulário cria e edita período');
 await pg.evaluate(() => { const x = [...document.querySelectorAll('button')].find((e) => /Novo compromisso/.test(e.innerText || '')); if (x) x.click(); });
 await pg.waitForTimeout(500);
