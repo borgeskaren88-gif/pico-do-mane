@@ -76,15 +76,23 @@ export async function POST(request) {
     const id = txt(body?.id, 40) || `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
     const titulo = txt(body?.titulo, 200);
     const data = txt(body?.data, 10);
-    const diaTodo = !!body?.diaTodo;
-    const hora = diaTodo ? '' : txt(body?.hora, 5);
     if (!titulo) return NextResponse.json({ ok: false, erro: 'Escreve o que é o compromisso.' }, { status: 400 });
     if (!ehData(data)) return NextResponse.json({ ok: false, erro: 'Escolhe o dia do compromisso.' }, { status: 400 });
+    // COMPROMISSO DE VÁRIOS DIAS ("Seg–Qua"): `ate` é o último dia. Antes dele
+    // vir antes do começo, é erro de digitação — melhor dizer do que gravar um
+    // período que nunca aparece. Período de vários dias é sempre "dia todo".
+    const ateBruto = txt(body?.ate, 10);
+    if (ateBruto && !ehData(ateBruto)) return NextResponse.json({ ok: false, erro: 'Dia final inválido.' }, { status: 400 });
+    if (ateBruto && ateBruto < data) return NextResponse.json({ ok: false, erro: 'O último dia não pode vir antes do primeiro.' }, { status: 400 });
+    const ate = ateBruto && ateBruto > data ? ateBruto : '';
+    const diaTodo = !!body?.diaTodo || !!ate;
+    const hora = diaTodo ? '' : txt(body?.hora, 5);
     if (hora && !ehHora(hora)) return NextResponse.json({ ok: false, erro: 'Hora inválida.' }, { status: 400 });
 
     const { data: antes } = await sb.from('pdm_dados').select('valor').eq('chave', PREFIXO + id).maybeSingle();
     const compromisso = {
       id, titulo, data, hora, diaTodo,
+      ...(ate ? { ate } : {}),
       googleId: antes?.valor?.googleId || '',
       concluida: !!antes?.valor?.concluida,
       criadoEm: antes?.valor?.criadoEm || new Date().toISOString(),
@@ -94,7 +102,7 @@ export async function POST(request) {
     // O Google é bônus: se der errado (não conectado, token vencido, fora do
     // ar), o compromisso é salvo aqui do mesmo jeito. `noGoogle` volta pra tela
     // só pra avisar que dessa vez não foi pro celular.
-    const naAgenda = { titulo, data, hora, diaTodo: diaTodo || !hora };
+    const naAgenda = { titulo, data, hora, diaTodo: diaTodo || !hora, ate };
     let noGoogle = false;
     try {
       if (compromisso.googleId) {

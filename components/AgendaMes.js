@@ -2,14 +2,16 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { C, Card, Btn, TextInput, inputStyle } from './ui';
 import { todayISO, addDays, weekday, fmtDate, ymOf } from '../lib/util';
+import { semanaSegunda, posNaSemana, LETRAS_SEMANA_SEG, diasDoEvento, agruparSemana, bolinhas, faixasDaSemana, iconeDoEvento } from '../lib/agendaSemana';
+import IconeAgenda from './IconeAgenda';
 
 const MESES_LONGOS = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
-const LETRAS_SEMANA = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S']; // domingo a sábado
+const LETRAS_SEMANA = LETRAS_SEMANA_SEG; // a semana começa na segunda
 const SEM_CURTO = ['DOM', 'SEG', 'TER', 'QUA', 'QUI', 'SEX', 'SÁB'];
 
 const diaDaSemana = (iso) => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d).getDay(); };
-// Os 7 dias da semana (domingo a sábado) em que o dia escolhido cai.
-const semanaDe = (iso) => { const ini = addDays(iso, -diaDaSemana(iso)); return Array.from({ length: 7 }, (_, i) => addDays(ini, i)); };
+// Os 7 dias da semana (segunda a domingo) em que o dia escolhido cai.
+const semanaDe = semanaSegunda;
 
 // Calendário do mês: a faixa da semana pra bater o olho no dia, e o mês inteiro
 // quando quiser a visão larga. Self-contained — busca os próprios compromissos.
@@ -33,6 +35,8 @@ export default function AgendaMes() {
   const [evTitulo, setEvTitulo] = useState('');
   const [evData, setEvData] = useState(hoje);
   const [evHora, setEvHora] = useState('19:00');
+  // Último dia, quando o compromisso dura vários dias (vazio = um dia só).
+  const [evAte, setEvAte] = useState('');
   const [evDiaTodo, setEvDiaTodo] = useState(false);
   const [salvandoEv, setSalvandoEv] = useState(false);
   const [evErro, setEvErro] = useState('');
@@ -100,26 +104,30 @@ export default function AgendaMes() {
     setApagando('');
   };
 
-  const porDia = useMemo(() => {
-    const m = new Map();
+  // UMA entrada por compromisso (com o primeiro e o último dia) — é daqui que
+  // sai a lista agrupada da semana. `porDia` espalha cada um pelos dias que
+  // ele ocupa.
+  const unicos = useMemo(() => {
+    const lista = [];
     // O que o PicoOS mandou pro Google chegaria duas vezes (uma por aqui, outra
     // pela agenda do Google). Fica valendo a nossa cópia, que sabe se é mesa
     // reservada, quantas pessoas são e traz a observação.
     const idsNoGoogle = new Set(
       [...reservas, ...compromissos].map((r) => r && r.googleId).filter(Boolean),
     );
-    const põe = (d, item) => { if (!m.has(d)) m.set(d, []); m.get(d).push(item); };
     for (const ev of (agenda || [])) {
       const d = (ev.inicio || '').slice(0, 10);
       if (!d || idsNoGoogle.has(ev.id)) continue;
-      põe(d, ev);
+      lista.push({ ...ev, data: d, ate: ev.fim || '' });
     }
     for (const c of compromissos) {
       if (!c || !c.data) continue;
-      põe(c.data, {
+      lista.push({
         id: 'comp-' + c.id,
         compId: c.id,
         titulo: c.titulo,
+        data: c.data,
+        ate: c.ate || '',
         inicio: c.hora ? `${c.data}T${c.hora}:00` : c.data,
         diaTodo: !c.hora,
         tarefa: false,
@@ -130,9 +138,11 @@ export default function AgendaMes() {
     for (const r of reservas) {
       if (!r || !r.data) continue;
       const q = Number(r.pessoas) || 1;
-      põe(r.data, {
+      lista.push({
         id: 'reserva-' + r.id,
         titulo: `${r.nome} · ${q} ${q === 1 ? 'pessoa' : 'pessoas'}`,
+        data: r.data,
+        ate: '',
         inicio: r.hora ? `${r.data}T${r.hora}:00` : r.data,
         diaTodo: !r.hora,
         tarefa: false,
@@ -140,19 +150,34 @@ export default function AgendaMes() {
         obs: r.obs || '',
       });
     }
+    return lista;
+  }, [agenda, reservas, compromissos]);
+
+  const porDia = useMemo(() => {
+    const m = new Map();
+    for (const ev of unicos) {
+      const dias = diasDoEvento(ev);
+      dias.forEach((d, i) => {
+        if (!m.has(d)) m.set(d, []);
+        // Cada dia ganha a sua cópia (chave própria na tela), dizendo "dia 2 de 3".
+        m.get(d).push(dias.length > 1 ? { ...ev, idDia: `${ev.id}#${d}`, periodo: { i: i + 1, n: dias.length }, inicio: i === 0 ? ev.inicio : d } : ev);
+      });
+    }
     for (const evs of m.values()) evs.sort((a, b) => String(a.inicio).localeCompare(String(b.inicio)));
     return m;
-  }, [agenda, reservas, compromissos]);
+  }, [unicos]);
   const diasComEvento = useMemo(() => new Set(porDia.keys()), [porDia]);
   const diasComReserva = useMemo(() => new Set(reservas.map((r) => r && r.data).filter(Boolean)), [reservas]);
 
   const mes = ymOf(diaSel);
   const cabMes = (() => { const [y, m] = diaSel.split('-'); return `${MESES_LONGOS[Number(m) - 1]}, ${y}`; })();
   const semana = useMemo(() => semanaDe(diaSel), [diaSel]);
+  const gruposDaSemana = useMemo(() => agruparSemana(semana, unicos), [semana, unicos]);
+  const faixas = useMemo(() => faixasDaSemana(semana, unicos), [semana, unicos]);
 
   const celulasMes = useMemo(() => {
     const [ano, mn] = mes.split('-').map(Number);
-    const offset = new Date(ano, mn - 1, 1).getDay();
+    const offset = posNaSemana(`${mes}-01`);
     const total = new Date(ano, mn, 0).getDate();
     const cs = [];
     for (let i = 0; i < offset; i++) cs.push(null);
@@ -162,7 +187,7 @@ export default function AgendaMes() {
 
   const ehBoleto = (ev) => ev.tarefa && /^\s*boleto/i.test(ev.titulo || '');
   const corEvento = (ev) => (ev.reserva ? C.green : ehBoleto(ev) ? C.amber : ev.tarefa ? C.roxo : ev.diaTodo ? C.accent2 : C.accent);
-  const etiquetaEvento = (ev) => (ev.reserva ? 'Mesa reservada' : ehBoleto(ev) ? 'A pagar' : ev.tarefa ? 'Tarefa' : ev.diaTodo ? 'Dia todo' : ev.proprio ? 'Compromisso' : ev.inicio.slice(11, 16));
+  const etiquetaEvento = (ev) => (ev.periodo ? `dia ${ev.periodo.i} de ${ev.periodo.n}` : ev.reserva ? 'Mesa reservada' : ehBoleto(ev) ? 'A pagar' : ev.tarefa ? 'Tarefa' : ev.diaTodo ? 'Dia todo' : ev.proprio ? 'Compromisso' : ev.inicio.slice(11, 16));
   const horaEvento = (ev) => (ev.diaTodo || !ev.inicio || ev.inicio.length < 16 ? '' : ev.inicio.slice(11, 16));
 
   // A lista do dia em forma de linha do tempo: bolinha, fio ligando e o cartão
@@ -183,7 +208,7 @@ export default function AgendaMes() {
           const cor = corEvento(ev);
           const ultimo = idx === evs.length - 1;
           return (
-            <div key={ev.id} style={{ display: 'flex', gap: 11, alignItems: 'stretch' }}>
+            <div key={ev.idDia || ev.id} style={{ display: 'flex', gap: 11, alignItems: 'stretch' }}>
               {/* trilho: bolinha do evento + fio até o próximo */}
               <div style={{ width: 18, display: 'flex', flexDirection: 'column', alignItems: 'center', flexShrink: 0, paddingTop: 14 }}>
                 <span style={{
@@ -197,7 +222,8 @@ export default function AgendaMes() {
                 background: `color-mix(in srgb, ${cor} 13%, transparent)`,
                 borderLeft: `3px solid ${cor}`, opacity: ev.concluida ? 0.7 : 1,
               }}>
-                <div style={{ fontSize: 11.5, fontWeight: 700, color: cor, fontVariantNumeric: 'tabular-nums' }}>
+                <div style={{ fontSize: 11.5, fontWeight: 700, color: cor, fontVariantNumeric: 'tabular-nums', display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <IconeAgenda nome={iconeDoEvento(ev)} size={14} />
                   {horaEvento(ev) || etiquetaEvento(ev)}
                 </div>
                 <div style={{ fontSize: 14.5, fontWeight: 800, color: C.text, lineHeight: 1.35, margin: '3px 0 7px', textDecoration: ev.concluida ? 'line-through' : 'none', overflowWrap: 'anywhere' }}>
@@ -205,9 +231,13 @@ export default function AgendaMes() {
                   {ev.obs ? <span style={{ display: 'block', fontSize: 12, fontWeight: 500, color: C.faint, marginTop: 3, lineHeight: 1.45 }}>{ev.obs}</span> : null}
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                  <span style={{ fontSize: 11, fontWeight: 800, color: cor, background: `color-mix(in srgb, ${cor} 20%, transparent)`, borderRadius: 999, padding: '3px 10px' }}>
-                    {etiquetaEvento(ev)}
-                  </span>
+                  {/* A etiqueta só aparece quando o alto do cartão mostra a hora;
+                      senão ela repetia exatamente o que já está escrito em cima. */}
+                  {horaEvento(ev) && (
+                    <span style={{ fontSize: 11, fontWeight: 800, color: cor, background: `color-mix(in srgb, ${cor} 20%, transparent)`, borderRadius: 999, padding: '3px 10px' }}>
+                      {etiquetaEvento(ev)}
+                    </span>
+                  )}
                   {/* Mudar o que ficou errado. Antes daqui só dava pra APAGAR
                       e marcar de novo — e remarcar do zero perde o que já
                       estava certo e ainda cria um evento novo no Google, em vez
@@ -255,7 +285,7 @@ export default function AgendaMes() {
   };
 
   const abrirNovo = () => {
-    setEditId(null); setEvTitulo(''); setEvData(diaSel); setEvHora('19:00'); setEvDiaTodo(false);
+    setEditId(null); setEvTitulo(''); setEvData(diaSel); setEvAte(''); setEvHora('19:00'); setEvDiaTodo(false);
     setEvErro(''); setNovoAberto(true); irAoFormulario();
   };
 
@@ -267,6 +297,7 @@ export default function AgendaMes() {
     setEditId(c.id);
     setEvTitulo(c.titulo || '');
     setEvData(c.data || diaSel);
+    setEvAte(c.ate || '');
     setEvHora(c.hora || '19:00');
     setEvDiaTodo(!c.hora);
     setEvErro(''); setNovoAberto(true); irAoFormulario();
@@ -280,12 +311,12 @@ export default function AgendaMes() {
     try {
       // Com `id`, o servidor ATUALIZA o que já existe (e atualiza junto no
       // Google Agenda, quando está conectado) em vez de criar outro.
-      const corpo = { titulo: evTitulo.trim(), data: evData, hora: evHora, diaTodo: evDiaTodo };
+      const corpo = { titulo: evTitulo.trim(), data: evData, hora: evHora, diaTodo: evDiaTodo, ate: evAte && evAte > evData ? evAte : '' };
       if (editId) corpo.id = editId;
       const r = await fetch('/api/agenda', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
       const j = await r.json();
       if (j.ok) {
-        fecharForm(); setEvTitulo(''); setEvDiaTodo(false);
+        fecharForm(); setEvTitulo(''); setEvDiaTodo(false); setEvAte('');
         // Vai pro dia onde o compromisso foi parar — se ela mudou a data, é lá
         // que ele está agora, e ficar no dia velho pareceria que sumiu.
         setDiaSel(evData);
@@ -298,6 +329,7 @@ export default function AgendaMes() {
   // O calendário aparece sempre. Antes ele sumia quando o Google não estava
   // conectado — e o que ela marcasse não ia pra lugar nenhum.
 
+  const temPeriodo = !!evAte && evAte > evData;
   const tituloDoDia = diaSel === hoje ? 'Hoje' : diaSel === addDays(hoje, 1) ? 'Amanhã' : diaSel === addDays(hoje, -1) ? 'Ontem' : `${weekday(diaSel)}, ${fmtDate(diaSel)}`;
   const quantosNoDia = (porDia.get(diaSel) || []).length;
 
@@ -314,20 +346,44 @@ export default function AgendaMes() {
         </div>
 
         {/* Faixa da semana: cada dia é uma pastilha; a escolhida fica branca */}
+        {/* A SEMANA: o número de cada dia num círculo (o escolhido enche de
+            branco, hoje ganha um anel), as bolinhas embaixo dizem quantos
+            compromissos tem, e o compromisso de vários dias é CIRCULADO por uma
+            cápsula que liga os dias do período — como na foto que ela mandou. */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 5 }}>
           {semana.map((d) => {
-            const sel = d === diaSel, ehHoje = d === hoje, temEv = diasComEvento.has(d);
+            const sel = d === diaSel, ehHoje = d === hoje;
+            const nEv = bolinhas((porDia.get(d) || []).length);
+            const fx = faixas[d];
+            const abre = fx === 'ini' || fx === 'um';
+            const fecha = fx === 'fim' || fx === 'um';
+            const linha = '1.5px solid rgba(255,255,255,0.9)';
             return (
-              <button key={d} onClick={() => setDiaSel(d)} style={{
-                border: 'none', cursor: 'pointer', borderRadius: 13, padding: '8px 0 7px',
-                background: sel ? '#fff' : 'rgba(255,255,255,0.16)',
-                color: sel ? C.accent : '#fff',
-                display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2,
-                boxShadow: !sel && ehHoje ? 'inset 0 0 0 1.5px rgba(255,255,255,0.85)' : 'none',
+              <button key={d} data-dia={d} onClick={() => setDiaSel(d)} style={{
+                border: 'none', background: 'none', cursor: 'pointer', padding: 0, color: '#fff', minWidth: 0,
+                display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4,
               }}>
-                <span style={{ fontSize: 9.5, fontWeight: 800, letterSpacing: '.06em', opacity: sel ? 0.75 : 0.85 }}>{SEM_CURTO[diaDaSemana(d)]}</span>
-                <span style={{ fontSize: 15, fontWeight: 900, fontVariantNumeric: 'tabular-nums', lineHeight: 1.1 }}>{Number(d.slice(8))}</span>
-                <span style={{ width: 4, height: 4, borderRadius: 999, background: temEv ? (sel ? C.accent : '#fff') : 'transparent' }} />
+                <span style={{ fontSize: 10, fontWeight: 800, letterSpacing: '.08em', opacity: sel || ehHoje ? 1 : 0.78 }}>{SEM_CURTO[diaDaSemana(d)]}</span>
+                {/* a cápsula do período: estica pelo vão entre os dias */}
+                <span {...(fx ? { 'data-faixa': fx } : {})} style={{
+                  alignSelf: 'stretch', height: 40, display: 'flex', alignItems: 'center', justifyContent: 'center', boxSizing: 'border-box',
+                  marginLeft: fx && !abre ? -3 : 0, marginRight: fx && !fecha ? -3 : 0,
+                  borderTop: fx ? linha : 'none', borderBottom: fx ? linha : 'none',
+                  borderLeft: fx && abre ? linha : 'none', borderRight: fx && fecha ? linha : 'none',
+                  borderRadius: `${fx && abre ? 999 : 0}px ${fx && fecha ? 999 : 0}px ${fx && fecha ? 999 : 0}px ${fx && abre ? 999 : 0}px`,
+                }}>
+                  <span style={{
+                    width: 32, height: 32, borderRadius: 999, display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    background: sel ? '#fff' : 'transparent', color: sel ? C.accent : '#fff',
+                    boxShadow: !sel && ehHoje ? 'inset 0 0 0 1.5px rgba(255,255,255,0.9)' : 'none',
+                    fontSize: 15, fontWeight: 900, fontVariantNumeric: 'tabular-nums',
+                  }}>{Number(d.slice(8))}</span>
+                </span>
+                {/* Uma bolinha por compromisso, no máximo três: dá pra ver o
+                    dia cheio ou vazio sem abrir. */}
+                <span data-bolinhas={nEv} style={{ display: 'flex', gap: 3, height: 5, alignItems: 'center' }}>
+                  {Array.from({ length: nEv }).map((_, k) => <i key={k} style={{ width: 5, height: 5, borderRadius: 999, background: '#fff', opacity: 0.95, display: 'block' }} />)}
+                </span>
               </button>
             );
           })}
@@ -366,6 +422,35 @@ export default function AgendaMes() {
           </div>
         )}
 
+        {/* A SEMANA AGRUPADA POR PERÍODO — "Seg–Qua (2–4)" com a lista ao lado,
+            "Qui (4)" com a viagem. É a visão de relance; o dia escolhido
+            continua logo abaixo, com os botões de ok, editar e apagar. */}
+        {gruposDaSemana.length > 0 && (
+          <div data-semana-grupos style={{ marginBottom: 18, paddingBottom: 6 }}>
+            <div style={{ fontSize: 11, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '.1em', color: C.faint, marginBottom: 12 }}>Esta semana</div>
+            {gruposDaSemana.map((g, gi) => (
+              <div key={g.chave} data-grupo={g.chave} style={{ display: 'flex', gap: 14, alignItems: 'stretch', marginTop: gi ? 14 : 0, paddingTop: gi ? 14 : 0, borderTop: gi ? `1px solid ${C.hair}` : 'none' }}>
+                <button onClick={() => setDiaSel(g.ini)} style={{ flex: '0 0 78px', textAlign: 'left', background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: C.text, alignSelf: 'center' }}>
+                  <div data-grupo-rotulo style={{ fontSize: 15, fontWeight: 900, lineHeight: 1.2, letterSpacing: '-.01em' }}>{g.dias}</div>
+                  <div style={{ fontSize: 12, color: C.faint, fontWeight: 700, marginTop: 2 }}>{g.datas}</div>
+                </button>
+                <div style={{ width: 2, borderRadius: 2, background: C.accent, opacity: 0.55, flexShrink: 0 }} />
+                <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 10, padding: '2px 0' }}>
+                  {g.itens.map((ev) => (
+                    <button key={ev.id} data-item-grupo onClick={() => setDiaSel(g.ini)} style={{ display: 'flex', alignItems: 'center', gap: 12, background: 'none', border: 'none', padding: 0, cursor: 'pointer', textAlign: 'left', color: ev.concluida ? C.faint : C.text, minWidth: 0 }}>
+                      <span style={{ color: ev.concluida ? C.faint : C.accent, display: 'inline-flex', width: 26, height: 26, borderRadius: 8, alignItems: 'center', justifyContent: 'center', background: `color-mix(in srgb, ${C.accent} 12%, transparent)`, flexShrink: 0 }}><IconeAgenda nome={iconeDoEvento(ev)} size={16} /></span>
+                      <span style={{ fontSize: 14, fontWeight: 600, lineHeight: 1.35, overflowWrap: 'anywhere', textDecoration: ev.concluida ? 'line-through' : 'none' }}>
+                        {ev.titulo}
+                        {horaEvento(ev) && g.ini === g.fim ? <span style={{ color: C.faint, fontWeight: 700 }}> · {horaEvento(ev)}</span> : null}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
         <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10, marginBottom: 12 }}>
           <div style={{ fontSize: 16, fontWeight: 900, color: C.text, letterSpacing: '-.01em' }}>{tituloDoDia}</div>
           <div style={{ fontSize: 12, color: C.faint, fontWeight: 700, whiteSpace: 'nowrap' }}>
@@ -389,11 +474,17 @@ export default function AgendaMes() {
           <div ref={formRef} style={{ marginTop: 14, borderTop: `1px solid ${C.line}`, paddingTop: 14, scrollMarginTop: 12 }}>
             <div style={{ fontSize: 14, fontWeight: 800, marginBottom: 10 }}>{editId ? 'Editar compromisso' : 'Novo compromisso'}</div>
             <div style={{ marginBottom: 10 }}><TextInput value={evTitulo} onChange={setEvTitulo} placeholder="Ex.: Reserva aniversário — 20 pessoas" /></div>
-            <div style={{ display: 'grid', gridTemplateColumns: evDiaTodo ? '1fr' : '1fr 1fr', gap: 10, marginBottom: 10 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: (evDiaTodo || temPeriodo) ? '1fr' : '1fr 1fr', gap: 10, marginBottom: 10 }}>
               <input type="date" value={evData} onChange={(e) => setEvData(e.target.value)} style={inputStyle} />
-              {!evDiaTodo && <input type="time" value={evHora} onChange={(e) => setEvHora(e.target.value)} style={inputStyle} />}
+              {!evDiaTodo && !temPeriodo && <input type="time" value={evHora} onChange={(e) => setEvHora(e.target.value)} style={inputStyle} />}
             </div>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: C.muted, marginBottom: 12, cursor: 'pointer' }}>
+            {/* COMPROMISSO DE VÁRIOS DIAS: do primeiro dia até este. Vazio = um dia só. */}
+            <div style={{ marginBottom: 10 }}>
+              <div style={{ fontSize: 12, color: C.muted, marginBottom: 4 }}>Dura vários dias? Até que dia (opcional)</div>
+              <input data-campo-ate type="date" value={evAte} min={evData} onChange={(e) => setEvAte(e.target.value)} style={inputStyle} />
+              {temPeriodo && <div style={{ fontSize: 11.5, color: C.faint, marginTop: 4, lineHeight: 1.45 }}>Vai aparecer em todos os dias, do primeiro ao último, como “dia todo”.</div>}
+            </div>
+            <label style={{ display: temPeriodo ? 'none' : 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: C.muted, marginBottom: 12, cursor: 'pointer' }}>
               <input type="checkbox" checked={evDiaTodo} onChange={(e) => setEvDiaTodo(e.target.checked)} /> Dia todo
             </label>
             {evErro && <div style={{ color: C.red, fontSize: 12, marginBottom: 10 }}>{evErro}</div>}
