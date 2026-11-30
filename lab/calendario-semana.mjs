@@ -82,8 +82,7 @@ await pg.evaluate((d) => { const x = document.querySelector(`[data-dia="${d}"]`)
 await pg.waitForTimeout(700);
 const corpo = limpa(await pg.locator('.agenda-dia-lista').innerText());
 cobra('aparece "dia 2 de 3"', /dia 2 de 3/i.test(corpo), corpo.slice(0, 120).replace(/\n/g, ' · '));
-// (cada cartão diz "dia 2 de 3" duas vezes: no alto e na etiqueta)
-cobra('os 4 compromissos estão na terça também', (corpo.match(/dia 2 de 3/gi) || []).length / 2 === 4 && (corpo.match(/editar/g) || []).length === 4, String((corpo.match(/dia 2 de 3/gi) || []).length));
+cobra('os 4 compromissos estão na terça também, cada um com o "dia 2 de 3" escrito UMA vez', (corpo.match(/dia 2 de 3/gi) || []).length === 4 && (corpo.match(/editar/g) || []).length === 4, String((corpo.match(/dia 2 de 3/gi) || []).length));
 
 console.log('\n### o formulário cria e edita período');
 await pg.evaluate(() => { const x = [...document.querySelectorAll('button')].find((e) => /Novo compromisso/.test(e.innerText || '')); if (x) x.click(); });

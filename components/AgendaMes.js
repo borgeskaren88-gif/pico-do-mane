@@ -231,9 +231,13 @@ export default function AgendaMes() {
                   {ev.obs ? <span style={{ display: 'block', fontSize: 12, fontWeight: 500, color: C.faint, marginTop: 3, lineHeight: 1.45 }}>{ev.obs}</span> : null}
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                  <span style={{ fontSize: 11, fontWeight: 800, color: cor, background: `color-mix(in srgb, ${cor} 20%, transparent)`, borderRadius: 999, padding: '3px 10px' }}>
-                    {etiquetaEvento(ev)}
-                  </span>
+                  {/* A etiqueta só aparece quando o alto do cartão mostra a hora;
+                      senão ela repetia exatamente o que já está escrito em cima. */}
+                  {horaEvento(ev) && (
+                    <span style={{ fontSize: 11, fontWeight: 800, color: cor, background: `color-mix(in srgb, ${cor} 20%, transparent)`, borderRadius: 999, padding: '3px 10px' }}>
+                      {etiquetaEvento(ev)}
+                    </span>
+                  )}
                   {/* Mudar o que ficou errado. Antes daqui só dava pra APAGAR
                       e marcar de novo — e remarcar do zero perde o que já
                       estava certo e ainda cria um evento novo no Google, em vez
@@ -342,35 +346,44 @@ export default function AgendaMes() {
         </div>
 
         {/* Faixa da semana: cada dia é uma pastilha; a escolhida fica branca */}
+        {/* A SEMANA: o número de cada dia num círculo (o escolhido enche de
+            branco, hoje ganha um anel), as bolinhas embaixo dizem quantos
+            compromissos tem, e o compromisso de vários dias é CIRCULADO por uma
+            cápsula que liga os dias do período — como na foto que ela mandou. */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 5 }}>
           {semana.map((d) => {
             const sel = d === diaSel, ehHoje = d === hoje;
             const nEv = bolinhas((porDia.get(d) || []).length);
             const fx = faixas[d];
+            const abre = fx === 'ini' || fx === 'um';
+            const fecha = fx === 'fim' || fx === 'um';
+            const linha = '1.5px solid rgba(255,255,255,0.9)';
             return (
               <button key={d} data-dia={d} onClick={() => setDiaSel(d)} style={{
-                position: 'relative',
-                border: 'none', cursor: 'pointer', borderRadius: 13, padding: '8px 0 7px',
-                background: sel ? '#fff' : 'rgba(255,255,255,0.16)',
-                color: sel ? C.accent : '#fff',
-                display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2,
-                boxShadow: !sel && ehHoje ? 'inset 0 0 0 1.5px rgba(255,255,255,0.85)' : 'none',
+                border: 'none', background: 'none', cursor: 'pointer', padding: 0, color: '#fff', minWidth: 0,
+                display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4,
               }}>
-                <span style={{ fontSize: 9.5, fontWeight: 800, letterSpacing: '.06em', opacity: sel ? 0.75 : 0.85 }}>{SEM_CURTO[diaDaSemana(d)]}</span>
-                <span style={{ fontSize: 15, fontWeight: 900, fontVariantNumeric: 'tabular-nums', lineHeight: 1.1 }}>{Number(d.slice(8))}</span>
+                <span style={{ fontSize: 10, fontWeight: 800, letterSpacing: '.08em', opacity: sel || ehHoje ? 1 : 0.78 }}>{SEM_CURTO[diaDaSemana(d)]}</span>
+                {/* a cápsula do período: estica pelo vão entre os dias */}
+                <span {...(fx ? { 'data-faixa': fx } : {})} style={{
+                  alignSelf: 'stretch', height: 40, display: 'flex', alignItems: 'center', justifyContent: 'center', boxSizing: 'border-box',
+                  marginLeft: fx && !abre ? -3 : 0, marginRight: fx && !fecha ? -3 : 0,
+                  borderTop: fx ? linha : 'none', borderBottom: fx ? linha : 'none',
+                  borderLeft: fx && abre ? linha : 'none', borderRight: fx && fecha ? linha : 'none',
+                  borderRadius: `${fx && abre ? 999 : 0}px ${fx && fecha ? 999 : 0}px ${fx && fecha ? 999 : 0}px ${fx && abre ? 999 : 0}px`,
+                }}>
+                  <span style={{
+                    width: 32, height: 32, borderRadius: 999, display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    background: sel ? '#fff' : 'transparent', color: sel ? C.accent : '#fff',
+                    boxShadow: !sel && ehHoje ? 'inset 0 0 0 1.5px rgba(255,255,255,0.9)' : 'none',
+                    fontSize: 15, fontWeight: 900, fontVariantNumeric: 'tabular-nums',
+                  }}>{Number(d.slice(8))}</span>
+                </span>
                 {/* Uma bolinha por compromisso, no máximo três: dá pra ver o
                     dia cheio ou vazio sem abrir. */}
-                <span data-bolinhas={nEv} style={{ display: 'flex', gap: 2, height: 4, alignItems: 'center' }}>
-                  {Array.from({ length: nEv }).map((_, k) => <i key={k} style={{ width: 4, height: 4, borderRadius: 999, background: sel ? C.accent : '#fff', display: 'block' }} />)}
+                <span data-bolinhas={nEv} style={{ display: 'flex', gap: 3, height: 5, alignItems: 'center' }}>
+                  {Array.from({ length: nEv }).map((_, k) => <i key={k} style={{ width: 5, height: 5, borderRadius: 999, background: '#fff', opacity: 0.95, display: 'block' }} />)}
                 </span>
-                {/* FAIXA DO PERÍODO: o compromisso de vários dias (Seg–Qua) liga
-                    os dias por uma linha embaixo, esticando pelo vão entre eles. */}
-                {fx && fx !== 'um' && (
-                  <span data-faixa={fx} aria-hidden="true" style={{
-                    position: 'absolute', left: fx === 'ini' ? 8 : -3, right: fx === 'fim' ? 8 : -3, bottom: -4, height: 3, borderRadius: 999,
-                    background: '#fff', opacity: 0.95,
-                  }} />
-                )}
               </button>
             );
           })}
@@ -413,19 +426,20 @@ export default function AgendaMes() {
             "Qui (4)" com a viagem. É a visão de relance; o dia escolhido
             continua logo abaixo, com os botões de ok, editar e apagar. */}
         {gruposDaSemana.length > 0 && (
-          <div data-semana-grupos style={{ marginBottom: 16, paddingBottom: 14, borderBottom: `1px solid ${C.line}` }}>
-            <div style={{ fontSize: 11, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '.08em', color: C.faint, marginBottom: 8 }}>Esta semana</div>
+          <div data-semana-grupos style={{ marginBottom: 18, paddingBottom: 6 }}>
+            <div style={{ fontSize: 11, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '.1em', color: C.faint, marginBottom: 12 }}>Esta semana</div>
             {gruposDaSemana.map((g, gi) => (
-              <div key={g.chave} data-grupo={g.chave} style={{ display: 'flex', gap: 12, alignItems: 'stretch', paddingTop: gi ? 12 : 0, marginTop: gi ? 12 : 0, borderTop: gi ? `1px solid ${C.line}` : 'none' }}>
-                <button onClick={() => setDiaSel(g.ini)} style={{ flex: '0 0 74px', textAlign: 'left', background: 'none', border: 'none', borderRight: `2px solid ${C.accent}`, padding: '0 8px 0 0', cursor: 'pointer', color: C.text }}>
-                  <div data-grupo-rotulo style={{ fontSize: 14, fontWeight: 900, lineHeight: 1.25 }}>{g.dias}</div>
-                  <div style={{ fontSize: 11.5, color: C.faint, fontWeight: 700 }}>{g.datas}</div>
+              <div key={g.chave} data-grupo={g.chave} style={{ display: 'flex', gap: 14, alignItems: 'stretch', marginTop: gi ? 14 : 0, paddingTop: gi ? 14 : 0, borderTop: gi ? `1px solid ${C.hair}` : 'none' }}>
+                <button onClick={() => setDiaSel(g.ini)} style={{ flex: '0 0 78px', textAlign: 'left', background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: C.text, alignSelf: 'center' }}>
+                  <div data-grupo-rotulo style={{ fontSize: 15, fontWeight: 900, lineHeight: 1.2, letterSpacing: '-.01em' }}>{g.dias}</div>
+                  <div style={{ fontSize: 12, color: C.faint, fontWeight: 700, marginTop: 2 }}>{g.datas}</div>
                 </button>
-                <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 7 }}>
+                <div style={{ width: 2, borderRadius: 2, background: C.accent, opacity: 0.55, flexShrink: 0 }} />
+                <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 10, padding: '2px 0' }}>
                   {g.itens.map((ev) => (
-                    <button key={ev.id} data-item-grupo onClick={() => setDiaSel(g.ini)} style={{ display: 'flex', alignItems: 'center', gap: 10, background: 'none', border: 'none', padding: 0, cursor: 'pointer', textAlign: 'left', color: ev.concluida ? C.faint : C.text, minWidth: 0 }}>
-                      <span style={{ color: corEvento(ev), display: 'inline-flex' }}><IconeAgenda nome={iconeDoEvento(ev)} size={17} /></span>
-                      <span style={{ fontSize: 13.5, fontWeight: 600, lineHeight: 1.35, overflowWrap: 'anywhere', textDecoration: ev.concluida ? 'line-through' : 'none' }}>
+                    <button key={ev.id} data-item-grupo onClick={() => setDiaSel(g.ini)} style={{ display: 'flex', alignItems: 'center', gap: 12, background: 'none', border: 'none', padding: 0, cursor: 'pointer', textAlign: 'left', color: ev.concluida ? C.faint : C.text, minWidth: 0 }}>
+                      <span style={{ color: ev.concluida ? C.faint : C.accent, display: 'inline-flex', width: 26, height: 26, borderRadius: 8, alignItems: 'center', justifyContent: 'center', background: `color-mix(in srgb, ${C.accent} 12%, transparent)`, flexShrink: 0 }}><IconeAgenda nome={iconeDoEvento(ev)} size={16} /></span>
+                      <span style={{ fontSize: 14, fontWeight: 600, lineHeight: 1.35, overflowWrap: 'anywhere', textDecoration: ev.concluida ? 'line-through' : 'none' }}>
                         {ev.titulo}
                         {horaEvento(ev) && g.ini === g.fim ? <span style={{ color: C.faint, fontWeight: 700 }}> · {horaEvento(ev)}</span> : null}
                       </span>
