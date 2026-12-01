@@ -33,10 +33,28 @@ export default function Lancamentos({ tipo, dados, onChange }) {
   const [deManual, setDeManual] = useState('');
   const [ateManual, setAteManual] = useState('');
   const set = (k) => (v) => setForm((f) => ({ ...f, [k]: v }));
+  // A DATA DO FORMULÁRIO NÃO PODE FICAR VELHA.
+  // O app fica aberto no celular dias a fio, e o formulário nascia com a data
+  // do dia em que abriu: a despesa de hoje saía com data de semana passada.
+  // Quando o dia vira (ao voltar pro app), a data padrão acompanha — mas só se
+  // ela não mexeu na data de propósito.
+  const dataPadraoRef = React.useRef(todayISO());
+  React.useEffect(() => {
+    const virou = () => {
+      const h = todayISO();
+      if (h === dataPadraoRef.current) return;
+      const antiga = dataPadraoRef.current;
+      dataPadraoRef.current = h;
+      setForm((f) => (f.data === antiga && !editId ? { ...f, data: h } : f));
+    };
+    document.addEventListener('visibilitychange', virou);
+    window.addEventListener('focus', virou);
+    return () => { document.removeEventListener('visibilitychange', virou); window.removeEventListener('focus', virou); };
+  }, [editId]);
   const salvar = () => {
     if (!form.data || !form.categoria) return;
     if (editId) onChange(dados.map((d) => d.id === editId ? { ...form, id: editId } : d));
-    else onChange([{ ...form, id: uid() }, ...dados]);
+    else onChange([{ ...form, id: uid(), criadoEm: new Date().toISOString() }, ...dados]);
     setForm(vazio); setEditId(null);
   };
   // Alerta de possível duplicata: mesmo dia + mesmo valor + mesmo fornecedor
