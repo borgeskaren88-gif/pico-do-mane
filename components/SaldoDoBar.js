@@ -1,5 +1,5 @@
 'use client';
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { C, Card, Btn, Field, NumInput, TextInput, Empty, PageTitle, SecTitle } from './ui';
 import { brl, num, todayISO, fmtDate, mesLabel, uid } from '../lib/util';
 import { saldoDoBar, historicoConferencias, porMes } from '../lib/saldo';
@@ -12,7 +12,7 @@ import { saldoDoBar, historicoConferencias, porMes } from '../lib/saldo';
 //
 // Esta tela é o número que atravessa os meses, e ela pediu assim: sem mexer no
 // Dashboard.
-export default function SaldoDoBar({ receitas = [], despesas = [], conferencias = [], onConferencias }) {
+export default function SaldoDoBar({ receitas = [], despesas = [], conferencias = [], onConferencias, onReceitas, onDespesas }) {
   const hoje = todayISO();
   const conta = useMemo(() => saldoDoBar({ receitas, despesas, conferencias, hoje }), [receitas, despesas, conferencias, hoje]);
   const historico = useMemo(() => historicoConferencias(conferencias), [conferencias]);
@@ -23,26 +23,33 @@ export default function SaldoDoBar({ receitas = [], despesas = [], conferencias 
   const [dataConf, setDataConf] = useState(hoje);
   const [recem, setRecem] = useState(null); // a conferência recém-salva, pra mostrar a diferença
 
-  // O formulário de contar fica LÁ EMBAIXO da página. Tocar em "Contar o dinheiro
-  // agora" lá em cima abria o formulário fora da tela, e no celular parecia que
-  // nada tinha acontecido. Agora a tela desce até ele e já põe o cursor no valor.
-  const formRef = useRef(null);
-  const abrirConferencia = () => {
-    setConferindo(true); setDataConf(hoje);
-    if (typeof window === 'undefined') return;
-    setTimeout(() => {
-      const el = formRef.current;
-      if (!el) return;
-      if (el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      const campo = el.querySelector('input');
-      if (campo && campo.focus) { try { campo.focus({ preventScroll: true }); } catch { /* ignora */ } }
-    }, 80);
+  // A CONTAGEM ABRE NUMA JANELA, NO TOPO DA TELA.
+  // Antes o formulário nascia no fim da página: no celular ficava fora da tela, e
+  // com o teclado aberto o botão "Salvar" ficava ESCONDIDO ATRÁS DELE — ela
+  // digitava o valor e não achava onde confirmar ("coloco pra contar e não vai").
+  // Na janela, o campo e o botão ficam juntos, em cima, e o "ok" do teclado também salva.
+  const [erroConf, setErroConf] = useState('');
+  const janelaRef = useRef(null);
+  const abrirConferencia = () => { setConferindo(true); setDataConf(hoje); setErroConf(''); };
+  const fecharConferencia = () => { setConferindo(false); setContado(''); setErroConf(''); };
+  useEffect(() => {
+    if (!conferindo) return;
+    const t = setTimeout(() => { const el = janelaRef.current && janelaRef.current.querySelector('input'); if (el && el.focus) el.focus(); }, 60);
+    return () => clearTimeout(t);
+  }, [conferindo]);
+
+  // "Esse dinheiro saiu DEPOIS de contar": conta no saldo SEM mexer na data do
+  // lançamento (que continua valendo pro relatório do mês).
+  const contarNoSaldo = (x) => {
+    if (x.tipo === 'despesa' && onDespesas) onDespesas((Array.isArray(despesas) ? despesas : []).map((d) => (d && d.id === x.id ? { ...d, caixaEm: hoje } : d)));
+    if (x.tipo === 'receita' && onReceitas) onReceitas((Array.isArray(receitas) ? receitas : []).map((d) => (d && d.id === x.id ? { ...d, caixaEm: hoje } : d)));
   };
 
   const diferencaAgora = contado.trim() ? Math.round((num(contado) - conta.esperado) * 100) / 100 : null;
 
   const salvar = () => {
-    if (!onConferencias || !contado.trim()) return;
+    if (!onConferencias) return;
+    if (!contado.trim() || !Number.isFinite(num(contado))) { setErroConf('Digita quanto tu tem (gaveta + banco).'); return; }
     const nova = {
       id: uid(),
       data: dataConf || hoje,
@@ -57,6 +64,7 @@ export default function SaldoDoBar({ receitas = [], despesas = [], conferencias 
     setRecem({ ...nova, diferenca: Math.round((nova.valor - nova.esperado) * 100) / 100 });
     setConferindo(false);
     setContado('');
+    setErroConf('');
     setDataConf(hoje);
   };
 
@@ -111,11 +119,18 @@ export default function SaldoDoBar({ receitas = [], despesas = [], conferencias 
             contou o que aconteceu até lá, então a conta não soma de novo.
           </div>
           {conta.ficaramDeFora.slice(0, 8).map((x) => (
-            <Linha key={x.id || `${x.data}-${x.valor}`} rotulo={`${fmtDate(x.data)} · ${x.descricao || (x.tipo === 'despesa' ? 'despesa' : 'receita')}`} valor={`${x.tipo === 'despesa' ? '−' : '+'} ${brl(x.valor)}`} cor={x.tipo === 'despesa' ? C.red : C.green} />
+            <div key={x.id || `${x.data}-${x.valor}`} data-fora-linha style={{ padding: '5px 0' }}>
+              <Linha rotulo={`${fmtDate(x.data)} · ${x.descricao || (x.tipo === 'despesa' ? 'despesa' : 'receita')}`} valor={`${x.tipo === 'despesa' ? '−' : '+'} ${brl(x.valor)}`} cor={x.tipo === 'despesa' ? C.red : C.green} />
+              {(x.tipo === 'despesa' ? onDespesas : onReceitas) && (
+                <button data-contar-no-saldo onClick={() => contarNoSaldo(x)} style={{ background: 'none', border: 'none', color: C.accent, fontSize: 12, fontWeight: 800, cursor: 'pointer', padding: '1px 0 3px' }}>
+                  O dinheiro {x.tipo === 'despesa' ? 'saiu' : 'entrou'} depois de contar → contar no saldo
+                </button>
+              )}
+            </div>
           ))}
           {conta.ficaramDeFora.length > 8 && <div style={{ fontSize: 12, color: C.faint, padding: '2px 0' }}>… e mais {conta.ficaramDeFora.length - 8}</div>}
           <div style={{ fontSize: 13, color: C.muted, lineHeight: 1.55, marginTop: 8 }}>
-            <b style={{ color: C.text }}>Esse dinheiro saiu depois de contar?</b> Então muda a data do lançamento para depois da conferência.
+            <b style={{ color: C.text }}>Esse dinheiro saiu depois de contar?</b> Toca em “contar no saldo” na linha dele — a data do lançamento não muda.
             Se não tem certeza, <b style={{ color: C.text }}>conta o dinheiro de novo hoje</b> — a conta passa a partir do que tem de verdade.
           </div>
           <div style={{ marginTop: 10 }}><Btn small onClick={abrirConferencia}>Contar o dinheiro agora</Btn></div>
@@ -171,39 +186,42 @@ export default function SaldoDoBar({ receitas = [], despesas = [], conferencias 
       )}
 
       {/* CONFERIR. */}
-      <div ref={formRef} data-form-conferir style={{ scrollMarginTop: 12 }}>
       <Card style={{ marginBottom: 18 }}>
-        {!conferindo ? (
-          <>
-            <div style={{ fontSize: 15, fontWeight: 800, marginBottom: 5 }}>Contei o dinheiro</div>
-            <div style={{ fontSize: 13, color: C.muted, marginBottom: 12, lineHeight: 1.5 }}>
-              Conta o que tem na gaveta mais o que tem na conta do banco, e põe aqui. O app compara com o que
-              esperava e te diz a diferença.
-            </div>
-            <Btn onClick={abrirConferencia}>Conferir agora</Btn>
-          </>
-        ) : (
-          <>
-            <div style={{ fontSize: 15, fontWeight: 800, marginBottom: 12 }}>Quanto tu tem de verdade?</div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-              <Field label="Contei (R$)"><NumInput value={contado} onChange={setContado} /></Field>
-              <Field label="No dia"><TextInput type="date" value={dataConf} onChange={setDataConf} /></Field>
-            </div>
-            {diferencaAgora != null && (
-              <div style={{ fontSize: 13.5, marginBottom: 12, color: Math.abs(diferencaAgora) < 0.005 ? C.green : C.amber, fontWeight: 700 }}>
-                {Math.abs(diferencaAgora) < 0.005
-                  ? 'Bate com o que o app esperava.'
-                  : `${diferencaAgora < 0 ? 'Faltam' : 'Sobram'} ${brl(Math.abs(diferencaAgora))} em relação aos ${brl(conta.esperado)} esperados.`}
-              </div>
-            )}
-            <div style={{ display: 'flex', gap: 8 }}>
-              <Btn onClick={salvar}>Salvar a conferência</Btn>
-              <Btn kind="ghost" onClick={() => { setConferindo(false); setContado(''); }}>Cancelar</Btn>
-            </div>
-          </>
-        )}
+        <div style={{ fontSize: 15, fontWeight: 800, marginBottom: 5 }}>Contei o dinheiro</div>
+        <div style={{ fontSize: 13, color: C.muted, marginBottom: 12, lineHeight: 1.5 }}>
+          Conta o que tem na gaveta mais o que tem na conta do banco, e põe aqui. O app compara com o que
+          esperava e te diz a diferença.
+        </div>
+        <Btn onClick={abrirConferencia}>Conferir agora</Btn>
       </Card>
-      </div>
+
+      {conferindo && (
+        <div ref={janelaRef} role="dialog" aria-modal="true" data-modal-conferir onClick={(e) => { if (e.target === e.currentTarget) fecharConferencia(); }}
+          style={{ position: 'fixed', inset: 0, zIndex: 60, background: 'rgba(2,8,20,0.62)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', overflowY: 'auto', padding: 'calc(70px + env(safe-area-inset-top)) 14px 14px' }}>
+          <form onSubmit={(e) => { e.preventDefault(); salvar(); }} style={{ width: '100%', maxWidth: 440 }}>
+            <Card>
+              <div style={{ fontSize: 16, fontWeight: 800, marginBottom: 4 }}>Quanto tu tem de verdade?</div>
+              <div style={{ fontSize: 12.5, color: C.muted, marginBottom: 12, lineHeight: 1.45 }}>Gaveta <b style={{ color: C.text }}>mais</b> o que tem no banco.</div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                <Field label="Contei (R$)"><NumInput value={contado} onChange={(v) => { setContado(v); setErroConf(''); }} /></Field>
+                <Field label="No dia"><TextInput type="date" value={dataConf} onChange={setDataConf} /></Field>
+              </div>
+              {diferencaAgora != null && (
+                <div style={{ fontSize: 13.5, marginBottom: 12, color: Math.abs(diferencaAgora) < 0.005 ? C.green : C.amber, fontWeight: 700 }}>
+                  {Math.abs(diferencaAgora) < 0.005
+                    ? 'Bate com o que o app esperava.'
+                    : `${diferencaAgora < 0 ? 'Faltam' : 'Sobram'} ${brl(Math.abs(diferencaAgora))} em relação aos ${brl(conta.esperado)} esperados.`}
+                </div>
+              )}
+              {erroConf && <div data-erro-conferir style={{ fontSize: 13, color: C.red, fontWeight: 700, marginBottom: 10 }}>{erroConf}</div>}
+              <div style={{ display: 'flex', gap: 8 }}>
+                <Btn type="submit">Salvar a conferência</Btn>
+                <Btn kind="ghost" onClick={fecharConferencia}>Cancelar</Btn>
+              </div>
+            </Card>
+          </form>
+        </div>
+      )}
 
       {/* A LINHA DO TEMPO QUE O DASHBOARD ZERA. */}
       {meses.length > 0 && (

@@ -93,34 +93,57 @@ cobra('NÃO lista o Zé Delivre (07/11, o dia da contagem: esse entra na conta)'
 cobra('lista o Brasil Atacadista de 04/11 com − R$ 540,00', /04\/11\/2026 · Brasil Atacadista/.test(t) && /− R\$ 540,00/.test(t));
 cobra('NÃO lista a despesa digitada ANTES da contagem (Tintas antigas)', !/Tintas antigas/.test(t));
 cobra('NÃO lista o que entrou normalmente (Ambev)', !/Ambev/.test(t));
-cobra('explica o que fazer (mudar a data ou contar de novo)', /muda a data/.test(t) && /conta o dinheiro de novo/.test(t));
+cobra('explica o que fazer (contar no saldo ou contar o dinheiro de novo)', /contar no saldo/.test(t) && /conta o dinheiro de novo/.test(t));
 
 console.log('\n### contagem negativa é avisada');
 const neg = limpa(await pg.locator('[data-ancora-negativa]').innerText().catch(() => ''));
 cobra('avisa que a última contagem foi negativa (−R$ 92,15)', /negativa/.test(neg) && /92,15/.test(neg), neg.slice(0, 90).replace(/\n/g, ' '));
 
-console.log('\n### "Contar o dinheiro agora" LEVA ATÉ O FORMULÁRIO (ele fica lá embaixo)');
-// "Eu clico em contar dinheiro agora e nada acontece": o formulário abria, mas
-// no fim da página, fora da tela do celular.
+console.log('\n### "Contar o dinheiro agora" abre uma JANELA no topo (campo e botão juntos, sem teclado por cima)');
+// "Eu coloco pra contar e não vai": o formulário ficava no fim da página, e no
+// celular o botão Salvar ficava atrás do teclado.
 await pg.setViewportSize({ width: 390, height: 600 });
-await pg.evaluate(() => window.scrollTo(0, 0));
-await pg.waitForTimeout(300);
 await pg.locator('button:has-text("Contar o dinheiro agora")').scrollIntoViewIfNeeded();
 await pg.locator('button:has-text("Contar o dinheiro agora")').click();
-await pg.waitForTimeout(1500);
-const posForm = await pg.evaluate(() => { const e = [...document.querySelectorAll('div')].find((d) => /Quanto tu tem de verdade/.test(d.innerText || '') && d.querySelector('input') && !d.querySelector('[data-form-conferir]')); const r = e.getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), alt: window.innerHeight }; });
-// (a tela rola e CENTRALIZA o formulário: ele fica na metade de cima, não colado no rodapé)
-cobra('o formulário de contar aparece DENTRO da tela, centralizado (não escondido embaixo)', posForm.top >= 0 && posForm.top < posForm.alt / 2, JSON.stringify(posForm));
-cobra('e o cursor já está no campo do valor', await pg.evaluate(() => document.activeElement && document.activeElement.tagName === 'INPUT'));
-await pg.setViewportSize({ width: 390, height: 1400 });
-console.log('\n### contar o dinheiro de novo limpa os avisos');
+await pg.waitForTimeout(500);
+const jan = await pg.evaluate(() => {
+  const m = document.querySelector('[data-modal-conferir]');
+  if (!m) return null;
+  const btn = [...m.querySelectorAll('button')].find((b) => /Salvar a conferência/.test(b.innerText));
+  const r = btn.getBoundingClientRect();
+  return { fixa: getComputedStyle(m).position, botaoTop: Math.round(r.top), botaoBottom: Math.round(r.bottom), alt: window.innerHeight, foco: document.activeElement && document.activeElement.tagName };
+});
+cobra('abre a janela de contagem', !!jan);
+cobra('o botão Salvar fica na METADE DE CIMA da tela (o teclado cobre a de baixo)', jan && jan.fixa === 'fixed' && jan.botaoBottom < jan.alt * 0.6, JSON.stringify(jan));
+cobra('o cursor já está no campo do valor', jan && jan.foco === 'INPUT');
+// salvar vazio: diz o que falta, em vez de não fazer nada
+await pg.locator('[data-modal-conferir] button:has-text("Salvar a conferência")').click();
 await pg.waitForTimeout(300);
-await pg.locator('input[inputmode="decimal"], input[type="text"]').first().fill('2000');
-await pg.evaluate(() => { const x = [...document.querySelectorAll('button')].find((e) => /Salvar a conferência/.test(e.innerText || '')); if (x) x.click(); });
+cobra('salvar sem digitar avisa "Digita quanto tu tem"', /Digita quanto tu tem/.test(limpa(await pg.locator('[data-erro-conferir]').innerText().catch(() => ''))));
+await pg.locator('[data-modal-conferir] button:has-text("Cancelar")').click();
+await pg.waitForTimeout(300);
+cobra('cancelar fecha a janela e não grava nada', (await pg.locator('[data-modal-conferir]').count()) === 0 && ((await painel()).conferenciasCaixa || []).length === 1);
+await pg.setViewportSize({ width: 390, height: 1400 });
+
+console.log('\n### "contar no saldo": o dinheiro saiu DEPOIS de contar, e a data do lançamento NÃO muda');
+await pg.locator('[data-contar-no-saldo]').first().click();
 await pg.waitForTimeout(1500);
 txt = await texto();
+cobra('o saldo cai os R$ 540,00 (357,85 − 540,00)', deveriaTer() === '-R$ 182,15', deveriaTer());
+cobra('some o aviso (não tem mais nada de fora)', await pg.locator('[data-fora-da-conta]').count() === 0);
+const brasil = ((await painel()).despesas || []).find((d) => d.descricao === 'Brasil Atacadista');
+cobra('a DATA do lançamento continua 04/11 (o relatório do mês não muda)', brasil && brasil.data === '2026-11-04', JSON.stringify(brasil));
+cobra('e ele ganhou "caixaEm" = hoje', brasil && brasil.caixaEm === '2026-12-01', JSON.stringify(brasil));
+
+console.log('\n### contar o dinheiro de novo: o "ok" do teclado salva, e os avisos somem');
+await pg.locator('button:has-text("Conferir agora")').click();
+await pg.waitForTimeout(400);
+await pg.locator('[data-modal-conferir] input').first().fill('2000');
+await pg.keyboard.press('Enter');
+await pg.waitForTimeout(1500);
+txt = await texto();
+cobra('a janela fecha e a conferência é gravada', (await pg.locator('[data-modal-conferir]').count()) === 0 && ((await painel()).conferenciasCaixa || []).length === 2);
 cobra('deveria ter R$ 2.000,00 (parte da contagem nova)', deveriaTer() === 'R$ 2.000,00', deveriaTer());
-cobra('some o aviso dos lançamentos de fora', await pg.locator('[data-fora-da-conta]').count() === 0);
 cobra('some o aviso de contagem negativa', await pg.locator('[data-ancora-negativa]').count() === 0);
 
 console.log('\n### a despesa lançada DEPOIS de contar, com data de hoje, diminui o número');

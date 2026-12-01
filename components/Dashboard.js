@@ -1077,7 +1077,7 @@ export default function Dashboard() {
             </div>
             {subFinancas === 'receitas' && <Lancamentos tipo="receita" dados={receitas} onChange={upd.receitas} />}
             {subFinancas === 'despesas' && <Lancamentos tipo="despesa" dados={despesas} onChange={upd.despesas} />}
-            {subFinancas === 'saldo' && <SaldoDoBar receitas={receitas} despesas={despesas} conferencias={conferenciasCaixa} onConferencias={upd.conferenciasCaixa} />}
+            {subFinancas === 'saldo' && <SaldoDoBar receitas={receitas} despesas={despesas} conferencias={conferenciasCaixa} onConferencias={upd.conferenciasCaixa} onReceitas={upd.receitas} onDespesas={upd.despesas} />}
             {subFinancas === 'pagar' && <ContasPagar dados={compras} onChange={upd.compras} despesas={despesas} onPagamento={aplicarPagamento} />}
             {subFinancas === 'raiox' && <RaioX receitas={receitas} despesas={despesas} cardapio={cardapio} fichas={fichas} estoque={estoque} vendas={vendas} compras={compras} />}
             {subFinancas === 'relatorios' && <><TetoMEI receitas={receitas} config={mei} onConfig={upd.mei} /><Relatorios diario={diario} receitas={receitas} despesas={despesas} mes={mes} setMes={setMes} vendas={vendas} compras={compras} estoque={estoque} fichas={fichas} cardapio={cardapio} negocio={(negocio && negocio.nome) || ''} /></>}
