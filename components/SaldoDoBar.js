@@ -1,5 +1,5 @@
 'use client';
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import { C, Card, Btn, Field, NumInput, TextInput, Empty, PageTitle, SecTitle } from './ui';
 import { brl, num, todayISO, fmtDate, mesLabel, uid } from '../lib/util';
 import { saldoDoBar, historicoConferencias, porMes } from '../lib/saldo';
@@ -22,6 +22,22 @@ export default function SaldoDoBar({ receitas = [], despesas = [], conferencias 
   const [contado, setContado] = useState('');
   const [dataConf, setDataConf] = useState(hoje);
   const [recem, setRecem] = useState(null); // a conferência recém-salva, pra mostrar a diferença
+
+  // O formulário de contar fica LÁ EMBAIXO da página. Tocar em "Contar o dinheiro
+  // agora" lá em cima abria o formulário fora da tela, e no celular parecia que
+  // nada tinha acontecido. Agora a tela desce até ele e já põe o cursor no valor.
+  const formRef = useRef(null);
+  const abrirConferencia = () => {
+    setConferindo(true); setDataConf(hoje);
+    if (typeof window === 'undefined') return;
+    setTimeout(() => {
+      const el = formRef.current;
+      if (!el) return;
+      if (el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      const campo = el.querySelector('input');
+      if (campo && campo.focus) { try { campo.focus({ preventScroll: true }); } catch { /* ignora */ } }
+    }, 80);
+  };
 
   const diferencaAgora = contado.trim() ? Math.round((num(contado) - conta.esperado) * 100) / 100 : null;
 
@@ -102,7 +118,7 @@ export default function SaldoDoBar({ receitas = [], despesas = [], conferencias 
             <b style={{ color: C.text }}>Esse dinheiro saiu depois de contar?</b> Então muda a data do lançamento para depois da conferência.
             Se não tem certeza, <b style={{ color: C.text }}>conta o dinheiro de novo hoje</b> — a conta passa a partir do que tem de verdade.
           </div>
-          <div style={{ marginTop: 10 }}><Btn small onClick={() => { setConferindo(true); setDataConf(hoje); }}>Contar o dinheiro agora</Btn></div>
+          <div style={{ marginTop: 10 }}><Btn small onClick={abrirConferencia}>Contar o dinheiro agora</Btn></div>
         </Card>
       )}
 
@@ -155,6 +171,7 @@ export default function SaldoDoBar({ receitas = [], despesas = [], conferencias 
       )}
 
       {/* CONFERIR. */}
+      <div ref={formRef} data-form-conferir style={{ scrollMarginTop: 12 }}>
       <Card style={{ marginBottom: 18 }}>
         {!conferindo ? (
           <>
@@ -163,7 +180,7 @@ export default function SaldoDoBar({ receitas = [], despesas = [], conferencias 
               Conta o que tem na gaveta mais o que tem na conta do banco, e põe aqui. O app compara com o que
               esperava e te diz a diferença.
             </div>
-            <Btn onClick={() => { setConferindo(true); setDataConf(hoje); }}>Conferir agora</Btn>
+            <Btn onClick={abrirConferencia}>Conferir agora</Btn>
           </>
         ) : (
           <>
@@ -186,6 +203,7 @@ export default function SaldoDoBar({ receitas = [], despesas = [], conferencias 
           </>
         )}
       </Card>
+      </div>
 
       {/* A LINHA DO TEMPO QUE O DASHBOARD ZERA. */}
       {meses.length > 0 && (
