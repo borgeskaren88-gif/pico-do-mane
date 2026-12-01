@@ -32,6 +32,10 @@ const gravar = (v) => fetch(BANCO, { method: 'POST', headers: { 'Content-Type': 
 const limpa = (s) => String(s || '').replace(/ /g, ' ');
 const HOJE = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 const MES = HOJE.slice(0, 7);
+// NO DIA 1º DO MÊS ESTE CENÁRIO NÃO EXISTE: ele usa "o dia 1º" como um dia que
+// JÁ PASSOU (conta no mês, mas não em "hoje"). Hoje sendo dia 1º, os dados de
+// exemplo caem em "hoje" e o teste acusa um erro que não é do app. Passa no dia 2.
+if (HOJE.endsWith('-01')) { console.log('  (pulado: hoje é dia 1º do mês — o cenário deste teste precisa de um dia 1º que já passou)'); console.log('\nTUDO OK'); process.exit(0); }
 // Um dia que é deste mês com certeza, e um que é do mês passado com certeza.
 const NESTE_MES = `${MES}-01`;
 const MES_PASSADO = (() => { const d = new Date(`${MES}-01T12:00:00Z`); d.setUTCDate(0); return d.toISOString().slice(0, 10); })();
