@@ -81,6 +81,44 @@ export default function SaldoDoBar({ receitas = [], despesas = [], conferencias 
         </div>
       </Card>
 
+      {/* O QUE A CONTA IGNOROU: lançado depois de contar, mas com data até o dia
+          da conferência. Antes isso sumia em silêncio — ela lançava a despesa e o
+          número não mexia. */}
+      {conta.ficaramDeFora.length > 0 && (
+        <Card data-fora-da-conta style={{ marginBottom: 14, borderColor: C.amber }}>
+          <div style={{ fontSize: 13.5, fontWeight: 800, color: C.amber, marginBottom: 6 }}>
+            {conta.ficaramDeFora.length === 1 ? '1 lançamento não entrou' : `${conta.ficaramDeFora.length} lançamentos não entraram`} nesta conta
+          </div>
+          <div style={{ fontSize: 13, color: C.muted, lineHeight: 1.55, marginBottom: 8 }}>
+            Tu lançou {conta.ficaramDeFora.length === 1 ? 'este' : 'estes'} <b style={{ color: C.text }}>depois</b> de contar o dinheiro
+            ({conta.ancora ? fmtDate(conta.ancora.data) : ''}), mas com data <b style={{ color: C.text }}>de antes da contagem</b>. A conferência já
+            contou o que aconteceu até lá, então a conta não soma de novo.
+          </div>
+          {conta.ficaramDeFora.slice(0, 8).map((x) => (
+            <Linha key={x.id || `${x.data}-${x.valor}`} rotulo={`${fmtDate(x.data)} · ${x.descricao || (x.tipo === 'despesa' ? 'despesa' : 'receita')}`} valor={`${x.tipo === 'despesa' ? '−' : '+'} ${brl(x.valor)}`} cor={x.tipo === 'despesa' ? C.red : C.green} />
+          ))}
+          {conta.ficaramDeFora.length > 8 && <div style={{ fontSize: 12, color: C.faint, padding: '2px 0' }}>… e mais {conta.ficaramDeFora.length - 8}</div>}
+          <div style={{ fontSize: 13, color: C.muted, lineHeight: 1.55, marginTop: 8 }}>
+            <b style={{ color: C.text }}>Esse dinheiro saiu depois de contar?</b> Então muda a data do lançamento para depois da conferência.
+            Se não tem certeza, <b style={{ color: C.text }}>conta o dinheiro de novo hoje</b> — a conta passa a partir do que tem de verdade.
+          </div>
+          <div style={{ marginTop: 10 }}><Btn small onClick={() => { setConferindo(true); setDataConf(hoje); }}>Contar o dinheiro agora</Btn></div>
+        </Card>
+      )}
+
+      {/* Dinheiro não fica negativo na gaveta. */}
+      {conta.ancoraNegativa && (
+        <Card data-ancora-negativa style={{ marginBottom: 14, borderColor: C.amber }}>
+          <div style={{ fontSize: 13.5, fontWeight: 800, color: C.amber, marginBottom: 6 }}>A tua última contagem foi negativa</div>
+          <div style={{ fontSize: 13, color: C.muted, lineHeight: 1.55 }}>
+            Em {fmtDate(conta.ancora.data)} a conferência ficou em <b style={{ color: C.text }}>{brl(conta.ancora.valor)}</b>. Gaveta e banco
+            não ficam negativos — esse número provavelmente foi o que o app mostrava, e não o que tinha de verdade.
+            Tudo o que vem depois parte dele e herda o erro. <b style={{ color: C.text }}>Conta o dinheiro de verdade</b> (gaveta + banco) e toca em
+            “Conferir agora”.
+          </div>
+        </Card>
+      )}
+
       {conta.semAncora && (
         <Card style={{ marginBottom: 14, borderColor: C.amber }}>
           <div style={{ fontSize: 13.5, fontWeight: 800, color: C.amber, marginBottom: 6 }}>Esse número ainda é um chute</div>
