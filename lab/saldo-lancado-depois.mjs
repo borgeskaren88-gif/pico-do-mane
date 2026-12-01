@@ -99,9 +99,22 @@ console.log('\n### contagem negativa é avisada');
 const neg = limpa(await pg.locator('[data-ancora-negativa]').innerText().catch(() => ''));
 cobra('avisa que a última contagem foi negativa (−R$ 92,15)', /negativa/.test(neg) && /92,15/.test(neg), neg.slice(0, 90).replace(/\n/g, ' '));
 
-console.log('\n### contar o dinheiro de novo limpa os avisos');
+console.log('\n### "Contar o dinheiro agora" LEVA ATÉ O FORMULÁRIO (ele fica lá embaixo)');
+// "Eu clico em contar dinheiro agora e nada acontece": o formulário abria, mas
+// no fim da página, fora da tela do celular.
+await pg.setViewportSize({ width: 390, height: 600 });
+await pg.evaluate(() => window.scrollTo(0, 0));
+await pg.waitForTimeout(300);
+await pg.locator('button:has-text("Contar o dinheiro agora")').scrollIntoViewIfNeeded();
 await pg.locator('button:has-text("Contar o dinheiro agora")').click();
-await pg.waitForTimeout(500);
+await pg.waitForTimeout(1500);
+const posForm = await pg.evaluate(() => { const e = [...document.querySelectorAll('div')].find((d) => /Quanto tu tem de verdade/.test(d.innerText || '') && d.querySelector('input') && !d.querySelector('[data-form-conferir]')); const r = e.getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), alt: window.innerHeight }; });
+// (a tela rola e CENTRALIZA o formulário: ele fica na metade de cima, não colado no rodapé)
+cobra('o formulário de contar aparece DENTRO da tela, centralizado (não escondido embaixo)', posForm.top >= 0 && posForm.top < posForm.alt / 2, JSON.stringify(posForm));
+cobra('e o cursor já está no campo do valor', await pg.evaluate(() => document.activeElement && document.activeElement.tagName === 'INPUT'));
+await pg.setViewportSize({ width: 390, height: 1400 });
+console.log('\n### contar o dinheiro de novo limpa os avisos');
+await pg.waitForTimeout(300);
 await pg.locator('input[inputmode="decimal"], input[type="text"]').first().fill('2000');
 await pg.evaluate(() => { const x = [...document.querySelectorAll('button')].find((e) => /Salvar a conferência/.test(e.innerText || '')); if (x) x.click(); });
 await pg.waitForTimeout(1500);
