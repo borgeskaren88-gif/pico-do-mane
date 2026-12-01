@@ -41,6 +41,17 @@ export default function AgendaMes() {
   // (dia a dia). Fica lembrado neste aparelho.
   const [visao, setVisao] = useState('grupos');
   useEffect(() => { try { const v = localStorage.getItem('picoos-agenda-visao'); if (v === 'lista' || v === 'grupos') setVisao(v); } catch { /* ignora */ } }, []);
+  // Esconder / mostrar cada bloco (a semana e o dia). Lembrado neste aparelho.
+  const [semanaAberta, setSemanaAberta] = useState(true);
+  const [diaAberto, setDiaAberto] = useState(true);
+  useEffect(() => {
+    try {
+      if (localStorage.getItem('picoos-agenda-semana-aberta') === '0') setSemanaAberta(false);
+      if (localStorage.getItem('picoos-agenda-dia-aberto') === '0') setDiaAberto(false);
+    } catch { /* ignora */ }
+  }, []);
+  const alternarSemana = () => setSemanaAberta((v) => { try { localStorage.setItem('picoos-agenda-semana-aberta', v ? '0' : '1'); } catch { /* ignora */ } return !v; });
+  const alternarDia = () => setDiaAberto((v) => { try { localStorage.setItem('picoos-agenda-dia-aberto', v ? '0' : '1'); } catch { /* ignora */ } return !v; });
   const escolherVisao = (v) => { setVisao(v); try { localStorage.setItem('picoos-agenda-visao', v); } catch { /* ignora */ } };
   const [evDiaTodo, setEvDiaTodo] = useState(false);
   const [salvandoEv, setSalvandoEv] = useState(false);
@@ -406,17 +417,26 @@ export default function AgendaMes() {
         {(gruposDaSemana.length > 0 || visao === 'lista') && (
           <div data-semana-grupos={visao} style={{ marginBottom: 14 }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 10 }}>
-              <div style={{ fontSize: 11, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '.1em', color: C.faint }}>Esta semana</div>
-              <div role="group" aria-label="Como ver a semana" style={{ display: 'flex', background: C.panel2, border: `1px solid ${C.line}`, borderRadius: 999, padding: 2, gap: 2 }}>
+              <button data-colapsar="semana" onClick={alternarSemana} aria-expanded={semanaAberta} style={{ display: 'flex', alignItems: 'center', gap: 6, background: 'none', border: 'none', padding: '2px 0', cursor: 'pointer', color: C.faint, fontSize: 11, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '.1em' }}>
+                <span aria-hidden="true" style={{ color: C.accent, width: 10 }}>{semanaAberta ? '▾' : '▸'}</span>
+                Esta semana
+                {!semanaAberta && <span style={{ textTransform: 'none', letterSpacing: 0, fontWeight: 700 }}> · {gruposDaSemana.reduce((n, g) => n + g.itens.length, 0)} compromisso(s)</span>}
+              </button>
+              {semanaAberta && <div role="group" aria-label="Como ver a semana" style={{ display: 'flex', background: C.panel2, border: `1px solid ${C.line}`, borderRadius: 999, padding: 2, gap: 2 }}>
                 {[['grupos', 'Períodos'], ['lista', 'Lista']].map(([v, rot]) => (
                   <button key={v} data-visao={v} onClick={() => escolherVisao(v)} aria-pressed={visao === v} style={{
                     border: 'none', cursor: 'pointer', borderRadius: 999, padding: '4px 12px', fontSize: 11.5, fontWeight: 800,
                     background: visao === v ? C.accent : 'transparent', color: visao === v ? '#06101F' : C.muted,
                   }}>{rot}</button>
                 ))}
-              </div>
+              </div>}
             </div>
 
+            {/* A CAIXA COM ROLAGEM: a semana cheia não empurra o resto da tela
+                pra baixo — rola aqui dentro. E, se ela quiser, esconde tudo
+                tocando no título. */}
+            {semanaAberta && (
+            <div data-rolagem="semana" style={{ maxHeight: 300, overflowY: 'auto', overscrollBehavior: 'contain', WebkitOverflowScrolling: 'touch', border: `1px solid ${C.line}`, borderRadius: 14, padding: '10px 12px', background: C.panel2 }}>
             {visao === 'grupos' && gruposDaSemana.map((g, gi) => (
               <div key={g.chave} data-grupo={g.chave} style={{ display: 'flex', gap: 11, alignItems: 'stretch', marginTop: gi ? 10 : 0, paddingTop: gi ? 10 : 0, borderTop: gi ? `1px solid ${C.hair}` : 'none' }}>
                 <button onClick={() => setDiaSel(g.ini)} style={{ flex: '0 0 66px', textAlign: 'left', background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: C.text, alignSelf: 'center' }}>
@@ -482,17 +502,23 @@ export default function AgendaMes() {
                 </div>
               );
             })}
+            </div>
+            )}
           </div>
         )}
 
-        <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10, marginBottom: 12 }}>
-          <div style={{ fontSize: 16, fontWeight: 900, color: C.text, letterSpacing: '-.01em' }}>{tituloDoDia}</div>
-          <div style={{ fontSize: 12, color: C.faint, fontWeight: 700, whiteSpace: 'nowrap' }}>
+        <button data-colapsar="dia" onClick={alternarDia} aria-expanded={diaAberto} style={{ width: '100%', display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10, marginBottom: 10, background: 'none', border: 'none', padding: 0, cursor: 'pointer', textAlign: 'left' }}>
+          <span style={{ fontSize: 16, fontWeight: 900, color: C.text, letterSpacing: '-.01em' }}>
+            <span aria-hidden="true" style={{ color: C.accent, fontSize: 12, marginRight: 7 }}>{diaAberto ? '▾' : '▸'}</span>{tituloDoDia}
+          </span>
+          <span style={{ fontSize: 12, color: C.faint, fontWeight: 700, whiteSpace: 'nowrap' }}>
             {quantosNoDia > 0 ? `${quantosNoDia} compromisso(s)` : 'dia livre'}
-          </div>
-        </div>
+          </span>
+        </button>
 
-        <div className="agenda-dia-lista">{listaDoDia(diaSel)}</div>
+        {diaAberto && (
+          <div className="agenda-dia-lista" data-rolagem="dia" style={{ maxHeight: 340, overflowY: 'auto', overscrollBehavior: 'contain', WebkitOverflowScrolling: 'touch', paddingRight: 2 }}>{listaDoDia(diaSel)}</div>
+        )}
 
         {!novoAberto ? (
           <>
