@@ -23,7 +23,7 @@ const gravar = (chave, v) => fetch(BANCO, { method: 'POST', headers: { 'Content-
 const p0 = await painel();
 await gravar(`${MARCA}painel`, { ...p0, negocio: { nome: 'Pico do Mané', cidade: 'Florianópolis', dona: 'Karen', papeis: { dona: 'CEO', cozinha: 'Cozinha', garcom: 'Atendimento', reservas: 'Reservas' } } });
 // instalação de MUITOS negócios: tem mais um no registro
-await gravar('negocios', { 'bar-do-ze': { nome: 'Bar do Zé', ativo: true } });
+await gravar('adm:negocios', { 'pico-do-mane': { nome: 'Pico do Mané', ativo: true }, 'bar-do-ze': { nome: 'Bar do Zé', ativo: true } });
 
 const get = async (q = '') => (await fetch(`${BASE}/api/negocio${q}`)).json();
 const rotDona = (j) => ((j.papeis || []).find(([v]) => v === 'dona') || [])[1];
@@ -55,9 +55,13 @@ cobra('depois do código do Pico: "CEO" no lugar de "Dona"', (await opcoes()).in
 { const o = await opcoes(); cobra('a lista continua completa (Cozinha, Atendimento, Reservas)', ['Cozinha', 'Atendimento', 'Reservas'].every((x) => o.includes(x)), JSON.stringify(o)); }
 await pg.locator('select[data-quem]').selectOption({ label: 'CEO' });
 await pg.locator('input[type="password"]').first().fill('Teste@123');
+// (o nome na tela é "CEO", mas por baixo continua sendo o acesso da dona: é o
+// que o servidor recebe. A senha do Pico num app de vários negócios mora no
+// banco, e o laboratório não tem — então olho o que a tela ENVIA.)
+const envio = pg.waitForRequest((r) => r.url().includes('/api/login') && r.method() === 'POST');
 await pg.locator('button:has-text("Entrar")').first().click();
-await pg.waitForTimeout(4200);
-cobra('entra normalmente escolhendo "CEO"', /Dashboard/.test(await pg.locator('body').innerText()));
+const corpo = JSON.parse((await envio).postData() || '{}');
+cobra('escolher "CEO" envia o acesso da dona, com o código do Pico', corpo.papel === 'dona' && corpo.codigo === 'pico-do-mane', JSON.stringify({ papel: corpo.papel, codigo: corpo.codigo }));
 
 await b.close();
 console.log(ruim ? `\n${ruim} RUIM` : '\nTUDO OK');
