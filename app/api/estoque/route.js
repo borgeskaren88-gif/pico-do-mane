@@ -237,6 +237,26 @@ export async function POST(request) {
     // A partir daqui, só a dona.
     if (p !== 'dona') return NextResponse.json({ ok: false, erro: 'Essa ação é só da dona.' }, { status: 403 });
 
+    // ESCONDER DA LISTA (e mostrar de novo). O item não some do estoque nem das
+    // fichas — só deixa de aparecer na lista e de entrar nos avisos de "comprar".
+    // É pra quem zerou, não é mais usado e estava atrapalhando a leitura.
+    if (acao === 'arquivar') {
+      const ids = new Set(arr(body?.ids).map(String));
+      const esconder = body?.arquivado !== false;
+      if (!ids.size) return NextResponse.json({ ok: false, erro: 'Nenhum item escolhido.' }, { status: 400 });
+      let mudou = 0;
+      itens = itens.map((it) => {
+        if (!ids.has(String(it.id))) return it;
+        mudou += 1;
+        const n = { ...it };
+        if (esconder) n.arquivado = true; else delete n.arquivado;
+        return n;
+      });
+      if (!mudou) return NextResponse.json({ ok: false, erro: 'Item não encontrado.' }, { status: 404 });
+      const novo = await gravarEstoque(sb, blob, { estoque: itens });
+      return NextResponse.json({ ok: true, itens: arr(novo.estoque), mudou });
+    }
+
     if (acao === 'add') {
       const item = novoItemEstoque(body?.item || {});
       if (!item.nome) return NextResponse.json({ ok: false, erro: 'Informe o nome do item.' }, { status: 400 });
