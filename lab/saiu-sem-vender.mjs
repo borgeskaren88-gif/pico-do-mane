@@ -29,7 +29,10 @@ const MES = HOJE.slice(0, 7);
 // NO DIA 1º DO MÊS ESTE CENÁRIO NÃO EXISTE: ele usa "o dia 1º" como um dia que
 // JÁ PASSOU (conta no mês, mas não em "hoje"). Hoje sendo dia 1º, os dados de
 // exemplo caem em "hoje" e o teste acusa um erro que não é do app. Passa no dia 2.
-if (HOJE.endsWith('-01')) { console.log('  (pulado: hoje é dia 1º do mês — o cenário deste teste precisa de um dia 1º que já passou)'); console.log('\nTUDO OK'); process.exit(0); }
+// (o "dia" do bar só vira às 6h: de madrugada, o dia de hoje ainda é o de ontem)
+const horaBR = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Sao_Paulo', hour: '2-digit', hourCycle: 'h23' }).format(new Date()));
+const DIA_DO_BAR = horaBR < 6 ? (() => { const d = new Date(`${HOJE}T12:00:00Z`); d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10); })() : HOJE;
+if (DIA_DO_BAR.endsWith('-01')) { console.log('  (pulado: hoje é dia 1º do mês — o cenário deste teste precisa de um dia 1º que já passou)'); console.log('\nTUDO OK'); process.exit(0); }
 const DIA = `${MES}-01`;
 const PASSADO = (() => { const d = new Date(`${MES}-01T12:00:00Z`); d.setUTCDate(0); return d.toISOString().slice(0, 10); })();
 let k = 0;
@@ -101,7 +104,8 @@ cobra('8 linhas (o X-Burger numa só, a venda e o mês passado de fora)', L.leng
 cobra('a Heineken da Sarah: Quebrou · 1 un · Sarah · lançado por Gerência · R$ 7,50', L.some((l) => /^Heineken long neck Quebrou · 1 un · Sarah · lançado por Gerência · \d\d\/\d\d \d\d:\d\d R\$ 7,50$/.test(l)));
 cobra('Congelou: 2 un, lançado pelo Atendimento, R$ 15,00', L.some((l) => /^Heineken long neck Congelou · 2 un · lançado por Atendimento .*R\$ 15,00$/.test(l)));
 cobra('Consumo da casa do João', L.some((l) => /Consumo da casa · 1 un · João · lançado por Atendimento .*R\$ 7,50$/.test(l)));
-cobra('o X-Burger de cortesia: uma linha, R$ 10,50, pro aniversariante', L.some((l) => /^X-Burger Cortesia · Aniversariante · lançado por Dona .*R\$ 10,50$/.test(l)));
+// (o nome do acesso da dona é o que ela configurou em Meu negócio — no laboratório, "Karen"; sem configurar, "Dona")
+cobra('o X-Burger de cortesia: uma linha, R$ 10,50, pro aniversariante', L.some((l) => /^X-Burger Cortesia · Aniversariante · lançado por (Dona|Karen) .*R\$ 10,50$/.test(l)));
 cobra('o limão estragado: Perda (estragou)', L.some((l) => /^Limão Perda \(estragou\) · 0,25 kg .*R\$ 2,00$/.test(l)));
 cobra('o leite vencido: Perda (venceu)', L.some((l) => /^Leite integral Perda \(venceu\) · 1 L .*R\$ 5,00$/.test(l)));
 cobra('o desperdício da cozinha: lançado por Cozinha', L.some((l) => /^Limão Perda \(desperdício\) · 0,5 kg · lançado por Cozinha .*R\$ 4,00$/.test(l)));
