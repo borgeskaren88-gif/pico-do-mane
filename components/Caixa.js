@@ -4,6 +4,7 @@ import { C, Card, Btn, KPI, Field, NumInput, Empty, SecTitle, PageTitle } from '
 import { brl, num, uid, fmtDate } from '../lib/util';
 import { padraoDasConferencias } from '../lib/fechamento';
 import { ContarNoFechamento, ResultadoConferencia, PadraoConferencias } from './ConferenciaFechamento';
+import { useNomeDoPapel } from './useNomeDoPapel';
 
 const METODOS = ['Dinheiro', 'Pix', 'Crédito', 'Débito'];
 const hora = (iso) => { if (!iso) return ''; const d = new Date(iso); return isNaN(d.getTime()) ? '' : d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); };
@@ -11,13 +12,15 @@ const hora = (iso) => { if (!iso) return ''; const d = new Date(iso); return isN
 // noite, porque o ISO é UTC e depois das 21h já virou o dia seguinte.
 const diaBR = (iso) => { if (!iso) return ''; try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso)); } catch { return String(iso).slice(0, 10); } };
 const dataHora = (iso) => { if (!iso) return ''; const d = new Date(iso); return isNaN(d.getTime()) ? '' : d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); };
-const papelRot = (x) => (x === 'garcom' ? 'Atendimento' : x === 'dona' ? 'Dona' : '');
 
 // A conferência de estoque não depende mais de nada vindo daqui: quem cruza
 // vendas, fichas e estoque é o servidor, e a lista do que contar vem pronta
 // dele. Assim a noite em que quem fecha é o atendimento dá exatamente o mesmo
 // resultado da noite em que quem fecha é a Karen.
 export default function Caixa({ papel = 'dona', receitas = null, onReceitas = null }) {
+  // Quem abriu o caixa aparece com o nome que a dona deu ao acesso ("CEO").
+  const nomeDoPapel = useNomeDoPapel();
+  const papelRot = (x) => (x === 'garcom' || x === 'dona' ? nomeDoPapel(x) : '');
   const [dados, setDados] = useState(null);
   const [carregado, setCarregado] = useState(false);
   const [busy, setBusy] = useState(false);

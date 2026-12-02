@@ -15,6 +15,7 @@ import { gerarCupomPdf } from '../lib/cupomPdf';
 // do servidor junto com o cardápio. A ordem das abas aqui é a ordem que ela
 // escolheu lá — inclusive pra pôr "Almoço" na frente no dia do almoço.
 import { categoriasDoCardapio } from './Cardapio';
+import { useNomeDoPapel } from './useNomeDoPapel';
 const FORMAS_PAG = ['Dinheiro', 'Pix', 'Crédito', 'Débito', 'Fiado'];
 
 // O BALCÃO.
@@ -269,6 +270,7 @@ const somaParciais = (c) => Math.round((Array.isArray(c && c.parciais) ? c.parci
   .reduce((s, x) => s + (Number(x && x.valor) || 0), 0) * 100) / 100;
 
 export default function Comandas({ papel = 'dona' }) {
+  const nomeDoPapel = useNomeDoPapel();
   const [comandas, setComandas] = useState([]);
   const [cardapio, setCardapio] = useState([]);
   const [cats, setCats] = useState(null);
@@ -574,7 +576,7 @@ export default function Comandas({ papel = 'dona' }) {
 
   // Formata o horário de abertura (HH:MM).
   const horaAbertura = (iso) => { if (!iso) return ''; const d = new Date(iso); return isNaN(d.getTime()) ? '' : d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); };
-  const rotuloPapel = (x) => (x === 'garcom' ? 'Garçom' : x === 'dona' ? 'Dona' : '');
+  const rotuloPapel = (x) => (x === 'garcom' ? 'Garçom' : x === 'dona' ? nomeDoPapel('dona') : '');
 
   const cardapioGrupos = useMemo(() => {
     const ordem = [...categoriasDoCardapio(cats, cardapio), ''];

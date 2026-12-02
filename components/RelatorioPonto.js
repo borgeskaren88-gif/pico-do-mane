@@ -2,6 +2,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { C, Card, Btn, Empty, SecTitle } from './ui';
 import RelogioPonto from './RelogioPonto';
+import { useNomeDoPapel } from './useNomeDoPapel';
 import { fmtDate, todayISO } from '../lib/util';
 import { trabalhaNoDia } from '../lib/ponto';
 
@@ -9,7 +10,7 @@ const norm = (s) => (s || '').trim().toLowerCase();
 const horaBR = (iso) => { try { return new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' }); } catch { return ''; } };
 const horasDe = (r) => (r.entrada && r.saida ? Math.max(0, (new Date(r.saida) - new Date(r.entrada)) / 3600000) : 0);
 const fmtHoras = (h) => { const t = Math.round(Math.abs(h) * 60); const hh = Math.floor(t / 60), mm = t % 60; return `${hh}h${mm > 0 ? String(mm).padStart(2, '0') : ''}`; };
-const SETORES = { cozinha: 'Cozinha', garcom: 'Atendimento', dona: 'Dona', extra: 'EXTRA', gerente: 'Gerente' };
+const SETORES_PADRAO = { cozinha: 'Cozinha', garcom: 'Atendimento', dona: 'Dona', extra: 'EXTRA', gerente: 'Gerente' };
 const parseHHMM = (s) => { const m = /^(\d{1,2}):(\d{2})$/.exec(s || ''); return m ? (+m[1] + (+m[2]) / 60) : null; };
 // Horas de um turno da jornada (16:00 → 00:00 = 8h; quando vira a meia-noite, soma 24).
 const horasJornada = (j) => { const e = parseHHMM(j?.entrada), s = parseHHMM(j?.saida); if (e == null || s == null) return 0; let d = s - e; if (d <= 0) d += 24; return d; };
@@ -20,6 +21,9 @@ const rotuloMes = (ym) => `${MES_NOME[Number(ym.slice(5, 7)) - 1] || ''}/${ym.sl
 // pessoa. Tem mês próprio (o histórico do ponto não é o mesmo das Finanças) e
 // abre turno por turno, com dia, entrada, saída e o total de horas.
 export default function RelatorioPonto({ mesInicial, negocio = '' }) {
+  // Os nomes que a dona deu aos acessos ("CEO" no lugar de "Dona") valem aqui também.
+  const nomeDoPapel = useNomeDoPapel();
+  const SETORES = { ...SETORES_PADRAO, dona: nomeDoPapel('dona'), cozinha: nomeDoPapel('cozinha'), garcom: nomeDoPapel('garcom') };
   const [registros, setRegistros] = useState([]);
   const [jornadas, setJornadas] = useState({});
   const [carregado, setCarregado] = useState(false);

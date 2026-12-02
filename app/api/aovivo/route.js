@@ -2,7 +2,7 @@ import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import { nomeCookie, papelDaSessao } from '../../../lib/auth';
 import { bancoDaSessao } from '../../../lib/negocioAtual';
-import { lerNegocio } from '../../../lib/negocio';
+import { lerNegocio, nomeDoPapel } from '../../../lib/negocio';
 import { montarCena } from '../../../lib/aoVivo';
 
 export const dynamic = 'force-dynamic';
@@ -26,6 +26,8 @@ export async function GET() {
       comandas: (cmd.data || []).map((r) => r.valor).filter(Boolean),
       registros: (pto.data || []).map((r) => r.valor).filter(Boolean),
       mesasQtd: n >= 1 && n <= 80 ? n : 20,
+      // "CEO" no lugar de "Dona", como a dona configurou.
+      nomes: Object.fromEntries(['dona', 'cozinha', 'garcom', 'reservas'].map((id) => [id, nomeDoPapel(lerNegocio(blob), id)])),
     });
     return NextResponse.json({ ok: true, negocio: lerNegocio(blob).nome || '', ...cena, agora: new Date().toISOString() });
   } catch (e) {

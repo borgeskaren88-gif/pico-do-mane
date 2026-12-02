@@ -7,6 +7,7 @@ import Acessos from './Acessos';
 import CalendarioTarefas from './CalendarioTarefas';
 import AvisoReservas from './AvisoReservas';
 import AvisoPorcoes from './AvisoPorcoes';
+import { useNomeDoPapel } from './useNomeDoPapel';
 
 // AS TELAS DA GERENTE — o que ela vê e o resto da equipe não.
 //
@@ -60,6 +61,9 @@ function Meta({ meta }) {
 }
 
 function Equipe({ equipe }) {
+  const nomeDoPapel = useNomeDoPapel();
+  // Os quatro acessos com nome que a dona deu ("CEO"); extra e gerente seguem fixos.
+  const setorNome = (s) => (['dona', 'cozinha', 'garcom', 'reservas'].includes(s) ? nomeDoPapel(s) : (SETOR[s] || s || '—'));
   if (!equipe) return null;
   const agora = equipe.filter((r) => !r.saida);
   const sairam = equipe.filter((r) => r.saida);
@@ -72,13 +76,13 @@ function Equipe({ equipe }) {
         <>
           {agora.map((r, i) => (
             <div key={`a${i}`} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, fontSize: 13.5, padding: '5px 0', borderTop: `1px solid ${C.hair}` }}>
-              <span><span style={{ color: C.green, fontWeight: 900 }}>● </span><b>{r.nome}</b> <span style={{ color: C.faint }}>· {SETOR[r.setor] || r.setor || '—'}</span></span>
+              <span><span style={{ color: C.green, fontWeight: 900 }}>● </span><b>{r.nome}</b> <span style={{ color: C.faint }}>· {setorNome(r.setor)}</span></span>
               <span style={{ color: C.muted, flexShrink: 0 }}>desde {hora(r.entrada)}</span>
             </div>
           ))}
           {sairam.map((r, i) => (
             <div key={`s${i}`} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, fontSize: 13, padding: '5px 0', borderTop: `1px solid ${C.hair}`, color: C.faint }}>
-              <span>{r.nome} · {SETOR[r.setor] || r.setor || '—'}</span>
+              <span>{r.nome} · {setorNome(r.setor)}</span>
               <span style={{ flexShrink: 0 }}>{hora(r.entrada)}–{hora(r.saida)}</span>
             </div>
           ))}

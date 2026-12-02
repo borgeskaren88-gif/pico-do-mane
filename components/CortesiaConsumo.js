@@ -4,6 +4,7 @@ import { C, Card, Btn, Field, TextInput, NumInput, Empty, SecTitle } from './ui'
 import { num, fmtDate, brl, todayISO, ymOf, mesLabel, diaOperacional } from '../lib/util';
 import { saiuSemVender, listaSemVender, CATEGORIAS_SAIDA } from '../lib/fechamento';
 import QuemPegou from './QuemPegou';
+import { useNomeDoPapel } from './useNomeDoPapel';
 
 // Dar cortesia ou registrar consumo da casa de um PRODUTO do cardápio (ex.:
 // narguilé, um drink). O sistema baixa os ingredientes da ficha técnica sozinho.
@@ -14,6 +15,9 @@ import QuemPegou from './QuemPegou';
 const MOTIVOS = [['Cortesia', 'Cortesia'], ['Consumo da casa', 'Consumo da casa'], ['Perda', 'Perda / derrubou']];
 
 export default function CortesiaConsumo({ onFeito, estoque = [] }) {
+  // "lançado por CEO": o nome que a dona deu ao acesso, não a palavra fixa "Dona".
+  const nomeDoPapel = useNomeDoPapel();
+  const rotuloPor = (l) => (['dona', 'cozinha', 'garcom', 'reservas'].includes(l.porId) ? nomeDoPapel(l.porId) : l.por);
   // O PLACAR. "Queria algo bem claro: quanto já foi gasto em cortesia, perda
   // ou consumo. Tipo bati o olho, já sei." É a mesma conta do Raio-X, pelo
   // mesmo caminho — as duas telas não podem dar números diferentes.
@@ -169,7 +173,7 @@ export default function CortesiaConsumo({ onFeito, estoque = [] }) {
                   <div style={{ fontSize: 11.5, color: C.faint, marginTop: 2, lineHeight: 1.45 }}>
                     <span style={{ color: COR_CAT[l.categoria], fontWeight: 800 }}>{NOME_CAT[l.categoria]}</span>
                     {l.motivo && l.motivo.toLowerCase() !== NOME_CAT[l.categoria].toLowerCase() && !/^cortesia$|^consumo da casa$/i.test(l.motivo) ? ` (${l.motivo.toLowerCase()})` : ''}
-                    {' · '}{qtdTxt(l)}{l.quem ? `${l.quem} · ` : ''}{l.por ? `lançado por ${l.por} · ` : ''}{quando(l)}
+                    {' · '}{qtdTxt(l)}{l.quem ? `${l.quem} · ` : ''}{l.por ? `lançado por ${rotuloPor(l)} · ` : ''}{quando(l)}
                   </div>
                 </div>
                 <div style={{ fontSize: 14, fontWeight: 900, color: l.custo == null ? C.faint : C.text, fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}>{l.custo == null ? 'sem custo' : brl(l.custo)}</div>
