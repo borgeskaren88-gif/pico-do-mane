@@ -35,7 +35,10 @@ const MES = HOJE.slice(0, 7);
 // NO DIA 1º DO MÊS ESTE CENÁRIO NÃO EXISTE: ele usa "o dia 1º" como um dia que
 // JÁ PASSOU (conta no mês, mas não em "hoje"). Hoje sendo dia 1º, os dados de
 // exemplo caem em "hoje" e o teste acusa um erro que não é do app. Passa no dia 2.
-if (HOJE.endsWith('-01')) { console.log('  (pulado: hoje é dia 1º do mês — o cenário deste teste precisa de um dia 1º que já passou)'); console.log('\nTUDO OK'); process.exit(0); }
+// (o "dia" do bar só vira às 6h: de madrugada, o dia de hoje ainda é o de ontem)
+const horaBR = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Sao_Paulo', hour: '2-digit', hourCycle: 'h23' }).format(new Date()));
+const DIA_DO_BAR = horaBR < 6 ? (() => { const d = new Date(`${HOJE}T12:00:00Z`); d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10); })() : HOJE;
+if (DIA_DO_BAR.endsWith('-01')) { console.log('  (pulado: hoje é dia 1º do mês — o cenário deste teste precisa de um dia 1º que já passou)'); console.log('\nTUDO OK'); process.exit(0); }
 // Um dia que é deste mês com certeza, e um que é do mês passado com certeza.
 const NESTE_MES = `${MES}-01`;
 const MES_PASSADO = (() => { const d = new Date(`${MES}-01T12:00:00Z`); d.setUTCDate(0); return d.toISOString().slice(0, 10); })();
