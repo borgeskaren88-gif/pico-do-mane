@@ -234,7 +234,7 @@ export default function Widget() {
           <li>Segure no widget → <b style={{ color: C.text }}>Editar Widget</b> → em “Script” escolha <b style={{ color: C.text }}>PicoOS Agenda</b></li>
         </ol>
         <div style={{ marginTop: 10, display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-          <Btn data-copiar-agenda onClick={() => copiar(scriptAgenda, 'Script da agenda')} disabled={!scriptAgenda}>Copiar o script da agenda</Btn>
+          <Btn onClick={() => copiar(scriptAgenda, 'Script da agenda')} disabled={!scriptAgenda}>Copiar o script da agenda</Btn>
         </div>
         <details style={{ marginTop: 12 }}>
           <summary style={{ cursor: 'pointer', fontSize: 13, color: C.muted, fontWeight: 600 }}>Ver o script da agenda</summary>
