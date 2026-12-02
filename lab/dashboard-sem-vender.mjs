@@ -19,7 +19,10 @@ const cobra = (r, ok, e = '') => { if (!ok) ruim++; console.log(`  ${ok ? 'ok  '
 const painel = async () => (await (await fetch(`${BANCO}?select=valor&chave=eq.${MARCA}painel`)).json())[0]?.valor || {};
 const gravar = (v) => fetch(BANCO, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify([{ chave: `${MARCA}painel`, valor: v }]) });
 const limpa = (s) => String(s || '').replace(/[  ]/g, ' ');
-const hoje = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+// O "hoje" do bar: de madrugada (antes das 6h) ainda é o dia de ontem.
+const calBR = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+const horaBR = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Sao_Paulo', hour: '2-digit', hourCycle: 'h23' }).format(new Date()));
+const hoje = horaBR < 6 ? (() => { const d = new Date(`${calBR}T12:00:00Z`); d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10); })() : calBR;
 let n = 0;
 const mov = (qtd, motivo) => ({ id: `m${n += 1}`, tipo: 'saida', qtd, motivo, saldoDepois: 0, data: hoje, ts: Date.now() + n });
 
