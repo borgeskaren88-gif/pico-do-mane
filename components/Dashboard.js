@@ -1131,7 +1131,7 @@ export default function Dashboard() {
                     }}>{rot}</button>
                   ))}
                 </div>
-                {subEstoque === 'itens' && <Estoque itens={estoque} carregado={estCarregado} onAcao={estoqueAcao} compras={compras} cotacoes={cotacoes} fichas={fichas} cardapio={cardapio} duplicadosIgnorados={dupIgnorados} onRepor={reporLista} onLevarPraCompras={levarPraCompras} />}
+                {subEstoque === 'itens' && <Estoque itens={estoque} carregado={estCarregado} onAcao={estoqueAcao} compras={compras} cotacoes={cotacoes} fichas={fichas} cardapio={cardapio} duplicadosIgnorados={dupIgnorados} onRepor={reporLista} onLevarPraCompras={levarPraCompras} naLista={new Set(listaCompras.filter((i) => !i.comprado).map((i) => (i.nome || '').trim().toLowerCase()))} pendentesNaLista={listaCompras.filter((i) => !i.comprado).length} onVerLista={() => { setSubAbast('lista'); if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'auto' }); }} />}
                 {subEstoque === 'fichas' && <FichasTecnicas cardapio={cardapio} estoque={estoque} fichas={fichas} vendas={vendas} compras={compras} fritadeira={fritadeira} onFritadeira={upd.fritadeira} onAcao={estoqueAcao} />}
                 {subEstoque === 'arquivos' && <FichasArquivo />}
                 {subEstoque === 'conferencia' && (<>

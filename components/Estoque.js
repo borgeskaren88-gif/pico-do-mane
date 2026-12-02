@@ -1,9 +1,10 @@
 'use client';
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { C, Card, Btn, Field, TextInput, NumInput, Select, Empty, Resumo, SecTitle, PageTitle, inputStyle, QtdInput } from './ui';
 import { brl, num, fmtDate, limparNome, todayISO, diaOperacional, CATEGORIAS_PRODUTO, numQtd } from '../lib/util';
 import { analisarAbastecimento } from '../lib/abastecimento';
 import PainelAbastecimento from './PainelAbastecimento';
+import EstoqueCartoes from './EstoqueCartoes';
 import { UNIDADES, UNIDADES_CONTEUDO, MOTIVOS_SAIDA, custoPelasCompras, igualNome, diasParaVencer, nivelValidade, textoValidade, itensVencendo, gruposDuplicados, fatorEntre, leituraDeReposicao, curvaABC, ordenarLotes, coberturaEmDias, insumosComUnidadeSolta, conteudoContradiz, comprasComCustoEstranho, conversaoDaReceita, ehPorcionado, linhaDe, salvaDe } from '../lib/estoque';
 import { painelDasPorcoes, consumoPorSaco, porcoesSemFicha, fichasComPacoteESaco, sacosAMais } from '../lib/porcoes';
 import { prazoDeEntregaDoProduto } from '../lib/cotacao';
@@ -152,7 +153,7 @@ function PenteFino({ grupos, onJuntar, onIgnorar, ocupado }) {
   );
 }
 
-export default function Estoque({ itens = [], carregado = true, onAcao, compras = [], cotacoes = [], fichas = [], cardapio = [], duplicadosIgnorados = [], onRepor, onLevarPraCompras }) {
+export default function Estoque({ itens = [], carregado = true, onAcao, compras = [], cotacoes = [], fichas = [], cardapio = [], duplicadosIgnorados = [], onRepor, onLevarPraCompras, naLista = new Set(), pendentesNaLista = 0, onVerLista }) {
   const [novo, setNovo] = useState(itemVazio());
   const [editId, setEditId] = useState(null);
   const [acao, setAcao] = useState(null);   // { id, tipo: 'entrada'|'saida'|'contagem' }
@@ -165,6 +166,11 @@ export default function Estoque({ itens = [], carregado = true, onAcao, compras 
   const [reposto, setReposto] = useState('');
   // O filtro da lista de baixo: Tudo | Comprar | Acabando | Parados | Escondidos.
   const [filtroLista, setFiltroLista] = useState('tudo');
+  // Como ela quer ver o estoque: 'lista' (completa, com todas as ações) ou
+  // 'cartoes' (a vitrine, com ícone e "+ lista"). Lembrado neste aparelho.
+  const [visao, setVisao] = useState('lista');
+  useEffect(() => { try { const v = localStorage.getItem('picoos-estoque-visao'); if (v === 'cartoes' || v === 'lista') setVisao(v); } catch { /* ignora */ } }, []);
+  const escolherVisao = (v) => { setVisao(v); try { localStorage.setItem('picoos-estoque-visao', v); } catch { /* ignora */ } };
   const [busy, setBusy] = useState(false);
   const [corrigindo, setCorrigindo] = useState(false);
   const [msgCorrige, setMsgCorrige] = useState('');
@@ -1160,8 +1166,13 @@ export default function Estoque({ itens = [], carregado = true, onAcao, compras 
       </div>
 
       <SecTitle>Meu estoque ({itens.filter((it) => !it.arquivado).length})</SecTitle>
+      <div role="group" aria-label="Como ver o estoque" style={{ display: 'inline-flex', background: C.panel2, border: `1px solid ${C.line}`, borderRadius: 999, padding: 2, gap: 2, marginBottom: 12 }}>
+        {[['lista', 'Lista'], ['cartoes', 'Cartões']].map(([v, rot]) => (
+          <button key={v} data-visao-estoque={v} onClick={() => escolherVisao(v)} aria-pressed={visao === v} style={{ border: 'none', cursor: 'pointer', borderRadius: 999, padding: '5px 16px', fontSize: 12.5, fontWeight: 800, background: visao === v ? C.accent : 'transparent', color: visao === v ? '#06101F' : C.muted }}>{rot}</button>
+        ))}
+      </div>
       {/* OS FILTROS DA LISTA: o mesmo vocabulário do painel de cima. */}
-      <div data-filtros-lista style={{ display: 'flex', gap: 6, overflowX: 'auto', marginBottom: 12, paddingBottom: 2 }}>
+      {visao === 'lista' && (<div data-filtros-lista style={{ display: 'flex', gap: 6, overflowX: 'auto', marginBottom: 12, paddingBottom: 2 }}>
         {[['tudo', 'Tudo', itens.filter((it) => !it.arquivado).length, C.accent], ['comprar', 'Comprar', analise.comprar.length, C.red], ['acabando', 'Acabando', analise.acabando.length, C.amber], ['parados', 'Parados', analise.parado.length, C.faint], ['escondidos', 'Escondidos', analise.escondido.length, C.muted]]
           .filter(([v, , n]) => v === 'tudo' || n > 0 || filtroLista === v)
           .map(([v, rot, n, cor]) => (
@@ -1170,9 +1181,13 @@ export default function Estoque({ itens = [], carregado = true, onAcao, compras 
               color: filtroLista === v ? '#06101F' : C.muted, borderRadius: 999, padding: '6px 13px', fontSize: 12.5, fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap',
             }}>{rot} <span style={{ opacity: 0.8 }}>{n}</span></button>
           ))}
-      </div>
-      {itens.length > 6 && <div style={{ marginBottom: 12 }}><TextInput value={busca} onChange={setBusca} placeholder="Buscar item…" /></div>}
-      {!carregado ? <Empty>Carregando…</Empty> : itens.length === 0 ? (
+      </div>)}
+      {visao === 'lista' && itens.length > 6 && <div style={{ marginBottom: 12 }}><TextInput value={busca} onChange={setBusca} placeholder="Buscar item…" /></div>}
+      {visao === 'cartoes' && carregado && itens.length > 0 ? (
+        <EstoqueCartoes itens={itens} analise={analise} naLista={naLista} pendentesNaLista={pendentesNaLista}
+          onPorNaLista={onRepor ? reporNaLista : null} onVerLista={onVerLista}
+          onAbrir={(it) => { setBusca(it.nome || ''); setFiltroLista('tudo'); escolherVisao('lista'); if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' }); }} />
+      ) : !carregado ? <Empty>Carregando…</Empty> : itens.length === 0 ? (
         <Empty>Seu estoque está vazio.<br />Cadastre um item acima, ou use as sugestões das suas compras. 👆</Empty>
       ) : grupos.map((g) => {
         const buscando = busca.trim().length > 0;
