@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { bancoDo, nomeDeNegocioValido } from '../../../lib/banco';
-import { lerNegocio, papeisParaLogin, PADRAO } from '../../../lib/negocio';
+import { lerNegocio, papeisParaLogin, nomeDoPapel, PADRAO } from '../../../lib/negocio';
 import { lerNegocios } from '../../../lib/negocios';
 import { acessoFechado } from '../../../lib/senha';
 import { ehBarDaCasa } from '../../../lib/darciLiberado';
@@ -49,13 +49,13 @@ export async function GET(request) {
         try {
           const { data: d } = await bancoDo(cod).from('pdm_dados').select('valor').eq('chave', 'painel').maybeSingle();
           const n = lerNegocio(d?.valor || {});
-          return NextResponse.json({ ok: true, multi: true, nome: '', modo: 'cargo', papeis: [...papeisParaLogin(n), ['gerente', 'Gerente'], ['extra', 'Extra']] });
+          return NextResponse.json({ ok: true, multi: true, nome: '', modo: 'cargo', papeis: [...papeisParaLogin(n), ['gerente', 'Gerente'], ['diretor', 'Diretor Operacional'], ['extra', 'Extra']] });
         } catch { /* sem o painel: cai nos nomes genéricos logo abaixo */ }
       }
       // No app de muitos o botão "Extra" aparece sempre: aqui não se sabe de
       // que negócio é a pessoa, e dizer "este tem extra, aquele não" seria
       // contar coisa de cliente pra quem ainda não provou nada.
-      return NextResponse.json({ ok: true, multi: true, nome: '', papeis: [...papeisParaLogin(PADRAO), ['gerente', 'Gerente'], ['extra', 'Extra']] });
+      return NextResponse.json({ ok: true, multi: true, nome: '', papeis: [...papeisParaLogin(PADRAO), ['gerente', 'Gerente'], ['diretor', 'Diretor Operacional'], ['extra', 'Extra']] });
     }
     // Instalação de um cliente só: o negócio é o da configuração do site. Isto
     // acontece ANTES de existir login, então não há crachá de onde tirar o nome.
@@ -72,6 +72,7 @@ export async function GET(request) {
     const papeis = papeisParaLogin(n);
     // A gerente segue a mesma regra: o botão só aparece com a porta aberta.
     if (!(await acessoFechado(sb, 'gerente'))) papeis.push(['gerente', 'Gerente']);
+    if (!(await acessoFechado(sb, 'diretor'))) papeis.push(['diretor', nomeDoPapel(n, 'diretor')]);
     if (!(await acessoFechado(sb, 'extra'))) papeis.push(['extra', 'Extra']);
     return NextResponse.json({ ok: true, nome: n.nome, papeis });
   } catch {

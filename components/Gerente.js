@@ -58,7 +58,9 @@ export default function Gerente() {
   useEffect(() => {
     fetch('/api/recursos', { cache: 'no-store' }).then((r) => r.json()).then((j) => { if (j && j.ok) setCasa(j.casa !== false); }).catch(() => {});
   }, []);
-  const grupos = casa ? GRUPOS : GRUPOS.map((gr) => ({ ...gr, itens: gr.itens.filter(([id]) => id !== 'extra') }));
+  // O Diretor Operacional não bate ponto: a tela de Ponto não existe pra ele.
+  const diretor = !!(g.dados && g.dados.diretor);
+  const grupos = GRUPOS.map((gr) => ({ ...gr, itens: gr.itens.filter(([id]) => (casa || id !== 'extra') && (!diretor || id !== 'ponto')) }));
   const [sub, setSub] = useState('comandas');
   const [menuAberto, setMenuAberto] = useState(false);
   const [tema, setTema] = useState('escuro');
@@ -163,7 +165,7 @@ export default function Gerente() {
           <div style={{ maxWidth: 760, margin: '0 auto', padding: '18px calc(16px + env(safe-area-inset-right)) calc(60px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left))' }}>
             {/* Em qualquer tela: avisar que o prato saiu, e lembrar do ponto. */}
             <PedidoPronto />
-            {tela !== 'ponto' && <LembretePonto onIr={() => ir('ponto')} />}
+            {tela !== 'ponto' && !diretor && <LembretePonto onIr={() => ir('ponto')} />}
 
             {tela === 'inicio' && <InicioGerente g={g} onIr={ir} />}
 
@@ -180,7 +182,7 @@ export default function Gerente() {
               <PageTitle sub="Acabou uma garrafa? Conta aqui">Controle</PageTitle>
               <DosesGerente g={g} />
             </>)}
-            {tela === 'ponto' && <PontoCozinha />}
+            {tela === 'ponto' && !diretor && <PontoCozinha />}
 
             {tela === 'compras' && <Cozinha embutido so="compras" />}
             {tela === 'porcoes' && <PorcoesCozinha />}

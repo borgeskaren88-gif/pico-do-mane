@@ -307,8 +307,22 @@ function agoraBR() {
   return { hora: Number(p.hour), dia: Number(p.day), mes: Number(p.month) - 1, semana: new Date(`${iso}T12:00:00Z`).getUTCDay() };
 }
 
+// O TOTAL VENDIDO NO DIA — só aparece pro Diretor Operacional (o servidor só
+// manda esse número pra ele). Só o total e as comandas: nada de mês, lucro ou custo.
+function VendidoHoje({ v }) {
+  if (!v) return null;
+  return (
+    <Card data-vendido-hoje style={{ marginBottom: 14 }}>
+      <div style={{ fontSize: 12, color: C.accent, fontWeight: 800, letterSpacing: '.08em', textTransform: 'uppercase' }}>Vendido hoje</div>
+      <div data-vendido-total style={{ fontSize: 34, fontWeight: 900, fontVariantNumeric: 'tabular-nums', lineHeight: 1.1, marginTop: 4 }}>{brl(v.total)}</div>
+      <div style={{ fontSize: 13, color: C.muted, marginTop: 4 }}>{v.comandas === 0 ? 'Nenhuma comanda fechada ainda.' : `${v.comandas} ${v.comandas === 1 ? 'comanda' : 'comandas'} hoje`}</div>
+    </Card>
+  );
+}
+
 export function InicioGerente({ g, onIr }) {
   const { dados, setDados, equipe, erro } = g;
+  const diretor = !!(dados && dados.diretor);
   const [marcando, setMarcando] = useState('');
   const t = agoraBR();
   const ola = t.hora >= 5 && t.hora < 12 ? 'Bom dia' : t.hora >= 12 && t.hora < 18 ? 'Boa tarde' : 'Boa noite';
@@ -364,7 +378,7 @@ export function InicioGerente({ g, onIr }) {
       <div style={{ display: 'flex', gap: 8, marginBottom: 14, flexWrap: 'wrap' }}>
         {atalho('salao', 'comandas', 'Comandas', 'mesas e balcão')}
         {atalho('salao', 'caixa', 'Caixa', 'abrir e fechar')}
-        {atalho('ponto', '', 'Ponto', 'entrada e saída')}
+        {!diretor && atalho('ponto', '', 'Ponto', 'entrada e saída')}
       </div>
 
       <AvisoReservas />
@@ -372,6 +386,7 @@ export function InicioGerente({ g, onIr }) {
 
       {!dados ? <Empty>Carregando…</Empty> : (
         <>
+          {diretor && <VendidoHoje v={dados.vendidoHoje} />}
           <Meta meta={dados.meta} />
           <CalendarioTarefas modo="gerente" titulo="Minhas tarefas" tarefas={tarefas} onMarcar={marcar} />
           <Equipe equipe={equipe} />

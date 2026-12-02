@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
-import { nomeCookie, opcoesDoCracha, valorSessaoValida, valorSessaoCozinha, valorSessaoGarcom, valorSessaoReservas, valorSessaoExtra, valorSessaoGerente } from '../../../lib/auth';
+import { nomeCookie, opcoesDoCracha, valorSessaoValida, valorSessaoCozinha, valorSessaoGarcom, valorSessaoReservas, valorSessaoExtra, valorSessaoGerente, valorSessaoDiretor } from '../../../lib/auth';
 import { bancoDaSessao } from '../../../lib/negocioAtual';
 import { conferirSenhaDona, temSenhaDona, conferirSenhaPapel } from '../../../lib/senha';
 import { lerGeracoes } from '../../../lib/acessos';
@@ -146,6 +146,11 @@ export async function POST(request) {
   } else if (papelPedido === 'gerente') {
     // Sem senha de fábrica: enquanto a dona não criar uma, nada abre.
     if (senha && await conferirSenhaPapel(sb, 'gerente', senha, op)) { valorCookie = valorSessaoGerente(ger.gerente, negocio); papel = 'gerente'; }
+  } else if (papelPedido === 'diretor') {
+    // Sem senha de fábrica, como a gerente: enquanto a dona não criar uma,
+    // nada abre. Pra tela ele entra como 'gerente' (é a tela que ele usa); o
+    // crachá é que guarda que é o diretor.
+    if (senha && await conferirSenhaPapel(sb, 'diretor', senha, op)) { valorCookie = valorSessaoDiretor(ger.diretor, negocio); papel = 'gerente'; }
   } else if (papelPedido === 'dona' || !papelPedido) {
     // 'dona' explícito, ou sem papel (compatibilidade): tenta dona e, se não for,
     // ainda aceita cozinha pela senha (não quebra quem já usava só a senha).
