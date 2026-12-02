@@ -78,7 +78,10 @@ export default function LoginForm() {
           });
         } else {
           setPorPessoa(false);
-          if (papeisCargo) { setPapeis(papeisCargo); setPapel((p) => (papeisCargo.some(([v]) => v === p) ? p : 'dona')); }
+          // O bar da casa devolve os nomes que a dona configurou ("CEO"); sem
+          // eles, valem os genéricos da primeira consulta.
+          const lista = Array.isArray(j.papeis) && j.papeis.length ? j.papeis : papeisCargo;
+          if (lista) { setPapeis(lista); setPapel((p) => (lista.some(([v]) => v === p) ? p : 'dona')); }
         }
       } catch { /* fica como está */ }
     }, 350);

@@ -40,6 +40,18 @@ export async function GET(request) {
       if (cod && !ehBarDaCasa(cod)) {
         return NextResponse.json({ ok: true, multi: true, modo: 'pessoas', nome: '', papeis: [['dona', 'Dono(a)'], ['equipe', 'Equipe']] });
       }
+      // O BAR DA CASA, com o código digitado: aí a tela de entrada mostra os
+      // nomes que a dona deu aos acessos ("CEO" no lugar de "Dona"). Sem o
+      // código a tela não sabe de quem é — e mostra os nomes genéricos. É só o
+      // nome dos acessos, o mesmo que a tela de entrada de uma instalação de um
+      // cliente só já mostra: nenhum dado do negócio.
+      if (cod && nomeDeNegocioValido(cod)) {
+        try {
+          const { data: d } = await bancoDo(cod).from('pdm_dados').select('valor').eq('chave', 'painel').maybeSingle();
+          const n = lerNegocio(d?.valor || {});
+          return NextResponse.json({ ok: true, multi: true, nome: '', modo: 'cargo', papeis: [...papeisParaLogin(n), ['gerente', 'Gerente'], ['extra', 'Extra']] });
+        } catch { /* sem o painel: cai nos nomes genéricos logo abaixo */ }
+      }
       // No app de muitos o botão "Extra" aparece sempre: aqui não se sabe de
       // que negócio é a pessoa, e dizer "este tem extra, aquele não" seria
       // contar coisa de cliente pra quem ainda não provou nada.
