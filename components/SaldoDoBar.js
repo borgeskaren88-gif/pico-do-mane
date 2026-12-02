@@ -3,6 +3,7 @@ import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { C, Card, Btn, Field, NumInput, TextInput, Empty, PageTitle, SecTitle } from './ui';
 import { brl, num, todayISO, fmtDate, mesLabel, uid } from '../lib/util';
 import { saldoDoBar, historicoConferencias, porMes } from '../lib/saldo';
+import LancarEsquecido from './LancarEsquecido';
 
 // "NO FINAL DAS CONTAS EU NÃO SEI QUANTO EU DEVERIA TER EM CAIXA."
 //
@@ -104,6 +105,10 @@ export default function SaldoDoBar({ receitas = [], despesas = [], conferencias 
           <Linha rotulo="Deveria ter hoje" valor={brl(conta.esperado)} forte />
         </div>
       </Card>
+
+      {/* LANÇAR O QUE ESQUECI — antes de contar. Quem revê as notas lança o que
+          faltou aqui mesmo e vê o número mudar; contar o dinheiro vem depois. */}
+      <LancarEsquecido receitas={receitas} despesas={despesas} onReceitas={onReceitas} onDespesas={onDespesas} hoje={hoje} />
 
       {/* O QUE A CONTA IGNOROU: lançado depois de contar, mas com data até o dia
           da conferência. Antes isso sumia em silêncio — ela lançava a despesa e o

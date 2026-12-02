@@ -186,6 +186,80 @@ await pg.waitForTimeout(800);
 const fim = await pg.locator('input[type="date"]').count();
 cobra('data escolhida de propósito não é trocada', fim === 1 && (await pg.locator('input[type="date"]').first().inputValue()) === '2026-11-15', `inputs de data: ${fim}`);
 
+console.log('\n### LANÇAR O QUE ESQUECI, direto na tela do saldo (antes de contar)');
+// "Eu não quero contar antes de lançar o que não foi lançado, quero ter a opção
+// de lançar algo que esqueci quando reviso minhas notas."
+await irPara('Quanto eu tenho');
+txt = await texto();
+const antes = deveriaTer();
+cobra(`o saldo parte de ${antes}`, antes === 'R$ 1.850,00', antes);
+const box = pg.locator('[data-lancar-esquecido]');
+cobra('a tela oferece "+ Lançar o que esqueci"', (await box.count()) === 1 && /Lançar o que esqueci/.test(limpa(await box.innerText())));
+await box.locator('button:has-text("Lançar o que esqueci")').click();
+await pg.waitForTimeout(300);
+const escolher = (cat) => pg.evaluate((c) => {
+  const sel = document.querySelector('[data-lancar-esquecido] select');
+  const set = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set;
+  const o = [...sel.options].find((x) => x.value === c) || sel.options[1];
+  set.call(sel, o.value); sel.dispatchEvent(new Event('change', { bubbles: true }));
+}, cat);
+const preencher = async (valor, desc) => {
+  await box.locator('input[inputmode="decimal"]').fill(valor);
+  await box.locator('input[placeholder]').last().fill(desc);
+};
+// validação: sem categoria, diz o que falta
+await box.locator('input[inputmode="decimal"]').fill('80');
+await box.locator('button:has-text("Lançar")').last().click();
+await pg.waitForTimeout(300);
+cobra('sem categoria, avisa o que falta', /Escolhe a categoria/.test(limpa(await box.locator('[data-erro-lancar]').innerText().catch(() => ''))));
+
+await escolher('Fornecedores de insumo');
+await preencher('80', 'Gás esquecido');
+await box.locator('button[type="submit"]').click();
+await pg.waitForTimeout(1200);
+txt = await texto();
+cobra('o saldo cai na hora: R$ 1.770,00 (1.850 − 80), sem contar nada', deveriaTer() === 'R$ 1.770,00', deveriaTer());
+cobra('aparece em "Lançado agora"', /Gás esquecido/.test(limpa(await box.locator('[data-lancados]').innerText().catch(() => ''))));
+cobra('o formulário continua aberto pro próximo', (await box.locator('button[type="submit"]').count()) === 1);
+const gas = ((await painel()).despesas || []).find((d) => d.descricao === 'Gás esquecido');
+cobra('gravado como despesa de hoje, com o carimbo de quando foi digitada', gas && gas.data === '2026-12-03' && /^2026-12-03T18:00/.test(gas.criadoEm || ''), JSON.stringify(gas));
+
+// mesma conta de novo: avisa, e deixa lançar mesmo assim
+await preencher('80', 'Gás esquecido');
+await pg.waitForTimeout(300);
+cobra('lançar a MESMA conta avisa "Já existe um igual"', (await box.locator('[data-parecido]').count()) === 1);
+cobra('o botão vira "Lançar mesmo assim"', (await box.locator('button[type="submit"]').innerText()).includes('mesmo assim'));
+await box.locator('button[type="submit"]').click();
+await pg.waitForTimeout(1200);
+txt = await texto();
+cobra('lançando mesmo assim, cai de novo: R$ 1.690,00', deveriaTer() === 'R$ 1.690,00', deveriaTer());
+
+// uma de data ANTIGA (das notas): não some em silêncio, vai pro aviso
+await box.locator('input[type="date"]').fill('2026-11-20');
+await preencher('100', 'Luz esquecida');
+await box.locator('button[type="submit"]').click();
+await pg.waitForTimeout(1200);
+txt = await texto();
+cobra('data antiga: o saldo não muda (R$ 1.690,00)…', deveriaTer() === 'R$ 1.690,00', deveriaTer());
+cobra('…mas a Luz aparece no aviso "não entrou", com o botão de contar no saldo', /Luz esquecida/.test(limpa(await pg.locator('[data-fora-da-conta]').innerText().catch(() => ''))) && (await pg.locator('[data-fora-da-conta] [data-contar-no-saldo]').count()) >= 1);
+await pg.locator('[data-fora-da-conta] [data-contar-no-saldo]').first().click();
+await pg.waitForTimeout(1200);
+txt = await texto();
+cobra('contando no saldo: R$ 1.590,00', deveriaTer() === 'R$ 1.590,00', deveriaTer());
+
+// entrada
+await box.locator('[data-tipo="receita"]').click();
+await escolher('Caixa');
+await box.locator('input[type="date"]').fill('2026-12-03');
+await preencher('50', 'Venda esquecida');
+await box.locator('button[type="submit"]').click();
+await pg.waitForTimeout(1200);
+txt = await texto();
+cobra('entrada esquecida SOBE o saldo: R$ 1.640,00', deveriaTer() === 'R$ 1.640,00', deveriaTer());
+const rec = ((await painel()).receitas || []).find((d) => d.descricao === 'Venda esquecida');
+cobra('gravada como receita', rec && rec.valor === '50' && rec.categoria === 'Caixa', JSON.stringify(rec));
+cobra('nenhuma conferência foi gravada nesse caminho (só lançou)', ((await painel()).conferenciasCaixa || []).length === 2);
+
 await b.close();
 console.log(ruim ? `\n${ruim} RUIM` : '\nTUDO OK');
 process.exit(ruim ? 1 : 0);
