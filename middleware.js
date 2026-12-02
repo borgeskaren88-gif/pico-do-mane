@@ -27,6 +27,7 @@ const PAPEIS = [
   // O extra tem geração própria: fechar o acesso dele não derruba o atendimento.
   ['extra', 'pico-do-mane-extra:'],
   ['gerente', 'pico-do-mane-gerente:'],
+  ['diretor', 'pico-do-mane-diretor:'],
 ];
 
 // Um cache e uma "última boa" POR NEGÓCIO. Num app de muitos, as gerações de

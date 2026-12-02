@@ -1,6 +1,6 @@
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
-import { nomeCookie, papelDaSessao } from '../../../lib/auth';
+import { nomeCookie, papelDaSessao, acessoDaSessao } from '../../../lib/auth';
 import { bancoDaSessao } from '../../../lib/negocioAtual';
 import { num, ymOf, todayISO, diaOperacional, FONTES_NAO_OPERACIONAL } from '../../../lib/util';
 import { calcularMeta } from '../../../lib/meta';
@@ -93,9 +93,21 @@ function listaDoses(blob, vendas) {
   return { semana: lista, todas: outras };
 }
 
+// O QUE SÓ O DIRETOR OPERACIONAL VÊ: o total vendido no dia. Só o total e o
+// número de comandas — nem o mês, nem o lucro, nem a despesa, nem o custo. É a
+// mesma conta do resumo do dia (vendas do dia operacional), sem nada além.
+function vendidoHoje(vendas) {
+  const dia = diaOperacional();
+  const doDia = vendas.filter((v) => v && (v.data || '') === dia);
+  const total = doDia.reduce((s, v) => s + num(v.total), 0);
+  return { total: Math.round(total * 100) / 100, comandas: doDia.length, dia };
+}
+
 export async function GET() {
   const p = papel();
   if (!p) return NextResponse.json({ ok: false, erro: 'Não autorizado.' }, { status: 401 });
+  // O crachá diz por qual porta entrou: 'diretor' é a gerência com uma janela a mais.
+  const diretor = acessoDaSessao(cookies().get(nomeCookie())?.value) === 'diretor';
   try {
     const sb = bancoDaSessao();
     const [blob, vendas, jr] = await Promise.all([
@@ -104,10 +116,12 @@ export async function GET() {
     ]);
     // O nome dela, pra tela inicial dizer "Boa noite, Sarah". Sai da jornada
     // que a dona configurou no Ponto — só o nome, nunca o salário que mora ali.
-    const nome = String((jr?.data?.valor?.gerente && jr.data.valor.gerente.nome) || '').trim();
+    // (O diretor não é a gerente: a jornada com o nome dela não é dele.)
+    const nome = diretor ? '' : String((jr?.data?.valor?.gerente && jr.data.valor.gerente.nome) || '').trim();
     return NextResponse.json({
       ok: true,
       nome,
+      ...(diretor ? { diretor: true, vendidoHoje: vendidoHoje(vendas) } : {}),
       tarefas: arr(blob.tarefasGerente).filter((t) => t && t.id).map((t) => ({ id: t.id, texto: t.texto, data: t.data || '', feito: !!t.feito })),
       meta: metaEmPorcentagem(blob),
       fiados: cobrancasDeFiado(vendas, arr(blob.clientes), diaOperacional()),

@@ -22,6 +22,7 @@ const RECADOS = {
   garcom: 'Quem entra por aqui abre e fecha comanda e vê o cardápio. Não vê o financeiro do bar.',
   reservas: 'Quem entra por aqui vê e marca as reservas de mesa. Não vê mais nada.',
   gerente: 'Pra quem gerencia o bar com você. Faz o que o Atendimento e a Cozinha fazem, vê a meta em porcentagem, cobra o fiado e abre o acesso do Extra. Não vê lucro, despesas, custos nem salários. Nasce fechado: cria a senha pra abrir.',
+  diretor: 'Pro sócio que cuida da operação. Faz tudo que a Gerente faz (Atendimento, Cozinha, Estoque, fiado, meta em porcentagem, acesso do Extra) e ainda vê o TOTAL VENDIDO NO DIA. Não vê o mês, lucro, despesas, custos nem salários, e não bate ponto. Nasce fechado: cria a senha pra abrir.',
   extra: 'Pra quem vem trabalhar um dia só. Faz tudo que o Atendimento faz, com senha separada: tu fecha este acesso no fim da noite sem derrubar a equipe fixa. O ponto dele sai marcado como extra.',
 };
 
@@ -74,7 +75,7 @@ export default function Acessos({ soExtra = false }) {
       a.fechado
         ? (a.papel === 'extra'
           ? `Pronto: o acesso ${a.nome} está aberto. Passa a senha pra quem vai trabalhar hoje — a pessoa entra pelo botão "Extra" da tela de entrada.`
-          : `Pronto: o acesso ${a.nome} está aberto. Quem tem a senha entra pelo botão "Gerente" da tela de entrada.`)
+          : `Pronto: o acesso ${a.nome} está aberto. Quem tem a senha entra pelo botão "${a.papel === 'diretor' ? 'Diretor Operacional' : 'Gerente'}" da tela de entrada.`)
         : `Senha de ${a.nome} trocada — e todos os aparelhos que estavam logados foram desconectados junto.`);
   };
 
@@ -145,7 +146,7 @@ export default function Acessos({ soExtra = false }) {
             <div style={{ fontSize: 12, color: a.fechado ? C.faint : C.green, fontWeight: 800, marginTop: 8, lineHeight: 1.45 }}>
               {a.fechado
                 ? (a.papel === 'extra' ? 'Fechado: ninguém entra por aqui. Cria uma senha quando tiver extra trabalhando.' : 'Fechado: ninguém entra por aqui. Cria a senha pra abrir.')
-                : `Aberto: quem tem a senha entra pelo botão "${a.papel === 'gerente' ? 'Gerente' : 'Extra'}".`}
+                : `Aberto: quem tem a senha entra pelo botão "${a.papel === 'gerente' ? 'Gerente' : a.papel === 'diretor' ? 'Diretor Operacional' : 'Extra'}".`}
             </div>
           )}
 

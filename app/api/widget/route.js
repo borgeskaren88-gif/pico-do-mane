@@ -3,6 +3,7 @@ import { tokenWidgetValido } from '../../../lib/auth';
 import { bancoDo } from '../../../lib/banco';
 import { negocioDaUrl } from '../../../lib/negocioAtual';
 import { num, brl, addDays, fiadoDaVenda, abertoDaVenda, diaOperacional } from '../../../lib/util';
+import { montarAgendaWidget } from '../../../lib/agendaWidget';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -81,9 +82,28 @@ export async function GET(request) {
     const receitaOntem = Math.round(receitas.filter((r) => r && (r.data || '') === ontem && (r.categoria || '') !== 'Recebimento Atrasado').reduce((s, r) => s + num(r.valor), 0) * 100) / 100;
     if (receitaOntem > 0) caixaOntem = receitaOntem;
 
+    // A AGENDA dos próximos 7 dias (compromissos, reservas, tarefas e boletos).
+    // Falhar aqui não pode derrubar o resto do widget: o caixa e o estoque
+    // continuam saindo, e a agenda sai vazia.
+    let agenda = { hoje, ate: addDays(hoje, 6), total: 0, eventos: [] };
+    try {
+      const [{ data: crows }, { data: rrows }] = await Promise.all([
+        sb.from('pdm_dados').select('valor').like('chave', 'compromisso:%'),
+        sb.from('pdm_dados').select('valor').like('chave', 'reserva:%'),
+      ]);
+      agenda = montarAgendaWidget({
+        compromissos: (crows || []).map((r) => r.valor).filter(Boolean),
+        reservas: (rrows || []).map((r) => r.valor).filter(Boolean),
+        tarefas: arr(painelRow?.valor?.tarefas),
+        compras: arr(painelRow?.valor?.compras),
+        hoje,
+      });
+    } catch { /* fica a agenda vazia */ }
+
     return NextResponse.json({
       ok: true,
       atualizado: new Date().toISOString(),
+      agenda,
       ontem: (() => {
         const totalDia = Math.round((caixaOntem + fiadoOntem) * 100) / 100;
         return { data: ontem, caixa: caixaOntem, caixaBRL: brl(caixaOntem), fiado: fiadoOntem, fiadoBRL: brl(fiadoOntem), total: totalDia, totalBRL: brl(totalDia) };

@@ -51,7 +51,7 @@ const cPico = (await entrar('pico-do-mane', 'dona', 'Pico@2026')).cookie;
 const recPico = await api('/api/recursos', cPico);
 cobra('o Pico é o bar da casa (Bar ao vivo e cargos)', recPico.j.casa === true);
 const acPico = await api('/api/acessos', cPico);
-cobra('os Acessos do Pico continuam por cargo (Cozinha, Atendimento, Gerente, Extra)', !acPico.j.modo && (acPico.j.acessos || []).map((a) => a.papel).join(',') === 'cozinha,garcom,reservas,extra,gerente');
+cobra('os Acessos do Pico continuam por cargo (Cozinha, Atendimento, Gerente, Diretor, Extra)', !acPico.j.modo && (acPico.j.acessos || []).map((a) => a.papel).join(',') === 'cozinha,garcom,reservas,extra,gerente,diretor');
 cobra('o Pico ainda abre o Bar ao vivo', (await api('/api/aovivo', cPico)).status === 200);
 
 console.log('\n— o bar novo entra por pessoa —');

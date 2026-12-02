@@ -35,7 +35,7 @@ const hojeBrasil = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/S
 // dos extras, e não as horas da equipe fixa.
 function papel() {
   const p = acessoDaSessao(cookies().get(nomeCookie())?.value);
-  return p === 'dona' || p === 'cozinha' || p === 'garcom' || p === 'extra' || p === 'gerente' ? p : null;
+  return p === 'dona' || p === 'cozinha' || p === 'garcom' || p === 'extra' || p === 'gerente' || p === 'diretor' ? p : null;
 }
 
 async function lerRegistros(sb) {
@@ -73,10 +73,12 @@ export async function GET() {
     // hoje. Sem ver salário nem horas dos outros." Vai o nome, o setor e o
     // horário de hoje. O mês dos outros, o saldo e o dinheiro, não.
     let equipeHoje;
-    if (p === 'gerente') {
+    // O diretor operacional também enxerga quem está no turno (a gerente inclusa);
+    // bater o ponto é que ele não faz por aqui.
+    if (p === 'gerente' || p === 'diretor') {
       const hoje = hojeBrasil();
       equipeHoje = (await lerRegistros(sb))
-        .filter((r) => r && r.papel !== 'gerente' && (r.data === hoje || !r.saida))
+        .filter((r) => r && (p === 'diretor' || r.papel !== 'gerente') && r.papel !== 'diretor' && (r.data === hoje || !r.saida))
         .map((r) => ({ nome: r.nome, setor: r.papel || '', entrada: r.entrada, saida: r.saida || null }))
         .sort((a, b) => (a.entrada || '').localeCompare(b.entrada || ''));
     }
@@ -93,6 +95,8 @@ export async function POST(request) {
   try { body = await request.json(); } catch { return NextResponse.json({ ok: false, erro: 'JSON inválido.' }, { status: 400 }); }
   const acao = txt(body?.acao, 20);
   const nome = txt(body?.nome, 60);
+  // O diretor operacional não bate ponto: a hora dele não entra na escala de ninguém.
+  if (p === 'diretor') return NextResponse.json({ ok: false, erro: 'O Diretor Operacional não bate ponto por aqui.' }, { status: 403 });
   try {
     const sb = bancoDaSessao();
 
