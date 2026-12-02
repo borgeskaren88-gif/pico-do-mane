@@ -2,6 +2,8 @@
 import React, { useState, useMemo, useRef } from 'react';
 import { C, Card, Btn, Field, TextInput, NumInput, Select, Empty, Resumo, SecTitle, PageTitle, inputStyle, QtdInput } from './ui';
 import { brl, num, fmtDate, limparNome, todayISO, diaOperacional, CATEGORIAS_PRODUTO, numQtd } from '../lib/util';
+import { analisarAbastecimento } from '../lib/abastecimento';
+import PainelAbastecimento from './PainelAbastecimento';
 import { UNIDADES, UNIDADES_CONTEUDO, MOTIVOS_SAIDA, custoPelasCompras, igualNome, diasParaVencer, nivelValidade, textoValidade, itensVencendo, gruposDuplicados, fatorEntre, leituraDeReposicao, curvaABC, ordenarLotes, coberturaEmDias, insumosComUnidadeSolta, conteudoContradiz, comprasComCustoEstranho, conversaoDaReceita, ehPorcionado, linhaDe, salvaDe } from '../lib/estoque';
 import { painelDasPorcoes, consumoPorSaco, porcoesSemFicha, fichasComPacoteESaco, sacosAMais } from '../lib/porcoes';
 import { prazoDeEntregaDoProduto } from '../lib/cotacao';
@@ -161,6 +163,8 @@ export default function Estoque({ itens = [], carregado = true, onAcao, compras 
   const [menuMov, setMenuMov] = useState(null); // id do movimento com o menu corrigir/desfazer aberto
   const [busca, setBusca] = useState('');
   const [reposto, setReposto] = useState('');
+  // O filtro da lista de baixo: Tudo | Comprar | Acabando | Parados | Escondidos.
+  const [filtroLista, setFiltroLista] = useState('tudo');
   const [busy, setBusy] = useState(false);
   const [corrigindo, setCorrigindo] = useState(false);
   const [msgCorrige, setMsgCorrige] = useState('');
@@ -264,6 +268,14 @@ export default function Estoque({ itens = [], carregado = true, onAcao, compras 
     await onAcao({ acao: 'edit', id: r.it.id, campos: { nome: r.it.nome, categoria: r.it.categoria, unidade: r.it.unidade, minimo: r.sugerido, custo: num(r.it.custo), conteudo: num(r.it.conteudo), conteudoUnid: r.it.conteudoUnid, validade: r.it.validade } });
   };
 
+  // A leitura em português do que fazer hoje (comprar / acabando / parado).
+  const analise = useMemo(() => analisarAbastecimento({ itens, fichas, cardapio, hoje }), [itens, fichas, cardapio, hoje]);
+  const esconder = async (ids, flag) => {
+    if (busy || !ids.length) return;
+    setBusy(true);
+    try { await onAcao({ acao: 'arquivar', ids, arquivado: flag }); } finally { setBusy(false); }
+  };
+
   const abaixoDoMin = useMemo(() => itens.filter((it) => num(it.minimo) > 0 && num(it.saldo) <= num(it.minimo)), [itens]);
   // O que está pra vencer nos próximos 7 dias (e o que já venceu).
   const vencendo = useMemo(() => itensVencendo(itens, hoje, 7), [itens, hoje]);
@@ -353,13 +365,20 @@ export default function Estoque({ itens = [], carregado = true, onAcao, compras 
     const map = new Map();
     for (const it of itens) {
       if (filtro && !(it.nome || '').toLowerCase().includes(filtro)) continue;
+      // Filtro da lista: "Tudo" NÃO mostra o que ela escondeu; cada selo mostra só o seu grupo.
+      const nv = analise.nivelDe.get(it.id);
+      if (filtroLista === 'tudo' && it.arquivado) continue;
+      if (filtroLista !== 'tudo') {
+        const alvo = { comprar: 'comprar', acabando: 'acabando', parados: 'parado', escondidos: 'escondido' }[filtroLista];
+        if (!nv || nv.nivel !== alvo) continue;
+      }
       const cat = it.categoria || '';
       if (!map.has(cat)) map.set(cat, []);
       map.get(cat).push(it);
     }
     return [...map.entries()].sort((a, b) => ordem.indexOf(a[0]) - ordem.indexOf(b[0]))
       .map(([cat, is]) => ({ cat: cat || 'Sem categoria', itens: is.sort((x, y) => (x.nome || '').localeCompare(y.nome || '')) }));
-  }, [itens, busca]);
+  }, [itens, busca, filtroLista, analise]);
 
   const salvarItem = async () => {
     if (!novo.nome.trim() || busy) return;
@@ -556,6 +575,9 @@ export default function Estoque({ itens = [], carregado = true, onAcao, compras 
       <PageTitle sub="Quanto você tem, o que está acabando e quanto está parado em mercadoria">Estoque</PageTitle>
 
       {reposto && <Card style={{ marginBottom: 12, borderColor: C.green }}><div style={{ fontSize: 14, color: C.green, fontWeight: 700 }}>{reposto}</div></Card>}
+
+      {/* O QUE FAZER HOJE — a resposta em português, no topo. */}
+      <PainelAbastecimento analise={analise} onPorNaLista={onRepor ? reporNaLista : null} onEsconder={esconder} ocupado={busy} />
 
       {/* UNIDADE SOLTA — o erro mais caro que o sistema consegue cometer em
           silêncio. A receita pede ml, o item está em pote, e ninguém disse
@@ -886,20 +908,6 @@ export default function Estoque({ itens = [], carregado = true, onAcao, compras 
         </Card>
       )}
 
-      {abaixoDoMin.length > 0 && (
-        <Dobravel
-          titulo="Acabando" cor={C.red} quantos={abaixoDoMin.length}
-          acao={onRepor ? <Btn small onClick={() => reporNaLista(abaixoDoMin)}>Repor todos na lista</Btn> : null}
-        >
-          {abaixoDoMin.map((it) => (
-            <div key={it.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, borderTop: `1px solid ${C.hair}`, padding: '7px 0', fontSize: 14 }}>
-              <span>{it.nome}</span>
-              <span style={{ color: C.muted, fontVariantNumeric: 'tabular-nums' }}>{fmtQtd(it.saldo)} / mín. {fmtQtd(it.minimo)} {it.unidade}</span>
-            </div>
-          ))}
-        </Dobravel>
-      )}
-
       {sugestoes.length > 0 && (
         <Dobravel titulo="Começar a controlar" cor={C.accent} quantos={sugestoes.length}>
           <div style={{ fontSize: 12, color: C.muted, marginBottom: 10, lineHeight: 1.4 }}>
@@ -1151,7 +1159,18 @@ export default function Estoque({ itens = [], carregado = true, onAcao, compras 
       </Card>
       </div>
 
-      <SecTitle>Meu estoque ({itens.length})</SecTitle>
+      <SecTitle>Meu estoque ({itens.filter((it) => !it.arquivado).length})</SecTitle>
+      {/* OS FILTROS DA LISTA: o mesmo vocabulário do painel de cima. */}
+      <div data-filtros-lista style={{ display: 'flex', gap: 6, overflowX: 'auto', marginBottom: 12, paddingBottom: 2 }}>
+        {[['tudo', 'Tudo', itens.filter((it) => !it.arquivado).length, C.accent], ['comprar', 'Comprar', analise.comprar.length, C.red], ['acabando', 'Acabando', analise.acabando.length, C.amber], ['parados', 'Parados', analise.parado.length, C.faint], ['escondidos', 'Escondidos', analise.escondido.length, C.muted]]
+          .filter(([v, , n]) => v === 'tudo' || n > 0 || filtroLista === v)
+          .map(([v, rot, n, cor]) => (
+            <button key={v} data-filtro={v} onClick={() => setFiltroLista(v)} aria-pressed={filtroLista === v} style={{
+              flexShrink: 0, border: `1px solid ${filtroLista === v ? cor : C.line}`, background: filtroLista === v ? cor : 'transparent',
+              color: filtroLista === v ? '#06101F' : C.muted, borderRadius: 999, padding: '6px 13px', fontSize: 12.5, fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap',
+            }}>{rot} <span style={{ opacity: 0.8 }}>{n}</span></button>
+          ))}
+      </div>
       {itens.length > 6 && <div style={{ marginBottom: 12 }}><TextInput value={busca} onChange={setBusca} placeholder="Buscar item…" /></div>}
       {!carregado ? <Empty>Carregando…</Empty> : itens.length === 0 ? (
         <Empty>Seu estoque está vazio.<br />Cadastre um item acima, ou use as sugestões das suas compras. 👆</Empty>
@@ -1185,7 +1204,14 @@ export default function Estoque({ itens = [], carregado = true, onAcao, compras 
               <Card key={it.id} style={{ marginBottom: 8, padding: 14, borderColor: corVal || (baixo ? C.red : C.cardBorder) }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'flex-start' }}>
                   <div style={{ minWidth: 0 }}>
-                    <div style={{ fontWeight: 700, fontSize: 15 }}>{it.nome}</div>
+                    <div style={{ fontWeight: 700, fontSize: 15 }}>{it.nome}
+                      {(() => {
+                        const nv = analise.nivelDe.get(it.id);
+                        if (!nv) return null;
+                        const sel = { comprar: ['COMPRAR', C.red], acabando: ['ACABANDO', C.amber], parado: ['PARADO', C.faint], escondido: ['ESCONDIDO', C.muted] }[nv.nivel];
+                        return sel ? <span data-selo={nv.nivel} title={nv.detalhe || nv.motivo} style={{ marginLeft: 8, fontSize: 10, fontWeight: 800, letterSpacing: '.05em', color: sel[1], border: `1px solid ${sel[1]}`, borderRadius: 999, padding: '1px 7px', verticalAlign: 'middle' }}>{sel[0]}</span> : null;
+                      })()}
+                    </div>
                     <div style={{ fontSize: 12, color: C.faint, marginTop: 3 }}>
                       {custo > 0 ? `${brl(custo)}/${it.unidade} · em estoque ${brl(saldo * custo)}` : `unidade: ${it.unidade}`}
                       {minimo > 0 ? ` · mín. ${fmtQtd(minimo)}` : ''}{conteudoTxt}{freezerTxt}

@@ -307,8 +307,11 @@ txt = await texto();
 cobra('a tela de Estoque abriu', /Quanto você tem, o que está acabando/.test(txt), txt.replace(/\n/g, ' | ').slice(0, 120));
 // O cartão "Acabando" é a lista que ela usa pra repor. Ele e o aviso do topo
 // têm que estar falando do mesmo conjunto de itens.
-const noAcabando = (txt.match(/Acabando \((\d+)\)/i) || [])[1];
-cobra('o "Acabando" do Estoque diz os mesmos 2', noAcabando === '2', `disse ${noAcabando}`);
+// (o antigo cartão "Acabando" virou o painel "O que fazer hoje": "Comprar agora"
+// pro que zerou e "Vai acabar logo" pro que ainda tem — juntos, o mesmo conjunto)
+const nComprar = Number((txt.match(/Comprar agora \((\d+)\)/i) || [])[1] || 0);
+const nAcabando = Number((txt.match(/Vai acabar logo \((\d+)\)/i) || [])[1] || 0);
+cobra('o painel do Estoque ("Comprar agora" + "Vai acabar logo") diz os mesmos 2', nComprar + nAcabando === 2, `disse ${nComprar} + ${nAcabando}`);
 
 console.log('\n### O "OCULTAR" ALCANÇA O "PRA OLHAR AGORA"');
 // "Põe uma opção de ocultar no Pra olhar agora."
