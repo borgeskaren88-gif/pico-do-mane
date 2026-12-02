@@ -1186,6 +1186,7 @@ export default function Estoque({ itens = [], carregado = true, onAcao, compras 
       {visao === 'cartoes' && carregado && itens.length > 0 ? (
         <EstoqueCartoes itens={itens} analise={analise} naLista={naLista} pendentesNaLista={pendentesNaLista}
           onPorNaLista={onRepor ? reporNaLista : null} onVerLista={onVerLista}
+          onFoto={(it, foto) => onAcao({ acao: 'edit', id: it.id, campos: { foto } })}
           onAbrir={(it) => { setBusca(it.nome || ''); setFiltroLista('tudo'); escolherVisao('lista'); if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' }); }} />
       ) : !carregado ? <Empty>Carregando…</Empty> : itens.length === 0 ? (
         <Empty>Seu estoque está vazio.<br />Cadastre um item acima, ou use as sugestões das suas compras. 👆</Empty>
