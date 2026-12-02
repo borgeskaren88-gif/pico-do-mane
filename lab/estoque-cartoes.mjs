@@ -1,9 +1,9 @@
 // "E SE FOSSE ALGO ASSIM?" (um app de mercado: categorias em quadradinhos com
 //  ícone, cartões com o produto, botão "+ Add", busca com microfone, carrinho).
-// — "Ícone tá bom."
+// — "Ícone tá bom." … depois: "Vamos usar imagens ilustrativas, não gostei dos ícones".
 //
 // A visão em CARTÕES do estoque: a vitrine. Os mesmos dados do painel, em cartões
-// de 2 colunas com ícone de desenho (sem foto), o status em destaque, o botão
+// de 2 colunas com ilustração (ou a foto dela), o status em destaque, o botão
 // "+ lista" num toque e a Lista de Compras (o carrinho) sempre à vista. A
 // urgência vem primeiro. Tocar no cartão leva pra lista completa, onde estão a
 // entrada, a saída, a contagem e a edição.
@@ -79,11 +79,12 @@ const ids = async () => pg.$$eval('[data-cartao]', (els) => els.map((e) => e.get
 cobra('9 cartões (o escondido não entra)', (await ids()).length === 9 && !limpa(await pg.locator('[data-cartoes]').innerText()).includes('Pimenta rosa'), String((await ids()).length));
 cobra('a URGÊNCIA vem primeiro: comprar, acabando, ok, parado', JSON.stringify(await ids()) === JSON.stringify(['carne', 'heineken', 'limao', 'cebola', 'cerveja', 'arroz', 'bolinho', 'gin', 'panela']), JSON.stringify(await ids()));
 
-console.log('\n### o ícone de cada um (sem foto)');
-const icone = (id) => pg.$eval(`[data-cartao="${id}"] [data-icone]`, (e) => e.getAttribute('data-icone'));
-cobra('Carne 🥩, Heineken 🍺, Limão 🍋', await icone('carne') === '🥩' && await icone('heineken') === '🍺' && await icone('limao') === '🍋', `${await icone('carne')} ${await icone('heineken')} ${await icone('limao')}`);
-cobra('Cebola 🧅, Arroz 🍚, Gin 🥃', await icone('cebola') === '🧅' && await icone('arroz') === '🍚' && await icone('gin') === '🥃', `${await icone('cebola')} ${await icone('arroz')} ${await icone('gin')}`);
-cobra('o que não casa cai no ícone da categoria (Panela, "Outros" → 📦)', await icone('panela') === '📦', await icone('panela'));
+console.log('\n### a ILUSTRAÇÃO de cada um (não mais emoji)');
+const desenho = (id) => pg.$eval(`[data-cartao="${id}"] [data-icone]`, (e) => e.getAttribute('data-icone'));
+cobra('Carne, Heineken e Limão têm o desenho certo', await desenho('carne') === 'carne' && await desenho('heineken') === 'cerveja' && await desenho('limao') === 'limao', `${await desenho('carne')} ${await desenho('heineken')} ${await desenho('limao')}`);
+cobra('Cebola, Arroz e Gin também', await desenho('cebola') === 'cebola' && await desenho('arroz') === 'arroz' && await desenho('gin') === 'destilado', `${await desenho('cebola')} ${await desenho('arroz')} ${await desenho('gin')}`);
+cobra('o que não casa cai no desenho da categoria (Panela, "Outros" → caixa)', await desenho('panela') === 'caixa', await desenho('panela'));
+cobra('é imagem de verdade (SVG), não letrinha de emoji', (await pg.locator('[data-cartao] [data-ilustracao] svg').count()) === 9 && !/[\u{1F300}-\u{1FAFF}]/u.test(await pg.locator('[data-cartao="carne"] [data-icone]').innerText()));
 cobra('o cartão mostra o motivo e o selo (Carne: COMPRAR)', /COMPRAR/.test(limpa(await pg.locator('[data-cartao="carne"]').innerText())) && /Acabou/.test(limpa(await pg.locator('[data-cartao="carne"]').innerText())));
 cobra('o que está ok não tem selo (Arroz)', (await pg.locator('[data-cartao="arroz"] [data-selo-cartao]').count()) === 0);
 
@@ -116,6 +117,40 @@ console.log('\n### busca');
 await pg.locator('[data-cartoes] input').first().fill('cebo');
 await pg.waitForTimeout(300);
 cobra('"cebo" acha só a Cebola', JSON.stringify(await ids()) === JSON.stringify(['cebola']), JSON.stringify(await ids()));
+
+console.log('\n### a foto dela, no lugar do desenho');
+// um PNG de verdade (2x2): o app tem que encolher e mandar como JPEG
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFElEQVQI12P8z8DwnwEJMDKgAwAZ3gIB8pTYAwAAAABJRU5ErkJggg==', 'base64');
+cobra('o botão da câmera existe no cartão', (await pg.locator('[data-cartao="cebola"] [data-foto-btn]').count()) === 1);
+cobra('e não tem foto ainda (só o desenho)', (await pg.locator('[data-cartao="cebola"] [data-foto]').count()) === 0);
+await pg.locator('[data-cartao="cebola"] [data-foto-input]').setInputFiles({ name: 'cebola.png', mimeType: 'image/png', buffer: PNG });
+await pg.waitForTimeout(1800);
+cobra('a foto aparece no lugar do desenho', (await pg.locator('[data-cartao="cebola"] img[data-foto]').count()) === 1 && (await pg.locator('[data-cartao="cebola"] [data-icone]').count()) === 0);
+const guardada = async () => ((await painel()).estoque || []).find((x) => x.id === 'cebola');
+const f1 = (await guardada())?.foto || '';
+cobra('ficou guardada no estoque, em JPEG pequeno', /^data:image\/jpeg;base64,/.test(f1) && f1.length < 60000, `${f1.slice(0, 26)}… ${f1.length} caracteres`);
+cobra('e o resto do item não mexeu (saldo e nome)', (await guardada())?.nome === 'Cebola' && String((await guardada())?.saldo) === '3', JSON.stringify({ n: (await guardada())?.nome, s: (await guardada())?.saldo }));
+await pg.reload({ waitUntil: 'domcontentloaded' });
+await pg.waitForTimeout(3800);
+await clicar('Abastecimento'); await pg.waitForTimeout(2000);
+cobra('depois de recarregar, a foto continua', (await pg.locator('[data-cartao="cebola"] img[data-foto]').count()) === 1);
+cobra('e só a Cebola tem foto (os outros ficam com desenho)', (await pg.locator('img[data-foto]').count()) === 1 && (await pg.locator('[data-icone]').count()) === 8);
+await pg.locator('[data-cartao="cebola"] [data-foto-tirar]').click();
+await pg.waitForTimeout(1500);
+cobra('o ✕ devolve o desenho', (await pg.locator('[data-cartao="cebola"] [data-icone]').count()) === 1 && (await pg.locator('[data-cartao="cebola"] img[data-foto]').count()) === 0);
+cobra('e tira a foto do estoque', !('foto' in ((await guardada()) || {})));
+// o servidor não aceita qualquer coisa como "foto"
+const mandar = (foto) => pg.evaluate(async (f) => (await fetch('/api/estoque', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ acao: 'edit', id: 'cebola', campos: { foto: f } }) })).status, foto);
+await mandar('javascript:alert(1)');
+await mandar('data:text/html;base64,PHNjcmlwdD4=');
+await mandar(`data:image/jpeg;base64,${'A'.repeat(70000)}`);
+cobra('texto que não é imagem, ou imagem enorme, é ignorado', !('foto' in ((await guardada()) || {})));
+await mandar('data:image/jpeg;base64,/9j/AAAA');
+cobra('e uma imagem pequena de verdade é aceita', ((await guardada())?.foto || '') === 'data:image/jpeg;base64,/9j/AAAA');
+await mandar('');
+cobra('vazio tira a foto', !('foto' in ((await guardada()) || {})));
+await pg.locator('[data-cartoes] input[type="text"], [data-cartoes] input:not([type="file"])').first().fill('cebo');
+await pg.waitForTimeout(300);
 
 console.log('\n### tocar no cartão leva pra lista completa, já procurando o item');
 await pg.locator('[data-cartao="cebola"] button').first().click();

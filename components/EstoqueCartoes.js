@@ -3,7 +3,27 @@ import React, { useMemo, useState } from 'react';
 import { C, TextInput } from './ui';
 import MicBtn from './MicBtn';
 import { num, CATEGORIAS_PRODUTO } from '../lib/util';
-import { iconeDoItem, iconeDaCategoria } from '../lib/iconesEstoque';
+import { desenhoDoItem, desenhoDaCategoria } from '../lib/iconesEstoque';
+import IlustracaoItem from './IlustracaoItem';
+
+// Encolhe a foto pra um quadrado de 256px (JPEG): 130 itens com foto não podem
+// pesar o app inteiro. Corta do centro, como app de mercado.
+function encolherFoto(arquivo) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(arquivo);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const lado = Math.min(img.width, img.height);
+        const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+        c.getContext('2d').drawImage(img, (img.width - lado) / 2, (img.height - lado) / 2, lado, lado, 0, 0, 256, 256);
+        resolve(c.toDataURL('image/jpeg', 0.72));
+      } catch (e) { reject(e); } finally { URL.revokeObjectURL(url); }
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('imagem')); };
+    img.src = url;
+  });
+}
 
 // O ESTOQUE EM CARTÕES — a vitrine, como app de mercado.
 //
@@ -16,10 +36,16 @@ const fmtQ = (v) => Number(Number(num(v)).toFixed(2)).toLocaleString('pt-BR', { 
 const ORDEM = { comprar: 0, acabando: 1, ok: 2, parado: 3 };
 const SELO = { comprar: ['COMPRAR', C.red], acabando: ['ACABANDO', C.amber], parado: ['PARADO', C.faint], ok: ['', C.green] };
 
-export default function EstoqueCartoes({ itens = [], analise, naLista = new Set(), pendentesNaLista = 0, onPorNaLista, onVerLista, onAbrir }) {
+export default function EstoqueCartoes({ itens = [], analise, naLista = new Set(), pendentesNaLista = 0, onPorNaLista, onVerLista, onAbrir, onFoto }) {
   const [categoria, setCategoria] = useState('');
   const [status, setStatus] = useState('');
   const [busca, setBusca] = useState('');
+  const [enviando, setEnviando] = useState('');
+  const escolherFoto = async (it, arquivo) => {
+    if (!arquivo || !onFoto) return;
+    setEnviando(it.id);
+    try { await onFoto(it, await encolherFoto(arquivo)); } catch { /* ignora: fica como estava */ } finally { setEnviando(''); }
+  };
 
   const ativos = useMemo(() => itens.filter((it) => it && !it.arquivado).map((it) => {
     const a = analise.nivelDe.get(it.id);
@@ -77,7 +103,7 @@ export default function EstoqueCartoes({ itens = [], analise, naLista = new Set(
           const sel = categoria === c.nome;
           return (
             <button key={c.nome || 'todas'} data-categoria={c.nome || 'todas'} onClick={() => setCategoria(c.nome)} aria-pressed={sel} style={{ flex: '0 0 auto', width: 84, border: `1px solid ${sel ? C.accent : C.cardBorder}`, background: sel ? `color-mix(in srgb, ${C.accent} 14%, transparent)` : C.panel, borderRadius: 14, padding: '10px 6px 8px', cursor: 'pointer', textAlign: 'center', position: 'relative', boxShadow: C.cardShadow }}>
-              <div style={{ fontSize: 26, lineHeight: 1.1 }}>{c.nome ? iconeDaCategoria(c.nome) : '🧺'}</div>
+              <div style={{ display: 'flex', justifyContent: 'center' }}><IlustracaoItem chave={c.nome ? desenhoDaCategoria(c.nome) : 'cesta'} tamanho={44} raio={12} /></div>
               <div style={{ fontSize: 11.5, fontWeight: 800, color: sel ? C.accent : C.text, marginTop: 3, overflowWrap: 'anywhere', lineHeight: 1.2 }}>{c.nome || 'Tudo'}</div>
               <div style={{ fontSize: 10.5, color: C.faint }}>{c.n}</div>
               {c.urg > 0 && <span title="Tem item pra comprar" style={{ position: 'absolute', top: 6, right: 7, width: 9, height: 9, borderRadius: 999, background: C.red }} />}
@@ -96,11 +122,24 @@ export default function EstoqueCartoes({ itens = [], analise, naLista = new Set(
             const destaque = nivel === 'comprar' || nivel === 'acabando';
             return (
               <div key={it.id} data-cartao={it.id} data-nivel={nivel} style={{ background: C.panel, border: `1px solid ${nivel === 'comprar' ? C.red : nivel === 'acabando' ? C.amber : C.cardBorder}`, borderRadius: 16, padding: 11, boxShadow: C.cardShadow, display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>
-                <button onClick={() => onAbrir && onAbrir(it)} style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', textAlign: 'left', color: 'inherit', display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-                    <span data-icone={iconeDoItem(it)} style={{ width: 46, height: 46, borderRadius: 14, background: `color-mix(in srgb, ${corSelo} 12%, transparent)`, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 28 }}>{iconeDoItem(it)}</span>
-                    {rotSelo && <span data-selo-cartao={nivel} style={{ fontSize: 9.5, fontWeight: 800, letterSpacing: '.05em', color: corSelo, border: `1px solid ${corSelo}`, borderRadius: 999, padding: '1px 7px' }}>{rotSelo}</span>}
+                <div style={{ position: 'relative' }}>
+                  <div onClick={() => onAbrir && onAbrir(it)} style={{ cursor: 'pointer' }}>
+                    {it.foto
+                      ? <img data-foto={it.id} src={it.foto} alt={it.nome} style={{ width: '100%', aspectRatio: '4 / 3', objectFit: 'cover', borderRadius: 12, display: 'block' }} />
+                      : <span data-icone={desenhoDoItem(it)} style={{ display: 'block' }}><IlustracaoItem chave={desenhoDoItem(it)} largo raio={12} /></span>}
                   </div>
+                  {rotSelo && <span data-selo-cartao={nivel} style={{ position: 'absolute', top: 6, left: 6, fontSize: 9.5, fontWeight: 800, letterSpacing: '.05em', color: '#fff', background: corSelo, borderRadius: 999, padding: '2px 8px', pointerEvents: 'none' }}>{rotSelo}</span>}
+                  {onFoto && (
+                    <label title={it.foto ? 'Trocar a foto' : 'Pôr a minha foto'} data-foto-btn={it.id} style={{ position: 'absolute', right: 6, bottom: 6, width: 30, height: 30, borderRadius: 999, background: 'rgba(255,255,255,.92)', border: '1px solid rgba(0,0,0,.12)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 15, cursor: 'pointer', boxShadow: '0 1px 4px rgba(0,0,0,.2)' }}>
+                      {enviando === it.id ? '…' : '📷'}
+                      <input type="file" accept="image/*" data-foto-input={it.id} onChange={(e) => { const f = e.target.files && e.target.files[0]; e.target.value = ''; escolherFoto(it, f); }} style={{ display: 'none' }} />
+                    </label>
+                  )}
+                  {onFoto && it.foto && (
+                    <button data-foto-tirar={it.id} title="Voltar pro desenho" onClick={() => onFoto(it, '')} style={{ position: 'absolute', right: 6, top: 6, width: 24, height: 24, borderRadius: 999, background: 'rgba(255,255,255,.92)', border: '1px solid rgba(0,0,0,.12)', fontSize: 12, fontWeight: 800, cursor: 'pointer', color: '#444', padding: 0 }}>✕</button>
+                  )}
+                </div>
+                <button onClick={() => onAbrir && onAbrir(it)} style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', textAlign: 'left', color: 'inherit', display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>
                   <div style={{ fontSize: 13.5, fontWeight: 700, lineHeight: 1.25, overflowWrap: 'anywhere', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', minHeight: 34 }}>{it.nome}</div>
                   <div style={{ display: 'flex', alignItems: 'baseline', gap: 5 }}>
                     <span style={{ fontSize: 22, fontWeight: 900, fontVariantNumeric: 'tabular-nums', color: nivel === 'comprar' ? C.red : nivel === 'acabando' ? C.amber : C.text, lineHeight: 1 }}>{fmtQ(it.saldo)}</span>
