@@ -67,6 +67,8 @@ function metaEmPorcentagem(blob) {
     semMeta: false,
     pct: Math.round(m.pct * 100),
     pctProjecao: Math.round(m.pctProjecao * 100),
+    // Onde o mês JÁ DEVIA estar, em % da meta (nunca em reais).
+    pctDevia: m.meta > 0 ? Math.round((m.ondeDeviaEstar / m.meta) * 100) : 0,
     estado: m.estado,
     bateu: m.bateu,
     diasRestantes: m.diasRestantes,
