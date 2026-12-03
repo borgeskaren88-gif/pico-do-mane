@@ -85,6 +85,14 @@ const tD = limpa(await dona.locator('[role="dialog"]').innerText());
 const pD = Number(await dona.locator('[role="dialog"] [data-medidor-ponteiro]').getAttribute('data-medidor-ponteiro'));
 cobra('o ponteiro está em 25% da meta (12.345,67 de 50.000)', Math.abs(pD - 0.247) < 0.01, String(pD));
 cobra('o número grande no meio: 25%', /25%/.test(tD), tD.slice(0, 80));
+// A POSIÇÃO DE VERDADE do ponteiro (não só o número no atributo): com 25% da meta
+// ele fica na metade ESQUERDA do arco, e mais perto do chão do que do topo.
+const lado = await dona.evaluate(() => {
+  const pt = document.querySelector('[role="dialog"] [data-medidor-ponteiro]').getBoundingClientRect();
+  const sv = document.querySelector('[role="dialog"] [data-medidor-meta] svg').getBoundingClientRect();
+  return { esquerda: (pt.left + pt.width / 2) < (sv.left + sv.width / 2), abaixoDoTopo: (pt.top + pt.height / 2) > sv.top + sv.height * 0.2 };
+});
+cobra('e está mesmo na metade esquerda do arco (25% é perto do começo)', lado.esquerda && lado.abaixoDoTopo, JSON.stringify(lado));
 cobra('e o recado do estado, embaixo dele', TITULOS.some((t) => tD.includes(t)), TITULOS.filter((t) => tD.includes(t)).join(','));
 cobra('as duas leituras de lado: "Deveria estar" e "Fecha o mês em"', /Deveria estar/.test(tD) && /Fecha o mês em/.test(tD));
 cobra('a barra tem os valores: Feito R$ 12.345,67 e Falta R$ 37.654,33', /Feito R\$\s?12\.345,67/.test(tD) && /Falta R\$\s?37\.654,33/.test(tD), (tD.match(/Feito[^F]*Falta[^A-Z]*/) || [''])[0]);
@@ -111,6 +119,12 @@ const cartao = sarah.locator('[data-gerencia="meta"]');
 cobra('o cartão da meta tem o medidor', (await cartao.locator('[data-medidor-meta]').count()) === 1);
 const tG = limpa(await cartao.innerText());
 const pG = Number(await cartao.locator('[data-medidor-ponteiro]').getAttribute('data-medidor-ponteiro'));
+const ladoG = await sarah.evaluate(() => {
+  const pt = document.querySelector('[data-gerencia="meta"] [data-medidor-ponteiro]').getBoundingClientRect();
+  const sv = document.querySelector('[data-gerencia="meta"] [data-medidor-meta] svg').getBoundingClientRect();
+  return (pt.left + pt.width / 2) < (sv.left + sv.width / 2);
+});
+cobra('o ponteiro dela também está na metade esquerda (25%)', ladoG === true);
 cobra('ponteiro em 25% e o número 25%', Math.abs(pG - 0.25) < 0.001 && /25%/.test(tG), `${pG} ${tG.slice(0, 60)}`);
 cobra('com o recado do estado', TITULOS.some((t) => tG.includes(t)));
 cobra('"Deveria estar" e "Fecha o mês em" em porcentagem', /Deveria estar/.test(tG) && /Fecha o mês em/.test(tG) && (await cartao.locator('[data-medidor-lado] >> text=/%/').count()) >= 2);
