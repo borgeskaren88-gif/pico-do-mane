@@ -307,6 +307,115 @@ function agoraBR() {
   return { hora: Number(p.hour), dia: Number(p.day), mes: Number(p.month) - 1, semana: new Date(`${iso}T12:00:00Z`).getUTCDay() };
 }
 
+// O DASHBOARD DO DIRETOR OPERACIONAL: o dia andando. Do dinheiro, só o total do
+// dia e o de ontem; o resto é operação (salão, o que falta, reservas, o que mais
+// saiu — em quantidade, nunca em reais).
+const mm = (n) => (n >= 60 ? `${Math.floor(n / 60)}h${String(n % 60).padStart(2, '0')}` : `${n} min`);
+function Barra({ pct, cor }) {
+  return (
+    <div style={{ height: 6, borderRadius: 3, background: C.line, overflow: 'hidden' }}>
+      <div style={{ height: '100%', width: `${Math.max(0, Math.min(100, pct))}%`, background: cor || C.accent, borderRadius: 3 }} />
+    </div>
+  );
+}
+
+export function DashboardDiretor({ g, onIr }) {
+  const { dados, erro } = g;
+  const d = dados && dados.dashboard;
+  if (!d) return <div data-dashboard-diretor>{erro && <div style={{ fontSize: 13, color: C.red, marginBottom: 10 }}>{erro}</div>}<Empty>{dados ? 'O dashboard não carregou agora. Tenta de novo daqui a pouco.' : 'Carregando…'}</Empty></div>;
+  const v = d.vendido; const o = d.ontem; const s = d.salao;
+  const subiu = o.vs != null && o.vs >= 0;
+  const maxQtd = Math.max(1, ...d.maisVendidos.map((x) => x.qtd));
+  const maxMov = Math.max(1, ...d.movimento.map((x) => x.comandas));
+  const titulo = (t) => <div style={{ fontSize: 12, color: C.accent, fontWeight: 800, letterSpacing: '.08em', textTransform: 'uppercase', marginBottom: 8 }}>{t}</div>;
+  return (
+    <div data-dashboard-diretor>
+      <Card data-dash="vendido" style={{ marginBottom: 14 }}>
+        {titulo('Vendido hoje')}
+        <div data-dash-total style={{ fontSize: 38, fontWeight: 900, fontVariantNumeric: 'tabular-nums', lineHeight: 1.05 }}>{brl(v.total)}</div>
+        <div style={{ fontSize: 13, color: C.muted, marginTop: 6, lineHeight: 1.5 }}>
+          {v.comandas === 0 ? 'Nenhuma comanda fechada ainda.' : (
+            <>
+              <b style={{ color: C.text }}>{v.comandas}</b> {v.comandas === 1 ? 'comanda' : 'comandas'} · ticket médio <b style={{ color: C.text }}>{brl(v.ticketMedio)}</b>
+              {v.ticketPorPessoa != null && <> · <b style={{ color: C.text }}>{brl(v.ticketPorPessoa)}</b> por pessoa ({v.pessoas} {v.pessoas === 1 ? 'pessoa' : 'pessoas'})</>}
+            </>
+          )}
+        </div>
+        <div data-dash-ontem style={{ fontSize: 13, marginTop: 8, color: o.vs == null ? C.faint : subiu ? C.green : C.red, fontWeight: 700 }}>
+          {o.vs == null ? (o.total > 0 ? `Ontem: ${brl(o.total)}` : 'Ontem não teve vendas pra comparar.') : `${subiu ? '▲' : '▼'} ${Math.abs(o.vs)}% ${subiu ? 'acima' : 'abaixo'} de ontem (${brl(o.total)})`}
+        </div>
+      </Card>
+
+      <Card data-dash="salao" style={{ marginBottom: 14 }}>
+        {titulo('Agora no salão')}
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          {[[`${s.mesasOcupadas}/${s.mesasTotal}`, 'mesas ocupadas'], [String(s.pessoas), s.pessoas === 1 ? 'pessoa no bar' : 'pessoas no bar'], [String(s.equipe), s.equipe === 1 ? 'pessoa no turno' : 'pessoas no turno']].map(([n, rot]) => (
+            <div key={rot} style={{ flex: '1 1 28%', minWidth: 0 }}>
+              <div style={{ fontSize: 26, fontWeight: 900, fontVariantNumeric: 'tabular-nums', lineHeight: 1.1 }}>{n}</div>
+              <div style={{ fontSize: 11.5, color: C.faint }}>{rot}</div>
+            </div>
+          ))}
+        </div>
+        {s.maisAntiga && <div style={{ fontSize: 12.5, color: C.muted, marginTop: 10 }}>Mesa mais antiga: <b style={{ color: C.text }}>mesa {s.maisAntiga.numero}</b>, aberta há {mm(s.maisAntiga.minutos)}.</div>}
+      </Card>
+
+      <Card data-dash="falta" style={{ marginBottom: 14 }}>
+        {titulo('O que falta')}
+        {d.falta.total === 0 ? <div style={{ fontSize: 13.5, color: C.green, fontWeight: 700 }}>Estoque em dia ✓</div> : (
+          <>
+            <div style={{ fontSize: 14, lineHeight: 1.5 }}><b style={{ color: d.falta.comprar > 0 ? C.red : C.amber }}>{d.falta.total} {d.falta.total === 1 ? 'item' : 'itens'}</b> pra repor{d.falta.comprar > 0 ? ` (${d.falta.comprar} já acabou)` : ''}: <span style={{ color: C.muted }}>{d.falta.nomes.join(', ')}{d.falta.total > d.falta.nomes.length ? '…' : ''}</span></div>
+            {onIr && <div style={{ marginTop: 10 }}><Btn small onClick={() => onIr('estoque')}>Ver no estoque</Btn></div>}
+          </>
+        )}
+      </Card>
+
+      <Card data-dash="reservas" style={{ marginBottom: 14 }}>
+        {titulo('Reservas de hoje')}
+        {d.reservas.total === 0 ? <div style={{ fontSize: 13.5, color: C.faint }}>Nenhuma reserva pra hoje.</div> : (
+          <>
+            <div style={{ fontSize: 13, color: C.muted, marginBottom: 6 }}>{d.reservas.total} {d.reservas.total === 1 ? 'reserva' : 'reservas'} · {d.reservas.pessoas} {d.reservas.pessoas === 1 ? 'pessoa' : 'pessoas'}</div>
+            {d.reservas.lista.map((r, i) => (
+              <div key={i} style={{ display: 'flex', gap: 10, fontSize: 13.5, padding: '4px 0', borderTop: i ? `1px solid ${C.line}` : 'none' }}>
+                <span style={{ color: C.accent, fontWeight: 800, minWidth: 44, fontVariantNumeric: 'tabular-nums' }}>{r.hora || '—'}</span>
+                <span>{r.ocasiao === 'Aniversário' ? '🎂 ' : ''}{r.nome} · {r.pessoas} {r.pessoas === 1 ? 'pessoa' : 'pessoas'}</span>
+              </div>
+            ))}
+          </>
+        )}
+      </Card>
+
+      <Card data-dash="mais-vendidos" style={{ marginBottom: 14 }}>
+        {titulo('O que mais saiu hoje')}
+        {d.maisVendidos.length === 0 ? <div style={{ fontSize: 13.5, color: C.faint }}>Ainda não saiu nada.</div> : d.maisVendidos.map((x) => (
+          <div key={x.nome} style={{ marginBottom: 8 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13.5, marginBottom: 3 }}><span>{x.nome}</span><b style={{ fontVariantNumeric: 'tabular-nums' }}>{x.qtd}</b></div>
+            <Barra pct={(x.qtd / maxQtd) * 100} />
+          </div>
+        ))}
+      </Card>
+
+      {d.movimento.length > 0 && (
+        <Card data-dash="movimento" style={{ marginBottom: 14 }}>
+          {titulo('Movimento por hora')}
+          <div style={{ display: 'flex', alignItems: 'flex-end', gap: 4, height: 80 }}>
+            {d.movimento.map((m) => (
+              <div key={m.hora} title={`${m.hora}h: ${m.comandas} ${m.comandas === 1 ? 'comanda' : 'comandas'}`} style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end', height: '100%' }}>
+                <div style={{ width: '100%', height: `${(m.comandas / maxMov) * 100}%`, minHeight: m.comandas ? 3 : 0, background: C.accent, borderRadius: 3 }} />
+              </div>
+            ))}
+          </div>
+          <div style={{ display: 'flex', gap: 4, marginTop: 4 }}>
+            {d.movimento.map((m) => <div key={m.hora} style={{ flex: 1, minWidth: 0, textAlign: 'center', fontSize: 9.5, color: C.faint }}>{m.hora}h</div>)}
+          </div>
+          <div style={{ fontSize: 11.5, color: C.faint, marginTop: 6 }}>Comandas fechadas em cada hora.</div>
+        </Card>
+      )}
+
+      {dados && <Meta meta={dados.meta} />}
+    </div>
+  );
+}
+
 // O TOTAL VENDIDO NO DIA — só aparece pro Diretor Operacional (o servidor só
 // manda esse número pra ele). Só o total e as comandas: nada de mês, lucro ou custo.
 function VendidoHoje({ v }) {

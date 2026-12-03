@@ -19,7 +19,7 @@ import LembretePonto from './LembretePonto';
 import LembreteAgenda from './LembreteAgenda';
 import Cozinha from './Cozinha';
 import {
-  useGerencia, InicioGerente, FiadosGerente, DosesGerente, EquipeGerente, ExtraGerente,
+  useGerencia, InicioGerente, DashboardDiretor, FiadosGerente, DosesGerente, EquipeGerente, ExtraGerente,
 } from './Gerencia';
 import { sairDeVez } from '../lib/pushClient';
 
@@ -38,7 +38,7 @@ import { sairDeVez } from '../lib/pushClient';
 // que mudar pra equipe muda aqui junto, e ela aprende exatamente o que o
 // pessoal usa.
 const GRUPOS = [
-  { titulo: 'Início', itens: [['inicio', 'Início']] },
+  { titulo: 'Início', itens: [['dashboard', 'Dashboard'], ['inicio', 'Início']] },
   { titulo: 'Operação', itens: [['salao', 'Central de Operações'], ['reservas', 'Reservas'], ['controle', 'Controle'], ['ponto', 'Ponto']] },
   { titulo: 'Cozinha', itens: [['compras', 'Lista de compras'], ['porcoes', 'Porções'], ['estoque', 'Estoque'], ['fichas', 'Fichas']] },
   { titulo: 'Gestão', itens: [['equipe', 'Equipe hoje'], ['extra', 'Acesso do Extra'], ['avisos', 'Avisos']] },
@@ -60,7 +60,7 @@ export default function Gerente() {
   }, []);
   // O Diretor Operacional não bate ponto: a tela de Ponto não existe pra ele.
   const diretor = !!(g.dados && g.dados.diretor);
-  const grupos = GRUPOS.map((gr) => ({ ...gr, itens: gr.itens.filter(([id]) => (casa || id !== 'extra') && (!diretor || id !== 'ponto')) }));
+  const grupos = GRUPOS.map((gr) => ({ ...gr, itens: gr.itens.filter(([id]) => (casa || id !== 'extra') && (!diretor || id !== 'ponto') && (diretor || id !== 'dashboard')) }));
   const [sub, setSub] = useState('comandas');
   const [menuAberto, setMenuAberto] = useState(false);
   const [tema, setTema] = useState('escuro');
@@ -72,6 +72,16 @@ export default function Gerente() {
   }, []);
   useEffect(() => { try { localStorage.setItem(LEMBRAR, tela); } catch { /* ignora */ } }, [tela]);
 
+  // O diretor abre no Dashboard (a primeira vez neste aparelho); depois vale a
+  // tela em que ele parou. E quem não é diretor nunca fica numa tela que não é dele.
+  useEffect(() => {
+    if (!g.dados) return;
+    if (!diretor) { if (tela === 'dashboard') setTela('inicio'); return; }
+    try {
+      if (!localStorage.getItem('picoos-diretor-dashboard')) { localStorage.setItem('picoos-diretor-dashboard', '1'); setTela('dashboard'); }
+    } catch { /* ignora */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [diretor, !!g.dados]);
   const ir = (id, s) => {
     if (!TELAS.includes(id)) return;
     if (id === 'salao' && s) setSub(s);
@@ -167,6 +177,7 @@ export default function Gerente() {
             <PedidoPronto />
             {tela !== 'ponto' && !diretor && <LembretePonto onIr={() => ir('ponto')} />}
 
+            {tela === 'dashboard' && diretor && <DashboardDiretor g={g} onIr={ir} />}
             {tela === 'inicio' && <InicioGerente g={g} onIr={ir} />}
 
             {tela === 'salao' && (<>
