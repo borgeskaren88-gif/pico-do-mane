@@ -116,7 +116,12 @@ cobra('na caixa de entrada o nome é "Diretor Operacional"', opcoes.includes('Di
 await entrar(socio, 'Diretor Operacional', SENHA_D);
 await socio.waitForTimeout(1500);
 let tela = await texto(socio);
-cobra('cai na tela de gerência (a das operações)', (await socio.locator('[data-inicio-gerente]').count()) === 1);
+cobra('cai na tela de gerência, direto no Dashboard dele', (await socio.locator('[data-dashboard-diretor]').count()) === 1);
+// O cartão "Vendido hoje" do Início continua lá: abre o Início pelo menu.
+await socio.evaluate(() => document.querySelector('[data-nav="inicio"]').click());
+await socio.waitForTimeout(800);
+tela = await texto(socio);
+cobra('e o Início continua a um toque do menu', (await socio.locator('[data-inicio-gerente]').count()) === 1);
 cobra('vê o cartão "Vendido hoje"', (await socio.locator('[data-vendido-hoje]').count()) === 1);
 const total = limpa(await socio.locator('[data-vendido-total]').innerText().catch(() => ''));
 cobra('com o total de hoje: R$ 150,00 (90 + 60, sem o de ontem)', /R\$\s?150,00/.test(total), total);
@@ -131,7 +136,7 @@ cobra('e o vendidoHoje tem só total, comandas e o dia', JSON.stringify(Object.k
 const dados = await pedir(socio, '/api/data');
 cobra('o painel inteiro da dona (/api/data) continua fechado pra ele', dados.status === 401 || dados.status === 403, String(dados.status));
 const itens = await socio.locator('[data-nav]').evaluateAll((els) => els.map((e) => e.getAttribute('data-nav')));
-cobra('o menu é o da gerente, SEM o Ponto', itens.join(',') === 'inicio,salao,reservas,controle,compras,porcoes,estoque,fichas,equipe,extra,avisos', itens.join(','));
+cobra('o menu é o da gerente, com o Dashboard dele e SEM o Ponto', itens.join(',') === 'dashboard,inicio,salao,reservas,controle,compras,porcoes,estoque,fichas,equipe,extra,avisos', itens.join(','));
 cobra('e não é cutucado pra bater o ponto', !/Você bateu seu ponto/.test(tela));
 cobra('e não tem atalho de Ponto na tela inicial', (await socio.locator('[data-atalho="ponto"], [data-inicio-gerente] button:text-is("Ponto")').count()) === 0);
 const bate = await pedir(socio, '/api/ponto', { acao: 'entrada', nome: 'Sócio' });

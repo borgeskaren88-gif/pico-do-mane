@@ -4,6 +4,7 @@ import { nomeCookie, papelDaSessao, acessoDaSessao } from '../../../lib/auth';
 import { bancoDaSessao } from '../../../lib/negocioAtual';
 import { num, ymOf, todayISO, diaOperacional, FONTES_NAO_OPERACIONAL } from '../../../lib/util';
 import { calcularMeta } from '../../../lib/meta';
+import { montarDashboardDiretor } from '../../../lib/dashboardDiretor';
 import { cobrancasDeFiado } from '../../../lib/clientes';
 import { aplicarMovimentoItem } from '../../../lib/estoque';
 import {
@@ -103,6 +104,21 @@ function vendidoHoje(vendas) {
   return { total: Math.round(total * 100) / 100, comandas: doDia.length, dia };
 }
 
+// O DASHBOARD DELE: o dia andando, o que falta e o salão agora. Só o total do dia
+// (e o de ontem) em dinheiro — ver lib/dashboardDiretor.js. Se algo falhar, a
+// tela inicial continua saindo; só o dashboard fica de fora.
+async function dashboardDoDiretor(sb, blob, vendas) {
+  try {
+    const lerLinhas = async (prefixo) => ((await sb.from('pdm_dados').select('valor').like('chave', prefixo + '%')).data || []).map((r) => r.valor).filter(Boolean);
+    const [comandas, registros, reservas] = await Promise.all([lerLinhas('comanda:'), lerLinhas('ponto:'), lerLinhas('reserva:')]);
+    return montarDashboardDiretor({
+      vendas, comandas, registros, reservas,
+      estoque: arr(blob.estoque), fichas: arr(blob.fichas), cardapio: arr(blob.cardapio),
+      mesasQtd: blob.mesasQtd, hoje: diaOperacional(),
+    });
+  } catch { return null; }
+}
+
 export async function GET() {
   const p = papel();
   if (!p) return NextResponse.json({ ok: false, erro: 'Não autorizado.' }, { status: 401 });
@@ -121,7 +137,7 @@ export async function GET() {
     return NextResponse.json({
       ok: true,
       nome,
-      ...(diretor ? { diretor: true, vendidoHoje: vendidoHoje(vendas) } : {}),
+      ...(diretor ? { diretor: true, vendidoHoje: vendidoHoje(vendas), dashboard: await dashboardDoDiretor(sb, blob, vendas) } : {}),
       tarefas: arr(blob.tarefasGerente).filter((t) => t && t.id).map((t) => ({ id: t.id, texto: t.texto, data: t.data || '', feito: !!t.feito })),
       meta: metaEmPorcentagem(blob),
       fiados: cobrancasDeFiado(vendas, arr(blob.clientes), diaOperacional()),
