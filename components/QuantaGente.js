@@ -3,7 +3,7 @@ import React, { useMemo, useState, useEffect } from 'react';
 import { C, Card, SecTitle } from './ui';
 import { brl, ymOf, todayISO } from '../lib/util';
 import { cargaPorHora, ondeAperta, custoDoReforco } from '../lib/escala';
-import { valorHoraDoMes } from '../lib/ponto';
+import { valorHoraDoMes, periodoDaData, fechamentoValido } from '../lib/ponto';
 
 // "NO SÁBADO UMA PESSOA SOZINHA NÃO DÁ CONTA."
 //
@@ -44,7 +44,7 @@ export default function QuantaGente({ vendas = [] }) {
   const custo = useMemo(() => {
     const j = ponto && ponto.jornadas && ponto.jornadas.garcom;
     if (!j || !aperto) return null;
-    return custoDoReforco({ faixa: aperto, valorHora: valorHoraDoMes(j, ymOf(todayISO())) });
+    return custoDoReforco({ faixa: aperto, valorHora: (() => { const f = fechamentoValido(ponto.config && ponto.config.fechamentoDia); return valorHoraDoMes(j, periodoDaData(todayISO(), f), f); })() });
   }, [ponto, aperto]);
 
   // O pior valor da grade manda na cor, pra escala ser dela e não de um manual

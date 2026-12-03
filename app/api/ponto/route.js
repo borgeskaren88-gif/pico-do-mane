@@ -4,7 +4,7 @@ import { nomeCookie, acessoDaSessao } from '../../../lib/auth';
 import { bancoDaSessao } from '../../../lib/negocioAtual';
 import { notificarPonto } from '../../../lib/push';
 import { num } from '../../../lib/util';
-import { alternadoValido } from '../../../lib/ponto';
+import { alternadoValido, fechamentoValido, turnoEsquecido } from '../../../lib/ponto';
 
 export const dynamic = 'force-dynamic';
 
@@ -82,7 +82,11 @@ export async function GET() {
         .map((r) => ({ nome: r.nome, setor: r.papel || '', entrada: r.entrada, saida: r.saida || null }))
         .sort((a, b) => (a.entrada || '').localeCompare(b.entrada || ''));
     }
-    return NextResponse.json({ ok: true, registros, jornadas, papel: p, ...(equipeHoje ? { equipeHoje } : {}) });
+    // O dia em que a folha fecha (1 = mês do calendário). Não é segredo: todo
+    // mundo que bate ponto precisa dele pra saber de que folha está olhando.
+    const { data: cf } = await sb.from('pdm_dados').select('valor').eq('chave', 'pontoConfig').maybeSingle();
+    const config = { fechamentoDia: fechamentoValido(cf?.valor?.fechamentoDia) };
+    return NextResponse.json({ ok: true, registros, jornadas, config, papel: p, ...(equipeHoje ? { equipeHoje } : {}) });
   } catch (e) {
     return NextResponse.json({ ok: false, erro: e?.message || 'Erro ao carregar o ponto.' }, { status: 500 });
   }
@@ -103,26 +107,51 @@ export async function POST(request) {
     if (acao === 'entrada') {
       if (!nome) return NextResponse.json({ ok: false, erro: 'Diga o nome de quem está entrando.' }, { status: 400 });
       const abertos = (await lerRegistros(sb)).filter((v) => !v.saida && norm(v.nome) === norm(nome) && (!v.papel || v.papel === p));
-      if (abertos.length) return NextResponse.json({ ok: true, jaAberto: true, registro: abertos[0] });
+      // Turno aberto há mais de 16h é esquecimento: não vale como "já está em
+      // trabalho". Fica marcado (a dona corrige a saída) e o de hoje abre normal.
+      const esquecidos = abertos.filter((v) => turnoEsquecido(v));
+      const vivos = abertos.filter((v) => !turnoEsquecido(v));
+      if (vivos.length) return NextResponse.json({ ok: true, jaAberto: true, registro: vivos[0] });
+      for (const v of esquecidos) {
+        if (!v.esquecido) await sb.from('pdm_dados').upsert({ chave: PREFIXO + v.id, valor: { ...v, esquecido: true }, atualizado_em: new Date().toISOString() }, { onConflict: 'chave' });
+      }
       const reg = { id: uid(), nome: nomeCanonico(nome), entrada: new Date().toISOString(), saida: null, data: hojeBrasil(), papel: p };
       const { error } = await sb.from('pdm_dados').upsert({ chave: PREFIXO + reg.id, valor: reg, atualizado_em: new Date().toISOString() }, { onConflict: 'chave' });
       if (error) throw error;
       // A dona recebe na hora quem bateu o ponto. Quando é ela mesma batendo,
       // não faz sentido avisar.
       if (p !== 'dona') await notificarPonto(sb, reg, 'entrada');
-      return NextResponse.json({ ok: true, registro: reg });
+      return NextResponse.json({ ok: true, registro: reg, ...(esquecidos.length ? { esqueceuAntes: esquecidos.map((v) => ({ id: v.id, data: v.data, entrada: v.entrada })) } : {}) });
     }
 
     if (acao === 'saida') {
       if (!nome) return NextResponse.json({ ok: false, erro: 'Diga o nome de quem está saindo.' }, { status: 400 });
       const abertos = (await lerRegistros(sb)).filter((v) => !v.saida && norm(v.nome) === norm(nome) && (!v.papel || v.papel === p));
       if (!abertos.length) return NextResponse.json({ ok: false, erro: 'Não há entrada aberta com esse nome.' }, { status: 400 });
-      abertos.sort((a, b) => (b.entrada || '').localeCompare(a.entrada || ''));
-      const reg = { ...abertos[0], saida: new Date().toISOString() };
+      // A saída só fecha um turno de HOJE. O que ficou aberto de outro dia é
+      // esquecimento: fechar com a hora de agora fez um turno de três dias.
+      const vivos = abertos.filter((v) => !turnoEsquecido(v));
+      if (!vivos.length) {
+        const velho = [...abertos].sort((a, b) => (b.entrada || '').localeCompare(a.entrada || ''))[0];
+        const dd = String(velho.data || '').slice(8, 10) + '/' + String(velho.data || '').slice(5, 7);
+        return NextResponse.json({ ok: false, esquecido: true, erro: `O turno de ${dd} ficou sem saída. Registra a ENTRADA de hoje, e a dona corrige a saída daquele dia.` }, { status: 409 });
+      }
+      vivos.sort((a, b) => (b.entrada || '').localeCompare(a.entrada || ''));
+      const reg = { ...vivos[0], saida: new Date().toISOString() };
       const { error } = await sb.from('pdm_dados').upsert({ chave: PREFIXO + reg.id, valor: reg, atualizado_em: new Date().toISOString() }, { onConflict: 'chave' });
       if (error) throw error;
       if (p !== 'dona') await notificarPonto(sb, reg, 'saida');
       return NextResponse.json({ ok: true, registro: reg });
+    }
+
+    // O dia em que a folha fecha (só a dona). 1 = mês do calendário; de 2 a 28,
+    // a folha vai do dia N do mês anterior ao dia N-1 deste (ver lib/ponto.js).
+    if (acao === 'config') {
+      if (p !== 'dona') return NextResponse.json({ ok: false, erro: 'Só a dona muda o fechamento da folha.' }, { status: 403 });
+      const config = { fechamentoDia: fechamentoValido(body?.fechamentoDia) };
+      const { error } = await sb.from('pdm_dados').upsert({ chave: 'pontoConfig', valor: config, atualizado_em: new Date().toISOString() }, { onConflict: 'chave' });
+      if (error) throw error;
+      return NextResponse.json({ ok: true, config });
     }
 
     // Salvar a jornada esperada por setor (só a dona). Valida dias (0=Dom..6=Sáb)

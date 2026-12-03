@@ -3,7 +3,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { C, Card, Btn, Empty, SecTitle, PageTitle, KPI } from './ui';
 import RelogioPonto from './RelogioPonto';
 import { fmtDate, todayISO, mesLabel, brl, num } from '../lib/util';
-import { saldoDaPessoa, saldoAcumulado, emReais, valorHoraDoMes, diasDeEscalaDoMes, horasJornada as horasJornadaLib, horasDoTurno, fmtHoras, recadoDoSaldo, aPagarNoMes, saldoAntesDoMes, alternadoValido, diasPorSemana, proximosAlternados } from '../lib/ponto';
+import { periodoDaData, rotuloDoPeriodo, fechamentoValido, turnoEsquecido, saldoDaPessoa, saldoAcumulado, emReais, valorHoraDoMes, diasDeEscalaDoMes, horasJornada as horasJornadaLib, horasDoTurno, fmtHoras, recadoDoSaldo, aPagarNoMes, saldoAntesDoMes, alternadoValido, diasPorSemana, proximosAlternados } from '../lib/ponto';
 
 const norm = (s) => (s || '').trim().toLowerCase();
 const horaBR = (iso) => { try { return new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' }); } catch { return ''; } };
@@ -24,6 +24,8 @@ const horasJornada = horasJornadaLib;
 export default function PontoDona() {
   const [registros, setRegistros] = useState([]);
   const [jornadas, setJornadas] = useState({});
+  // O dia em que a folha fecha (1 = mês do calendário). Vem do servidor.
+  const [fech, setFech] = useState(1);
   const [carregado, setCarregado] = useState(false);
   const [aberto, setAberto] = useState('');
   const [busy, setBusy] = useState(false);
@@ -38,7 +40,7 @@ export default function PontoDona() {
     try {
       const r = await fetch('/api/ponto', { cache: 'no-store' });
       const j = await r.json();
-      if (j.ok) { setRegistros(Array.isArray(j.registros) ? j.registros : []); setJornadas(j.jornadas && typeof j.jornadas === 'object' ? j.jornadas : {}); }
+      if (j.ok) { setRegistros(Array.isArray(j.registros) ? j.registros : []); setJornadas(j.jornadas && typeof j.jornadas === 'object' ? j.jornadas : {}); setFech(fechamentoValido(j.config && j.config.fechamentoDia)); }
     } catch { /* offline */ }
     finally { setCarregado(true); }
   }, []);
@@ -79,6 +81,18 @@ export default function PontoDona() {
     finally { setBusy(false); }
   };
 
+  // ---- Em que dia a folha fecha ----
+  const [msgFech, setMsgFech] = useState('');
+  const salvarFechamento = async (dia) => {
+    setMsgFech('');
+    try {
+      const r = await fetch('/api/ponto', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ acao: 'config', fechamentoDia: dia }) });
+      const j = await r.json();
+      if (j.ok) { setFech(fechamentoValido(j.config && j.config.fechamentoDia)); setYm(null); setMsgFech('Fechamento da folha salvo!'); }
+      else setMsgFech(j.erro || 'Não consegui salvar.');
+    } catch { setMsgFech('Sem conexão.'); }
+  };
+
   // ---- Lançar turno passado (dias que faltaram) ----
   const nomesConhecidos = useMemo(() => [...new Set(registros.map((r) => r.nome).filter(Boolean))], [registros]);
   const abrirLancar = () => {
@@ -102,15 +116,20 @@ export default function PontoDona() {
   // O mês que está sendo olhado. O saldo do mês é uma foto; o que decide se
   // alguém deve ou tem a receber é o ACUMULADO, porque hora se compensa no mês
   // seguinte (entrando mais cedo, ou cobrindo um turno que a dona precisar).
-  const [ym, setYm] = useState(() => todayISO().slice(0, 7));
+  // A "folha" olhada: o mês do calendário, ou — com o fechamento no dia 10 — de
+  // 10/11 a 09/12 (leva o nome do mês em que termina).
+  const periodoAtual = periodoDaData(todayISO(), fech);
+  const [ymSel, setYm] = useState(null);
+  const ym = ymSel || periodoAtual;
+  const nomeFolha = (m) => { const r = rotuloDoPeriodo(m, fech); return r ? `${mesLabel(m)} (${r})` : mesLabel(m); };
   const mesesDisp = useMemo(() => {
-    const set = new Set(registros.map((r) => (r.data || '').slice(0, 7)).filter(Boolean));
-    set.add(todayISO().slice(0, 7));
+    const set = new Set(registros.map((r) => periodoDaData(r.data, fech)).filter(Boolean));
+    set.add(periodoAtual);
     return [...set].sort().reverse().slice(0, 12);
-  }, [registros]);
+  }, [registros, fech, periodoAtual]);
 
   const pessoas = useMemo(() => {
-    const doMes = registros.filter((r) => (r.data || '').slice(0, 7) === ym);
+    const doMes = registros.filter((r) => periodoDaData(r.data, fech) === ym);
     const map = new Map();
     for (const r of doMes) {
       // O EXTRA É OUTRA PESSOA, mesmo com o mesmo nome. Um "João" que veio
@@ -130,18 +149,18 @@ export default function PontoDona() {
     const hojeISO = todayISO();
     for (const g of map.values()) {
       g.turnos.sort((a, b) => (b.entrada || '').localeCompare(a.entrada || ''));
-      g.s = saldoDaPessoa(g.turnos, jornadas[g.papel], ym, hojeISO);
+      g.s = saldoDaPessoa(g.turnos, jornadas[g.papel], ym, hojeISO, fech);
       // O banco de horas roda sobre TODOS os registros da pessoa, não só os do
       // mês aberto — é isso que sobrevive à virada do mês.
       const todosDela = registros.filter((r) => norm(r.nome) === norm(g.nome) && (r.papel === 'extra') === g.extra);
-      g.banco = saldoAcumulado(todosDela, jornadas[g.papel], hojeISO);
+      g.banco = saldoAcumulado(todosDela, jornadas[g.papel], hojeISO, fech);
       // Quanto o trabalho já feito vale. É a pergunta que ela faz no dia de
       // pagar, e era a única que esta tela não sabia responder.
-      g.pagar = aPagarNoMes(g.turnos, jornadas[g.papel], ym);
-      g.antes = saldoAntesDoMes(todosDela, jornadas[g.papel], ym, hojeISO);
+      g.pagar = aPagarNoMes(g.turnos, jornadas[g.papel], ym, fech);
+      g.antes = saldoAntesDoMes(todosDela, jornadas[g.papel], ym, hojeISO, fech);
     }
     return [...map.values()].sort((a, b) => b.horas - a.horas);
-  }, [registros, ym, jornadas]);
+  }, [registros, ym, jornadas, fech]);
 
   const totalHoras = pessoas.reduce((s, p) => s + p.horas, 0);
   // Soma da equipe pro relógio grande: só entra quem tem jornada configurada,
@@ -154,7 +173,9 @@ export default function PontoDona() {
     }
     return { horas, esperado: quantos ? esperado : null, quantos };
   }, [pessoas]);
-  const trabalhandoAgora = registros.filter((r) => !r.saida);
+  const trabalhandoAgora = registros.filter((r) => !r.saida && !turnoEsquecido(r));
+  // Turno sem saída há mais de 16h: esquecimento. Aparece pra dona corrigir.
+  const semSaida = registros.filter((r) => turnoEsquecido(r));
   // 'extra' tem rótulo mas NÃO tem jornada: quem vem um dia só não tem escala.
   const rotuloSetor = (papel) => (papel === 'extra' ? 'EXTRA' : (SETORES.find(([k]) => k === papel)?.[1] || ''));
 
@@ -165,7 +186,7 @@ export default function PontoDona() {
   // O saldo em dinheiro. Só aparece quando o setor tem valor da hora
   // configurado — sem ele, mostrar R$ 0,00 seria pior que não mostrar nada.
   const fmtReais = (v) => (v == null ? '' : ` · ${v < 0 ? '−' : v > 0 ? '+' : ''}${brl(Math.abs(v))}`);
-  const emDinheiro = (horas, papel, mes) => fmtReais(emReais(horas, jornadas[papel], mes));
+  const emDinheiro = (horas, papel, mes) => fmtReais(emReais(horas, jornadas[papel], mes, fech));
 
   const Saldo = ({ s, banco, papel }) => {
     if (papel === 'extra') return <span style={{ fontSize: 11, color: C.faint, display: 'block' }}>extra — sem escala, então sem saldo de horas</span>;
@@ -182,7 +203,7 @@ export default function PontoDona() {
           </span>
         )}
         <span style={{ fontSize: 11, fontWeight: 800, color: corSaldo(s.saldo), display: 'block' }}>
-          {rotuloSaldo(s.saldo)}{emDinheiro(s.saldo, papel, ym)} <span style={{ color: C.faint, fontWeight: 500 }}>{temBanco ? `· em ${mesLabel(ym)}` : `· esperado ${fmtHoras(s.esperado)}`}</span>
+          {rotuloSaldo(s.saldo)}{emDinheiro(s.saldo, papel, ym)} <span style={{ color: C.faint, fontWeight: 500 }}>{temBanco ? `· na folha de ${nomeFolha(ym)}` : `· esperado ${fmtHoras(s.esperado)}`}</span>
         </span>
         {recado && <span style={{ fontSize: 10.5, color: C.amber, display: 'block', lineHeight: 1.4, marginTop: 2 }}>{recado}</span>}
       </>
@@ -191,7 +212,7 @@ export default function PontoDona() {
 
   return (
     <div>
-      <PageTitle sub="Horas da equipe neste mês — a equipe bate o ponto, você acompanha aqui">Ponto</PageTitle>
+      <PageTitle sub={fech > 1 ? `Horas da equipe na folha de ${nomeFolha(ym)} — a equipe bate o ponto, você acompanha aqui` : "Horas da equipe neste mês — a equipe bate o ponto, você acompanha aqui"}>Ponto</PageTitle>
 
       {/* QUANTO PAGAR. Vem primeiro porque é a pergunta que ela faz.
           ============================================================
@@ -210,10 +231,10 @@ export default function PontoDona() {
         <Card style={{ marginBottom: 12, borderColor: C.accent }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 10, flexWrap: 'wrap', marginBottom: 2 }}>
             <div style={{ fontSize: 15, fontWeight: 900 }}>
-              {ym === todayISO().slice(0, 7) ? 'Até agora, tu tens que pagar' : `A pagar em ${mesLabel(ym)}`}
+              {ym === periodoAtual ? 'Até agora, tu tens que pagar' : `A pagar — folha de ${nomeFolha(ym)}`}
             </div>
-            {ym === todayISO().slice(0, 7) && (
-              <div style={{ fontSize: 11.5, color: C.faint, fontWeight: 700 }}>{mesLabel(ym)}, até hoje</div>
+            {ym === periodoAtual && (
+              <div style={{ fontSize: 11.5, color: C.faint, fontWeight: 700 }}>{nomeFolha(ym)}, até hoje</div>
             )}
           </div>
 
@@ -258,7 +279,7 @@ export default function PontoDona() {
                   me disse ter. O app avisa; quem paga decide. */}
               {p.antes && Math.abs(p.antes.horas) >= 0.05 && (
                 <div style={{ fontSize: 11.5, color: C.amber, lineHeight: 1.45, marginTop: 4 }}>
-                  De antes de {mesLabel(ym)} {p.antes.horas < 0 ? 'ela está devendo' : 'ela tem a receber'}{' '}
+                  De antes da folha de {nomeFolha(ym)} {p.antes.horas < 0 ? 'ela está devendo' : 'ela tem a receber'}{' '}
                   <b>{fmtHoras(p.antes.horas)}</b>{p.antes.reais != null ? ` (${brl(Math.abs(p.antes.reais))})` : ''} — e isso
                   {' '}<b>não está</b> somado no valor acima.
                 </div>
@@ -293,7 +314,7 @@ export default function PontoDona() {
         </Card>
       )}
 
-      <KPI titulo="Horas no mês" valor={fmtHoras(totalHoras)} cor={C.accent} sub={`${pessoas.length} pessoa(s)`} />
+      <KPI titulo={fech > 1 ? "Horas na folha" : "Horas no mês"} valor={fmtHoras(totalHoras)} cor={C.accent} sub={`${pessoas.length} pessoa(s)`} />
 
       {/* Configurar a jornada esperada de cada setor */}
       <div style={{ margin: '14px 0' }}>
@@ -305,6 +326,17 @@ export default function PontoDona() {
           <Card style={{ padding: 14, borderColor: C.accent }}>
             <div style={{ fontSize: 15, fontWeight: 800, marginBottom: 2 }}>Jornada esperada</div>
             <div style={{ fontSize: 12, color: C.muted, marginBottom: 12, lineHeight: 1.45 }}>Marque os dias e o horário de cada setor. O app usa isso pra calcular quem está <b style={{ color: C.green }}>em haver</b> (a mais) ou <b style={{ color: C.red }}>devendo</b> (a menos).</div>
+            <div data-fechamento style={{ borderTop: `1px solid ${C.line}`, paddingTop: 12, marginTop: 12 }}>
+              <div style={{ fontSize: 14, fontWeight: 800, marginBottom: 6 }}>Quando a folha fecha</div>
+              <select data-fechamento-dia value={fech} onChange={(e) => salvarFechamento(Number(e.target.value))} style={{ background: C.panel2, border: `1px solid ${C.line}`, color: C.text, borderRadius: 8, padding: '9px 10px', fontSize: 14, width: '100%', boxSizing: 'border-box' }}>
+                <option value={1}>No fim do mês (do dia 1 ao último dia)</option>
+                {Array.from({ length: 27 }, (_, i) => i + 2).map((d) => <option key={d} value={d}>{`Do dia ${d} ao dia ${d - 1} do mês seguinte`}</option>)}
+              </select>
+              <div style={{ fontSize: 11, color: C.faint, marginTop: 5, lineHeight: 1.45 }}>
+                {fech > 1 ? <>A folha de dezembro vai de {String(fech).padStart(2, '0')}/11 a {String(fech - 1).padStart(2, '0')}/12: o dia {fech} abre a folha nova, então nenhum dia conta duas vezes. Vale pra toda a equipe.</> : 'O mês do calendário, como sempre foi.'}
+              </div>
+              {msgFech && <div data-msg-fechamento style={{ fontSize: 12, color: C.accent, marginTop: 5 }}>{msgFech}</div>}
+            </div>
             {SETORES.map(([k, rot]) => {
               const j = form[k] || { dias: [], entrada: '16:00', saida: '00:00' };
               const h = horasJornada(j);
@@ -324,11 +356,11 @@ export default function PontoDona() {
                       <div style={{ fontSize: 11, color: C.faint, marginTop: 4, lineHeight: 1.45 }}>
                         {(() => {
                           const prev = { ...j, salarioMes: num(j.salarioMes) };
-                          const mesAtual = todayISO().slice(0, 7);
-                          const vh = valorHoraDoMes(prev, mesAtual);
-                          const nd = diasDeEscalaDoMes(prev, mesAtual);
+                          const mesAtual = periodoAtual;
+                          const vh = valorHoraDoMes(prev, mesAtual, fech);
+                          const nd = diasDeEscalaDoMes(prev, mesAtual, fech);
                           if (!(vh > 0)) return 'Só pra traduzir o saldo de horas em dinheiro. Em branco, a tela mostra só as horas.';
-                          return `Em ${mesLabel(mesAtual)} são ${nd} dia(s) de escala — a hora fica em ${brl(Math.round(vh * 100) / 100)}. Isso muda de mês pra mês, porque o mês tem mais ou menos dias de escala.`;
+                          return `Na folha de ${nomeFolha(mesAtual)} são ${nd} dia(s) de escala — a hora fica em ${brl(Math.round(vh * 100) / 100)}. Isso muda de mês pra mês, porque o mês tem mais ou menos dias de escala.`;
                         })()}
                       </div>
                     </div>
@@ -448,6 +480,14 @@ export default function PontoDona() {
         })()}
       </div>
 
+      {semSaida.length > 0 && (
+        <Card data-turnos-esquecidos style={{ marginBottom: 12, borderColor: C.amber }}>
+          <div style={{ fontSize: 13.5, fontWeight: 800, color: C.amber, marginBottom: 4 }}>Turno sem saída ({semSaida.length})</div>
+          <div style={{ fontSize: 12, color: C.muted, marginBottom: 6, lineHeight: 1.45 }}>Ficou aberto há mais de 16 horas — alguém esqueceu de bater a saída. Esses turnos não contam horas até tu corrigires: apaga o registro e lança o turno certo em "Lançar turno".</div>
+          {semSaida.map((r) => <div key={r.id} style={{ fontSize: 13, padding: '3px 0' }}><b>{r.nome}</b> · {fmtDate(r.data)} · entrou às {horaBR(r.entrada)}</div>)}
+        </Card>
+      )}
+
       {trabalhandoAgora.length > 0 && (
         <Card style={{ margin: '14px 0', borderColor: C.green }}>
           <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 8, color: C.green }}>Trabalhando agora ({trabalhandoAgora.length})</div>
@@ -468,12 +508,12 @@ export default function PontoDona() {
             background: ym === m ? C.accent : 'transparent',
             color: ym === m ? '#06101F' : C.muted,
             borderRadius: 999, padding: '6px 12px', fontSize: 12, fontWeight: 800, cursor: 'pointer',
-          }}>{mesLabel(m)}</button>
+          }}>{mesLabel(m)}{rotuloDoPeriodo(m, fech) ? <span style={{ display: 'block', fontSize: 10, fontWeight: 600, opacity: 0.8 }}>{rotuloDoPeriodo(m, fech)}</span> : null}</button>
         ))}
       </div>
       <div style={{ fontSize: 11.5, color: C.faint, marginBottom: 12, lineHeight: 1.5 }}>
         O saldo <b>no total</b> é o banco de horas: soma todos os meses, porque hora se compensa depois —
-        entrando mais cedo, ou cobrindo um turno que tu precisar. O de baixo é só {mesLabel(ym)}.
+        entrando mais cedo, ou cobrindo um turno que tu precisar. O de baixo é só a folha de {nomeFolha(ym)}.
       </div>
       {!carregado ? <Empty>Carregando…</Empty> : pessoas.length === 0 ? (
         <Empty>Nenhum ponto batido neste mês.<br />A equipe registra na aba Ponto do login dela.</Empty>
@@ -521,7 +561,7 @@ export default function PontoDona() {
                   <Card key={r.id} style={{ marginBottom: 6, padding: '10px 14px' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                       <span style={{ fontSize: 13 }}>
-                        <b>{fmtDate(r.data)}</b> · {horaBR(r.entrada)} → {r.saida ? horaBR(r.saida) : 'em trabalho'}
+                        <b>{fmtDate(r.data)}</b> · {horaBR(r.entrada)} → {r.saida ? horaBR(r.saida) : turnoEsquecido(r) ? <b data-sem-saida style={{ color: C.amber }}>sem saída (esquecido)</b> : 'em trabalho'}
                         {dif != null && Math.abs(dif) >= 0.02 && (
                           <span style={{ display: 'block', fontSize: 11, fontWeight: 700, color: dif < 0 ? C.red : C.green, marginTop: 2 }}>
                             {dif < 0 ? `saiu ${fmtHoras(dif)} antes` : `${fmtHoras(dif)} a mais`}
