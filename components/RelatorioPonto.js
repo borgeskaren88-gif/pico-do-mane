@@ -4,7 +4,7 @@ import { C, Card, Btn, Empty, SecTitle } from './ui';
 import RelogioPonto from './RelogioPonto';
 import { useNomeDoPapel } from './useNomeDoPapel';
 import { fmtDate, todayISO } from '../lib/util';
-import { trabalhaNoDia } from '../lib/ponto';
+import { trabalhaNoDia, periodoDaData, rotuloDoPeriodo, diasDeEscala, fechamentoValido } from '../lib/ponto';
 
 const norm = (s) => (s || '').trim().toLowerCase();
 const horaBR = (iso) => { try { return new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' }); } catch { return ''; } };
@@ -15,7 +15,7 @@ const parseHHMM = (s) => { const m = /^(\d{1,2}):(\d{2})$/.exec(s || ''); return
 // Horas de um turno da jornada (16:00 → 00:00 = 8h; quando vira a meia-noite, soma 24).
 const horasJornada = (j) => { const e = parseHHMM(j?.entrada), s = parseHHMM(j?.saida); if (e == null || s == null) return 0; let d = s - e; if (d <= 0) d += 24; return d; };
 const MES_NOME = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
-const rotuloMes = (ym) => `${MES_NOME[Number(ym.slice(5, 7)) - 1] || ''}/${ym.slice(0, 4)}`;
+const rotuloMes0 = (ym) => `${MES_NOME[Number(ym.slice(5, 7)) - 1] || ''}/${ym.slice(0, 4)}`;
 
 // Ponto de cada funcionário, mês a mês — pra fechar pagamento e conferir com a
 // pessoa. Tem mês próprio (o histórico do ponto não é o mesmo das Finanças) e
@@ -27,7 +27,13 @@ export default function RelatorioPonto({ mesInicial, negocio = '' }) {
   const [registros, setRegistros] = useState([]);
   const [jornadas, setJornadas] = useState({});
   const [carregado, setCarregado] = useState(false);
-  const [mes, setMes] = useState(mesInicial || todayISO().slice(0, 7));
+  // O dia em que a folha fecha (1 = mês do calendário). Com 10, o "mês" daqui é
+  // a folha de 10/11 a 09/12 — leva o nome do mês em que termina.
+  const [fech, setFech] = useState(1);
+  const [mesSel, setMes] = useState(mesInicial || null);
+  const periodoAtual = periodoDaData(todayISO(), fech);
+  const mes = mesSel || periodoAtual;
+  const rotuloMes = (ym) => { const r = rotuloDoPeriodo(ym, fech); return r ? `${rotuloMes0(ym)} (${r})` : rotuloMes0(ym); };
   const [aberto, setAberto] = useState('');
   const [copiado, setCopiado] = useState(false);
 
@@ -38,6 +44,7 @@ export default function RelatorioPonto({ mesInicial, negocio = '' }) {
       if (j.ok) {
         setRegistros(Array.isArray(j.registros) ? j.registros : []);
         setJornadas(j.jornadas && typeof j.jornadas === 'object' ? j.jornadas : {});
+        setFech(fechamentoValido(j.config && j.config.fechamentoDia));
       }
     } catch { /* sem conexão: mostra vazio */ }
     finally { setCarregado(true); }
@@ -47,10 +54,10 @@ export default function RelatorioPonto({ mesInicial, negocio = '' }) {
   // Os meses que existem no ponto (não os das Finanças) — assim dá pra voltar
   // em qualquer mês em que alguém bateu ponto.
   const meses = useMemo(() => {
-    const s = new Set(registros.map((r) => (r.data || '').slice(0, 7)).filter(Boolean));
-    s.add(todayISO().slice(0, 7));
+    const s = new Set(registros.map((r) => periodoDaData(r.data, fech)).filter(Boolean));
+    s.add(periodoAtual);
     return [...s].sort().reverse();
-  }, [registros]);
+  }, [registros, fech, periodoAtual]);
 
   // Horas que o setor devia trabalhar NAQUELE mês, pela jornada configurada.
   // No mês corrente conta só os dias já passados — senão a pessoa apareceria
@@ -60,21 +67,12 @@ export default function RelatorioPonto({ mesInicial, negocio = '' }) {
     if (!j || !Array.isArray(j.dias) || !j.dias.length) return null;
     const hd = horasJornada(j);
     if (!(hd > 0)) return null;
-    const [yy, mm] = mes.split('-').map(Number);
-    const hojeISO = todayISO();
-    const mesAtual = mes === hojeISO.slice(0, 7);
-    if (mes > hojeISO.slice(0, 7)) return 0;
-    const ultimoDia = new Date(yy, mm, 0).getDate();
-    const ate = mesAtual ? Number(hojeISO.slice(8, 10)) - 1 : ultimoDia;
-    let total = 0;
-    for (let d = 1; d <= ate; d++) {
-      if (trabalhaNoDia(j, `${mes}-${String(d).padStart(2, '0')}`)) total += hd;
-    }
-    return total;
-  }, [jornadas, mes]);
+    // Dias de escala da folha que já passaram (a folha em andamento vai até ontem).
+    return diasDeEscala(j, mes, todayISO(), fech).length * hd;
+  }, [jornadas, mes, fech]);
 
   const pessoas = useMemo(() => {
-    const doMes = registros.filter((r) => (r.data || '').slice(0, 7) === mes);
+    const doMes = registros.filter((r) => periodoDaData(r.data, fech) === mes);
     const map = new Map();
     for (const r of doMes) {
       // O extra é outra pessoa, mesmo com o mesmo nome: um "João" que veio um
@@ -94,7 +92,7 @@ export default function RelatorioPonto({ mesInicial, negocio = '' }) {
       g.saldo = g.esperado == null ? null : Math.round((g.horas - g.esperado) * 100) / 100;
     }
     return [...map.values()].sort((a, b) => b.horas - a.horas);
-  }, [registros, mes, esperadoNoMes]);
+  }, [registros, mes, esperadoNoMes, fech]);
 
   const totalHoras = pessoas.reduce((s, p) => s + p.horas, 0);
   const comSaldo = pessoas.filter((p) => p.saldo != null);
@@ -143,7 +141,7 @@ export default function RelatorioPonto({ mesInicial, negocio = '' }) {
             flexShrink: 0, border: `1px solid ${m === mes ? C.accent : C.line}`, cursor: 'pointer',
             background: m === mes ? C.accent : 'transparent', color: m === mes ? '#06101F' : C.muted,
             borderRadius: 999, padding: '6px 14px', fontSize: 12.5, fontWeight: 700, whiteSpace: 'nowrap',
-          }}>{rotuloMes(m)}</button>
+          }}>{rotuloMes0(m)}{rotuloDoPeriodo(m, fech) ? <span style={{ display: 'block', fontSize: 10, fontWeight: 600, opacity: 0.8 }}>{rotuloDoPeriodo(m, fech)}</span> : null}</button>
         ))}
       </div>
 

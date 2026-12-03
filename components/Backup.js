@@ -3,7 +3,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { C, Card, Btn, KPI, Area, PageTitle, inputStyle } from './ui';
 import PacoteAnalista from './PacoteAnalista';
 import { ehBalcao, soMesas, totalCompra, todayISO, fmtDate, num, brl, ymOf, mesLabel, weekday, limparNome, DIAS, CUSTO_VARIAVEL, DESPESA_OPERACIONAL } from '../lib/util';
-import { horasDoTurno, fmtHoras, aPagarNoMes } from '../lib/ponto';
+import { horasDoTurno, fmtHoras, aPagarNoMes, periodoDaData, rotuloDoPeriodo, fechamentoValido } from '../lib/ponto';
 import SEED_DATA from '../data/seed.json';
 
 // Monta um relatório em texto (Markdown) para análise: um RESUMO com os
@@ -271,15 +271,16 @@ function montarAnalise(all, marca = 'Meu negócio') {
     for (const [nome, x] of porPessoa) L.push(`| ${nome} | ${x.papel || '—'} | ${x.turnos} | ${fmtHoras(x.horas)} |`);
     L.push('');
     // O mês corrente em dinheiro, que é a pergunta de quem paga.
-    const mesAtual = todayISO().slice(0, 7);
+    const fechPonto = fechamentoValido(all.pontoConfig && all.pontoConfig.fechamentoDia);
+    const mesAtual = periodoDaData(todayISO(), fechPonto);
     const jornadas = all.jornadas && typeof all.jornadas === 'object' ? all.jornadas : {};
     const linhas = [];
     for (const [nome, x] of porPessoa) {
-      const p = aPagarNoMes(ponto.filter((r) => (r.nome || '—') === nome), jornadas[x.papel], mesAtual);
+      const p = aPagarNoMes(ponto.filter((r) => (r.nome || '—') === nome), jornadas[x.papel], mesAtual, fechPonto);
       if (p) linhas.push(`| ${nome} | ${fmtHoras(p.horas)} | ${brl(p.valorHora)} | ${brl(p.total)} |`);
     }
     if (linhas.length) {
-      L.push(`#### A pagar em ${mesLabel(mesAtual)} (pelo que já foi trabalhado)`, '', '| Pessoa | Horas | Hora | A pagar |', '|---|---|---|---|', ...linhas, '');
+      L.push(`#### A pagar — folha de ${mesLabel(mesAtual)}${rotuloDoPeriodo(mesAtual, fechPonto) ? ` (${rotuloDoPeriodo(mesAtual, fechPonto)})` : ''} (pelo que já foi trabalhado)`, '', '| Pessoa | Horas | Hora | A pagar |', '|---|---|---|---|', ...linhas, '');
     }
   }
 
@@ -333,6 +334,7 @@ export default function Backup({ all, restore, negocio = '' }) {
   // ao abrir a tela do que no clique, porque o navegador só deixa escrever na
   // área de transferência logo depois do toque, sem espera no meio.
   const [ponto, setPonto] = useState([]);
+  const [fechPonto, setFechPonto] = useState(1); // dia em que a folha fecha
   const [jornadas, setJornadas] = useState({});
   useEffect(() => {
     (async () => {
@@ -342,6 +344,7 @@ export default function Backup({ all, restore, negocio = '' }) {
         if (j.ok) {
           setPonto(Array.isArray(j.registros) ? j.registros : []);
           setJornadas(j.jornadas && typeof j.jornadas === 'object' ? j.jornadas : {});
+          setFechPonto(fechamentoValido(j.config && j.config.fechamentoDia));
         }
       } catch { /* sem ponto, o relatório sai sem a seção de folha */ }
     })();
@@ -402,7 +405,7 @@ export default function Backup({ all, restore, negocio = '' }) {
     all.diario.forEach((r) => L.push([r.data, r.clima, r.evento, r.receita, r.nPedidos, r.fiado, r.nota, r.problema, r.decisao, r.aprendizado, r.prioridade].map(q).join(',')));
     baixar('\ufeff' + L.join('\n'), `pico-do-mane-${todayISO()}.csv`, 'text/csv;charset=utf-8');
   };
-  const analise = useMemo(() => montarAnalise({ ...all, ponto, jornadas }, negocio || 'Meu negócio'), [all, ponto, jornadas, negocio]);
+  const analise = useMemo(() => montarAnalise({ ...all, ponto, jornadas, pontoConfig: { fechamentoDia: fechPonto } }, negocio || 'Meu negócio'), [all, ponto, jornadas, fechPonto, negocio]);
   const copiarAnalise = async () => {
     try { await navigator.clipboard.writeText(analise); setMsg('Resumo + dados copiados! Cole no chat com o Claude para análise.'); }
     catch { setMsg('Não consegui copiar automático. Abra "Ver resumo gerado" abaixo, selecione e copie.'); }

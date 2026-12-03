@@ -2,7 +2,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { C, Card, Btn, Field, TextInput, Empty, SecTitle, KPI } from './ui';
 import { mesLabel, fmtDate } from '../lib/util';
-import { saldoDaPessoa, recadoDoSaldo, horasDoTurno, fmtHoras } from '../lib/ponto';
+import { saldoDaPessoa, recadoDoSaldo, horasDoTurno, fmtHoras, periodoDaData, rotuloDoPeriodo, fechamentoValido, turnoEsquecido } from '../lib/ponto';
 
 const norm = (s) => (s || '').trim().toLowerCase();
 const horaBR = (iso) => { try { return new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' }); } catch { return ''; } };
@@ -13,6 +13,7 @@ const hojeBR = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_P
 export default function PontoCozinha() {
   const [registros, setRegistros] = useState([]);
   const [jornadas, setJornadas] = useState({});
+  const [fech, setFech] = useState(1); // dia em que a folha fecha (1 = mês do calendário)
   const [papel, setPapel] = useState('');
   const [nome, setNome] = useState('');
   const [busy, setBusy] = useState(false);
@@ -25,7 +26,7 @@ export default function PontoCozinha() {
     try {
       const r = await fetch('/api/ponto', { cache: 'no-store' });
       const j = await r.json();
-      if (j.ok) { setRegistros(Array.isArray(j.registros) ? j.registros : []); setJornadas(j.jornadas && typeof j.jornadas === 'object' ? j.jornadas : {}); setPapel(j.papel || ''); }
+      if (j.ok) { setRegistros(Array.isArray(j.registros) ? j.registros : []); setJornadas(j.jornadas && typeof j.jornadas === 'object' ? j.jornadas : {}); setPapel(j.papel || ''); setFech(fechamentoValido(j.config && j.config.fechamentoDia)); }
     } catch { /* offline */ }
     finally { setCarregado(true); }
   }, []);
@@ -45,8 +46,12 @@ export default function PontoCozinha() {
   // Nome fixo do setor (a dona cadastra) — quando existe, a pessoa não digita nada.
   const nomeFixo = (jornadas[papel] && jornadas[papel].nome) ? jornadas[papel].nome : '';
   const nomeAtivo = nomeFixo || nome.trim();
-  const abertoDoNome = nomeAtivo ? registros.find((r) => !r.saida && norm(r.nome) === norm(nomeAtivo)) : null;
-  const trabalhandoAgora = registros.filter((r) => !r.saida);
+  // Só vale como "em trabalho" um turno de HOJE. O que ficou aberto de outro dia
+  // é esquecimento: a tela pede a ENTRADA de hoje em vez de oferecer uma saída
+  // que fecharia o turno velho (foi o que virou um turno de três dias).
+  const abertoDoNome = nomeAtivo ? registros.find((r) => !r.saida && !turnoEsquecido(r) && norm(r.nome) === norm(nomeAtivo)) : null;
+  const esquecidoDoNome = nomeAtivo && !abertoDoNome ? registros.find((r) => turnoEsquecido(r) && norm(r.nome) === norm(nomeAtivo)) : null;
+  const trabalhandoAgora = registros.filter((r) => !r.saida && !turnoEsquecido(r));
   // Junta grafias diferentes do mesmo nome (FRANCINE/Francine) num botão só.
   const nomesRecentes = useMemo(() => {
     const vis = new Map();
@@ -71,11 +76,11 @@ export default function PontoCozinha() {
   // Dinheiro NÃO entra aqui de propósito: quanto cada um ganha é assunto da
   // dona, e a lib só devolve reais quando alguém pede (emReais), que esta tela
   // nunca chama.
-  const ym = hoje.slice(0, 7);
+  const ym = periodoDaData(hoje, fech);
   const jornada = jornadas[papel] || null;
   const pessoasMes = useMemo(() => {
     const map = new Map();
-    for (const r of registros.filter((r) => (r.data || '').slice(0, 7) === ym)) {
+    for (const r of registros.filter((r) => periodoDaData(r.data, fech) === ym)) {
       const k = norm(r.nome);
       if (!map.has(k)) map.set(k, { nome: r.nome, turnos: [] });
       map.get(k).turnos.push(r);
@@ -83,11 +88,11 @@ export default function PontoCozinha() {
     const saida = [];
     for (const g of map.values()) {
       g.turnos.sort((a, b) => (b.entrada || '').localeCompare(a.entrada || ''));
-      const s = saldoDaPessoa(g.turnos, jornada, ym, hoje);
+      const s = saldoDaPessoa(g.turnos, jornada, ym, hoje, fech);
       saida.push({ ...g, horas: s.trabalhado, s });
     }
     return saida.sort((a, b) => b.horas - a.horas);
-  }, [registros, ym, jornada, hoje]);
+  }, [registros, ym, jornada, hoje, fech]);
   const totalMes = pessoasMes.reduce((s, p) => s + p.horas, 0);
   const temEscala = pessoasMes.some((p) => p.s.temEscala);
 
@@ -117,7 +122,11 @@ export default function PontoCozinha() {
       const r = await fetch('/api/ponto', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ acao, nome: n }) });
       const j = await r.json();
       if (!j.ok) { setErro(j.erro || 'Não consegui registrar.'); }
-      else { setMsg(acao === 'entrada' ? `Entrada registrada — bom trabalho, ${n}! 👋` : `Saída registrada. Até logo, ${n}! 👋`); setNome(''); await carregar(); }
+      else {
+        const dd = (j.esqueceuAntes && j.esqueceuAntes[0] && j.esqueceuAntes[0].data) ? `${j.esqueceuAntes[0].data.slice(8, 10)}/${j.esqueceuAntes[0].data.slice(5, 7)}` : '';
+        setMsg(acao === 'entrada' ? `Entrada registrada — bom trabalho, ${n}! 👋${dd ? ` O turno de ${dd} ficou sem saída: avisa a dona pra corrigir.` : ''}` : `Saída registrada. Até logo, ${n}! 👋`);
+        setNome(''); await carregar();
+      }
     } catch { setErro('Sem conexão.'); }
     finally { setBusy(false); }
   };
@@ -152,6 +161,11 @@ export default function PontoCozinha() {
         )}
         </>
         )}
+        {esquecidoDoNome && (
+          <div data-turno-esquecido style={{ fontSize: 12.5, color: C.amber, fontWeight: 700, marginBottom: 8, lineHeight: 1.45 }}>
+            O turno de {fmtDate(esquecidoDoNome.data)} ficou sem saída. Registra a ENTRADA de hoje — a dona corrige a saída daquele dia.
+          </div>
+        )}
         {abertoDoNome ? (
           <>
             <div style={{ fontSize: 13, color: C.amber, fontWeight: 700, marginBottom: 8 }}>Entrada às {horaBR(abertoDoNome.entrada)} — em trabalho.</div>
@@ -177,7 +191,7 @@ export default function PontoCozinha() {
       {/* Minha folha do mês: cada setor vê só a sua (a API já filtra). */}
       {carregado && pessoasMes.length > 0 && (
         <div style={{ marginBottom: 16 }}>
-          <SecTitle>Minha folha · {mesLabel(ym)}</SecTitle>
+          <SecTitle>Minha folha · {mesLabel(ym)}{rotuloDoPeriodo(ym, fech) ? ` (${rotuloDoPeriodo(ym, fech)})` : ''}</SecTitle>
           <div style={{ marginBottom: 10 }}>
             <KPI titulo="Horas no mês" valor={fmtHoras(totalMes)} cor={C.accent} sub={`${pessoasMes.reduce((s, p) => s + p.turnos.length, 0)} turno(s)`} />
           </div>
