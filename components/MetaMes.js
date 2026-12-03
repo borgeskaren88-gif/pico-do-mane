@@ -3,6 +3,7 @@ import React, { useState, useMemo } from 'react';
 import { C, Card, Btn, NumInput, Field } from './ui';
 import { brl, num, ymOf, todayISO, mesLabel } from '../lib/util';
 import { calcularMeta, diasSemanaDoMovimento, diasDeOperacao } from '../lib/meta';
+import MedidorMeta from './MedidorMeta';
 
 const TAB = { fontVariantNumeric: 'tabular-nums' };
 const DIAS = [['Dom', 0], ['Seg', 1], ['Ter', 2], ['Qua', 3], ['Qui', 4], ['Sex', 5], ['Sáb', 6]];
@@ -254,37 +255,18 @@ export default function MetaMes({ metas, receitas = [], realizado = 0, oculto = 
   // duas cópias viram duas verdades diferentes no dia em que uma for mexida.
   const detalhe = (
     <>
-      {/* A barra reta mostra o mesmo que o anel, mas é mais fácil de comparar
-          com o risco quando se quer conferir — não só olhar de relance. */}
-      <div style={{ position: 'relative', height: 10, borderRadius: 999, background: C.panel2, border: `1px solid ${C.hair}`, marginBottom: 4, overflow: 'hidden' }}>
-        <i style={{ display: 'block', height: '100%', width: `${pctBarra * 100}%`, background: est.cor, borderRadius: 999, transition: 'width .6s ease-out' }} />
-        {pctLinha > 0 && pctLinha < 1 && (
-          <i style={{ position: 'absolute', top: -2, bottom: -2, left: `${pctLinha * 100}%`, width: 2, background: C.text, opacity: 0.55 }} title="onde o mês já está" />
-        )}
-      </div>
-      <div style={{ fontSize: 11.5, color: C.faint, marginBottom: 12, lineHeight: 1.45 }}>
+      {/* O MEDIDOR (o semicírculo): o ponteiro é onde a meta está, o risco branco é
+          onde o mês já devia estar, e a barra de baixo diz o que já foi e o que
+          falta. Os valores respeitam o "ocultar valores". */}
+      <MedidorMeta
+        pct={m.pct} devia={m.meta > 0 ? m.ondeDeviaEstar / m.meta : 0} proj={m.pctProjecao} cor={est.cor} titulo={est.titulo} bateu={m.bateu}
+        feito={`Feito ${oculto(brl(m.realizado))}`} falta={`Falta ${oculto(brl(m.falta))}`}
+        deviaTxt={`${oculto(brl(m.ondeDeviaEstar))} até hoje`} projTxt={m.projecao > 0 ? `${oculto(brl(m.projecao))}` : 'sem ritmo ainda'}
+      />
+      <div style={{ fontSize: 11.5, color: C.faint, margin: '10px 0 0', lineHeight: 1.45 }}>
         {m.diasDecorridos} de {m.diasTotais} noite{m.diasTotais === 1 ? '' : 's'}
         {diasAbre ? <> · abre {listar([...diasAbre].sort((a, b) => a - b))}</> : ' · abre todo dia'}
-        {' '}· o risco é onde o mês já está
-      </div>
-
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
-        <div>
-          <div style={{ fontSize: 11, color: C.faint, textTransform: 'uppercase', letterSpacing: '.05em' }}>Falta</div>
-          <div style={{ fontSize: 16, fontWeight: 800, ...TAB }}>{oculto(brl(m.falta))}</div>
-        </div>
-        <div>
-          <div style={{ fontSize: 11, color: C.faint, textTransform: 'uppercase', letterSpacing: '.05em' }}>Por noite</div>
-          <div style={{ fontSize: 16, fontWeight: 800, color: m.porDia > 0 ? est.cor : C.faint, ...TAB }}>
-            {m.diasRestantes > 0 ? oculto(brl(m.porDia)) : '—'}
-          </div>
-          <div style={{ fontSize: 11, color: C.faint }}>{m.diasRestantes > 0 ? `nas ${m.diasRestantes} que faltam` : 'mês encerrado'}</div>
-        </div>
-        <div>
-          <div style={{ fontSize: 11, color: C.faint, textTransform: 'uppercase', letterSpacing: '.05em' }}>Fecha em</div>
-          <div style={{ fontSize: 16, fontWeight: 800, ...TAB }}>{m.projecao > 0 ? oculto(brl(m.projecao)) : '—'}</div>
-          <div style={{ fontSize: 11, color: C.faint }}>{m.projecao > 0 ? `${Math.round(m.pctProjecao * 100)}% da meta` : 'sem ritmo ainda'}</div>
-        </div>
+        {' '}· o risco branco é onde o mês já devia estar
       </div>
 
       <div style={{ fontSize: 12.5, color: C.muted, marginTop: 12, lineHeight: 1.5 }}>

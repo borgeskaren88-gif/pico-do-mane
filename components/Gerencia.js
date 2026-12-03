@@ -7,6 +7,7 @@ import Acessos from './Acessos';
 import CalendarioTarefas from './CalendarioTarefas';
 import AvisoReservas from './AvisoReservas';
 import AvisoPorcoes from './AvisoPorcoes';
+import MedidorMeta from './MedidorMeta';
 import { useNomeDoPapel } from './useNomeDoPapel';
 
 // AS TELAS DA GERENTE — o que ela vê e o resto da equipe não.
@@ -20,6 +21,9 @@ const hora = (iso) => { if (!iso) return ''; const d = new Date(iso); return isN
 const SETOR = { garcom: 'Atendimento', cozinha: 'Cozinha', extra: 'Extra', dona: 'Dona', reservas: 'Reservas' };
 const plural = (n, um, varios) => (Math.abs(Number(n)) === 1 ? um : varios);
 
+const TITULO_META = {
+  bateu: 'Meta batida', adiantada: 'Adiantada', 'no-ritmo': 'No ritmo', atras: 'Um pouco atrás', 'muito-atras': 'Atrás do ritmo', comecando: 'Mês começando', 'fechou-abaixo': 'Mês fechou abaixo',
+};
 const RECADO_META = {
   bateu: 'Meta batida!',
   adiantada: 'Adiantados: acima do ritmo.',
@@ -43,18 +47,13 @@ function Meta({ meta }) {
   const cor = meta.bateu || meta.estado === 'adiantada' || meta.estado === 'no-ritmo' ? C.green : meta.estado === 'muito-atras' || meta.estado === 'fechou-abaixo' ? C.red : C.amber;
   return (
     <Card data-gerencia="meta" style={{ marginBottom: 14 }}>
-      <div style={{ fontSize: 11.5, color: C.muted, textTransform: 'uppercase', letterSpacing: '.06em' }}>Meta do mês</div>
-      <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, marginTop: 2 }}>
-        <div style={{ fontSize: 40, fontWeight: 900, color: cor, fontVariantNumeric: 'tabular-nums', lineHeight: 1.05 }}>{meta.pct}%</div>
-        <div style={{ fontSize: 14, fontWeight: 800, color: cor }}>{RECADO_META[meta.estado] || ''}</div>
-      </div>
-      <div style={{ height: 8, borderRadius: 4, background: C.line, overflow: 'hidden', marginTop: 8 }}>
-        <div style={{ height: '100%', width: `${Math.min(100, Math.max(0, meta.pct))}%`, background: cor, borderRadius: 4 }} />
-      </div>
-      <div style={{ fontSize: 12.5, color: C.muted, marginTop: 8, lineHeight: 1.5 }}>
+      <div style={{ fontSize: 11.5, color: C.muted, textTransform: 'uppercase', letterSpacing: '.06em', marginBottom: 6 }}>Meta do mês</div>
+      {/* O medidor, só em porcentagem: nenhum valor em reais chega aqui. */}
+      <MedidorMeta pct={meta.pct / 100} devia={(meta.pctDevia || 0) / 100} proj={meta.pctProjecao / 100} cor={cor} titulo={TITULO_META[meta.estado] || ''} bateu={!!meta.bateu} />
+      <div style={{ fontSize: 12.5, color: C.muted, marginTop: 10, lineHeight: 1.5 }}>
         {meta.bateu
           ? 'Parabéns pra equipe.'
-          : <>{meta.diasRestantes} {plural(meta.diasRestantes, 'dia de bar', 'dias de bar')} pela frente · nesse ritmo o mês fecha em <b style={{ color: C.text }}>{meta.pctProjecao}%</b></>}
+          : <>{RECADO_META[meta.estado] || ''} {meta.diasRestantes} {plural(meta.diasRestantes, 'dia de bar', 'dias de bar')} pela frente · nesse ritmo o mês fecha em <b style={{ color: C.text }}>{meta.pctProjecao}%</b>.</>}
       </div>
     </Card>
   );
