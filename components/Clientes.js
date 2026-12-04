@@ -6,7 +6,10 @@ import { brl, num, uid, limparNome, fiadoDaVenda, abertoDaVenda } from '../lib/u
 const vazio = () => ({ nome: '', telefone: '', limite: '', bloquear: false });
 const norm = (s) => (s || '').trim().toLowerCase();
 
-export default function Clientes({ dados = [], onChange, vendas = [] }) {
+// `onSalvar`: quando vem, quem salva é o servidor (um cliente por vez) e a tela
+// não mexe na lista inteira — é como o Diretor de Criação usa. `semExcluir`: ele
+// cadastra e edita, mas não apaga cliente (apagar quem deve fiado é da dona).
+export default function Clientes({ dados = [], onChange, vendas = [], onSalvar, semExcluir = false }) {
   const [novo, setNovo] = useState(vazio());
   const [editId, setEditId] = useState(null);
   const set = (k) => (v) => setNovo((f) => ({ ...f, [k]: v }));
@@ -29,7 +32,8 @@ export default function Clientes({ dados = [], onChange, vendas = [] }) {
   const salvar = () => {
     if (!novo.nome.trim()) return;
     const limpo = { nome: limparNome(novo.nome), telefone: novo.telefone.trim(), limite: novo.limite, bloquear: !!novo.bloquear };
-    if (editId) onChange(dados.map((c) => (c.id === editId ? { ...c, ...limpo } : c)));
+    if (onSalvar) onSalvar(editId ? { id: editId, ...limpo } : limpo);
+    else if (editId) onChange(dados.map((c) => (c.id === editId ? { ...c, ...limpo } : c)));
     else onChange([{ id: uid(), ...limpo }, ...dados]);
     setNovo(vazio()); setEditId(null);
   };
@@ -80,7 +84,7 @@ export default function Clientes({ dados = [], onChange, vendas = [] }) {
                 </div>
                 <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
                   <button onClick={() => editar(c)} style={{ background: 'none', border: 'none', color: C.accent, cursor: 'pointer', fontSize: 12, fontWeight: 700, padding: 4 }}>Editar</button>
-                  <button onClick={() => excluir(c.id)} style={{ background: 'none', border: 'none', color: C.faint, cursor: 'pointer', fontSize: 18, lineHeight: 1, padding: '2px 4px' }}>×</button>
+                  {!semExcluir && <button onClick={() => excluir(c.id)} style={{ background: 'none', border: 'none', color: C.faint, cursor: 'pointer', fontSize: 18, lineHeight: 1, padding: '2px 4px' }}>×</button>}
                 </div>
               </div>
               {aberto > 0 && (

@@ -8,6 +8,10 @@ import Pasta from './Pasta';
 import TrocarSenha from './TrocarSenha';
 import LembreteAgenda from './LembreteAgenda';
 import EstiloShell from './EstiloShell';
+import Comandas from './Comandas';
+import FichasArquivo from './FichasArquivo';
+import ClientesOperacao from './ClientesOperacao';
+import { useNomeDoPapel } from './useNomeDoPapel';
 import BotaoAtualizar from './BotaoAtualizar';
 import VersaoApp from './VersaoApp';
 import { todayISO, addDays, fmtDate, weekday, ymOf } from '../lib/util';
@@ -98,6 +102,13 @@ export function Etiquetas({ reserva, tamanho = 11.5 }) {
 }
 
 export default function Reservas({ embutido = false }) {
+  // O acesso de Reservas foi promovido a DIRETOR DE CRIAÇÃO (o nome vem de Meu
+  // negócio → "Quem manda"; sem nome configurado, vale "Reservas"). Além das
+  // reservas, ele atende (Central de Operações: comandas e clientes — sem abrir
+  // caixa) e consulta as fichas técnicas.
+  const nomeDoPapel = useNomeDoPapel();
+  const nomeAcesso = nomeDoPapel('reservas', 'Reservas');
+  const [subSalao, setSubSalao] = useState('comandas'); // 'comandas' | 'clientes'
   const hoje = todayISO();
   const [reservas, setReservas] = useState([]);
   const [carregado, setCarregado] = useState(false);
@@ -129,7 +140,7 @@ export default function Reservas({ embutido = false }) {
     const m = document.querySelector('meta[name="theme-color"]');
     if (m) m.setAttribute('content', novo === 'claro' ? '#F6F9FD' : '#0A1220');
   };
-  const MENU = [['reservas', 'Reservas'], ['compras', 'Lista de Compras'], ['pasta', 'Pasta']];
+  const MENU = [['reservas', 'Reservas'], ['salao', 'Central de Operações'], ['fichas', 'Fichas Técnicas'], ['compras', 'Lista de Compras'], ['pasta', 'Pasta']];
   const irPara = (v) => { setAba(v); setMenuAberto(false); };
 
   const carregar = useCallback(async () => {
@@ -509,9 +520,9 @@ export default function Reservas({ embutido = false }) {
           <div className="pos-side-head">
             <LogoMark size={34} radius={10} />
             <div style={{ minWidth: 0 }}>
-              <div style={{ fontSize: 16, fontWeight: 900, lineHeight: 1 }}>Mari</div>
+              <div data-nome-acesso style={{ fontSize: 16, fontWeight: 900, lineHeight: 1 }}>{nomeAcesso}</div>
               <div style={{ fontSize: 9.5, color: C.accent, letterSpacing: '.08em', textTransform: 'uppercase', marginTop: 3, fontWeight: 800, lineHeight: 1.3 }}>
-                Coordenadora de Operações
+                PicoOS
               </div>
             </div>
             <button className="pos-recolher" onClick={() => recolherLateral(true)} title="Recolher a lateral" aria-label="Recolher a lateral" style={{ marginLeft: 'auto' }}>
@@ -547,7 +558,7 @@ export default function Reservas({ embutido = false }) {
             <div style={{ display: 'flex', alignItems: 'center', gap: 9, flex: 1, minWidth: 0 }}>
               <LogoMark size={28} radius={9} />
               <div style={{ fontSize: 16, fontWeight: 900, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {MENU.find(([v]) => v === aba)?.[1] || 'Mari'}
+                {MENU.find(([v]) => v === aba)?.[1] || nomeAcesso}
               </div>
             </div>
             <BotaoAtualizar />
@@ -555,7 +566,21 @@ export default function Reservas({ embutido = false }) {
 
       <div style={{ maxWidth: 760, margin: '0 auto', padding: '18px calc(16px + env(safe-area-inset-right)) calc(60px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left))' }}>
 
-        {aba === 'compras' ? <ListaMercado /> : aba === 'pasta' ? <Pasta /> : painelReservas}
+        {aba === 'salao' ? (
+          <>
+            <PageTitle sub="Mesas e balcão — a mesma tela do atendimento (o caixa é de quem abre o turno)">Central de Operações</PageTitle>
+            <div style={{ display: 'flex', overflowX: 'auto', background: C.panel2, border: `1px solid ${C.line}`, borderRadius: 10, padding: 2, gap: 2, marginBottom: 14 }}>
+              {[['comandas', 'Comandas'], ['clientes', 'Clientes']].map(([v, rotulo]) => (
+                <button key={v} data-sub={v} onClick={() => setSubSalao(v)} style={{
+                  flexShrink: 0, border: 'none', cursor: 'pointer', borderRadius: 8, padding: '6px 14px', fontSize: 13, fontWeight: 700,
+                  background: subSalao === v ? C.accent : 'transparent', color: subSalao === v ? '#06101F' : C.muted, whiteSpace: 'nowrap',
+                }}>{rotulo}</button>
+              ))}
+            </div>
+            {subSalao === 'comandas' && <Comandas papel="garcom" />}
+            {subSalao === 'clientes' && <ClientesOperacao />}
+          </>
+        ) : aba === 'fichas' ? <FichasArquivo sub="Abre a ficha do prato na hora de montar" /> : aba === 'compras' ? <ListaMercado /> : aba === 'pasta' ? <Pasta /> : painelReservas}
 
         {/* Ela também recebe os avisos: se a Karen ou o atendimento marcarem
             uma mesa, o celular dela toca igual. */}
@@ -564,10 +589,11 @@ export default function Reservas({ embutido = false }) {
         </div>
 
         {/* Trocar a própria senha: ela mesma escolhe, sem depender de ninguém. */}
-        <TrocarSenha quem="deste acesso (a Mari)" />
+        <TrocarSenha quem={`deste acesso (${nomeAcesso})`} />
 
         <div style={{ fontSize: 11.5, color: C.faint, lineHeight: 1.55, marginTop: 18 }}>
-          {aba === 'compras'
+          {aba === 'salao' || aba === 'fichas' ? ''
+            : aba === 'compras'
             ? 'A lista é a mesma que a cozinha anota. O que tu riscar aqui some da lista deles na hora.'
             : aba === 'pasta'
               ? 'Cada texto fica numa pasta que tu mesma cria. O botão “copiar” manda o texto inteiro pra área de transferência.'

@@ -20,7 +20,7 @@ import LoginsEquipe from './LoginsEquipe';
 const RECADOS = {
   cozinha: 'Quem entra por aqui vê a lista de compras, as tarefas, as porções e bate o ponto. Não vê dinheiro.',
   garcom: 'Quem entra por aqui abre e fecha comanda e vê o cardápio. Não vê o financeiro do bar.',
-  reservas: 'Quem entra por aqui vê e marca as reservas de mesa. Não vê mais nada.',
+  reservas: 'O Diretor de Criação. Marca as reservas de mesa, atende na Central de Operações (abre, lança e fecha comanda; vê e cadastra clientes) e consulta as fichas técnicas. Não abre caixa, não apaga cliente e não vê financeiro, custos nem estoque.',
   gerente: 'Pra quem gerencia o bar com você. Faz o que o Atendimento e a Cozinha fazem, vê a meta em porcentagem, cobra o fiado e abre o acesso do Extra. Não vê lucro, despesas, custos nem salários. Nasce fechado: cria a senha pra abrir.',
   diretor: 'Pro sócio que cuida da operação. Faz tudo que a Gerente faz (Atendimento, Cozinha, Estoque, fiado, meta em porcentagem, acesso do Extra) e ainda vê o TOTAL VENDIDO NO DIA. Não vê o mês, lucro, despesas, custos nem salários, e não bate ponto. Nasce fechado: cria a senha pra abrir.',
   extra: 'Pra quem vem trabalhar um dia só. Faz tudo que o Atendimento faz, com senha separada: tu fecha este acesso no fim da noite sem derrubar a equipe fixa. O ponto dele sai marcado como extra.',
