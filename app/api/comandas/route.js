@@ -25,7 +25,11 @@ function papel() {
   // A gerente faz tudo que o atendimento faz nas comandas. O que é só da dona
   // continua só da dona, linha por linha: criar cliente de fiado, configurar
   // mesas, desfazer cortesia.
-  return p === 'dona' || p === 'garcom' || p === 'gerente' ? p : null;
+  // O DIRETOR DE CRIAÇÃO (o acesso de Reservas, promovido) também atende: abre,
+  // lança e fecha comanda. Caixa ele não abre (a rota do caixa não o deixa
+  // entrar), e o que é só da dona continua só da dona — cada checagem abaixo
+  // já olha `p !== 'dona'`.
+  return p === 'dona' || p === 'garcom' || p === 'gerente' || p === 'reservas' ? p : null;
 }
 
 const txt = (v, max) => String(v == null ? '' : v).slice(0, max).trim();
@@ -716,7 +720,7 @@ export async function POST(request) {
         const it = novos.find((x) => x.id === itemId);
         await notificarSaidaSemVenda(sb, {
           titulo: `${motivo}: ${limparNome(it?.nome)}`,
-          descricao: `${qtd} ${it?.unidade || 'un'} · ${quem ? `${quem} · ` : ''}lançado pel${p === 'dona' ? 'a dona' : p === 'gerente' ? 'a gerência' : 'o atendimento'}`,
+          descricao: `${qtd} ${it?.unidade || 'un'} · ${quem ? `${quem} · ` : ''}lançado pel${p === 'dona' ? 'a dona' : p === 'gerente' ? 'a gerência' : p === 'reservas' ? 'o diretor de criação' : 'o atendimento'}`,
           valor: qtd * num(it?.custo),
         });
       } catch (e) { /* push nunca quebra a baixa */ }
