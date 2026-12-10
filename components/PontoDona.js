@@ -26,6 +26,12 @@ export default function PontoDona() {
   const [jornadas, setJornadas] = useState({});
   // O dia em que a folha fecha (1 = mês do calendário). Vem do servidor.
   const [fech, setFech] = useState(1);
+  // As chaves PIX de cada pessoa (só a dona recebe) e o painel "Pagar" aberto.
+  const [pix, setPix] = useState({});
+  const [pagando, setPagando] = useState('');
+  const [pixTexto, setPixTexto] = useState('');
+  const [editandoPix, setEditandoPix] = useState(false);
+  const [copiou, setCopiou] = useState('');
   const [carregado, setCarregado] = useState(false);
   const [aberto, setAberto] = useState('');
   const [busy, setBusy] = useState(false);
@@ -40,7 +46,7 @@ export default function PontoDona() {
     try {
       const r = await fetch('/api/ponto', { cache: 'no-store' });
       const j = await r.json();
-      if (j.ok) { setRegistros(Array.isArray(j.registros) ? j.registros : []); setJornadas(j.jornadas && typeof j.jornadas === 'object' ? j.jornadas : {}); setFech(fechamentoValido(j.config && j.config.fechamentoDia)); }
+      if (j.ok) { setRegistros(Array.isArray(j.registros) ? j.registros : []); setJornadas(j.jornadas && typeof j.jornadas === 'object' ? j.jornadas : {}); setFech(fechamentoValido(j.config && j.config.fechamentoDia)); setPix(j.pix && typeof j.pix === 'object' ? j.pix : {}); }
     } catch { /* offline */ }
     finally { setCarregado(true); }
   }, []);
@@ -80,6 +86,26 @@ export default function PontoDona() {
     } catch { setMsg('Sem conexão.'); }
     finally { setBusy(false); }
   };
+
+  // ---- Pagar: a chave PIX à mão, pra copiar e colar no banco ----
+  const abrirPagar = (p) => {
+    if (pagando === p.chave) { setPagando(''); return; }
+    setPagando(p.chave); setEditandoPix(false); setPixTexto(''); setCopiou('');
+  };
+  const copiarTexto = async (texto, o_que) => {
+    try { await navigator.clipboard.writeText(texto); setCopiou(`${o_que} copiado!`); setTimeout(() => setCopiou(''), 3500); }
+    catch { setCopiou('Não consegui copiar sozinho: toca e segura no texto e copia.'); }
+  };
+  const salvarPix = async (nome, chave) => {
+    setCopiou('');
+    try {
+      const r = await fetch('/api/ponto', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ acao: 'pix', nome, chave }) });
+      const j = await r.json();
+      if (j.ok) { setPix(j.pix || {}); setEditandoPix(false); setPixTexto(''); setCopiou(chave.trim() ? 'Chave PIX guardada!' : 'Chave PIX apagada.'); setTimeout(() => setCopiou(''), 3500); }
+      else setCopiou(j.erro || 'Não consegui guardar.');
+    } catch { setCopiou('Sem conexão.'); }
+  };
+  const valorParaPix = (v) => (Math.round(Number(v) * 100) / 100).toFixed(2).replace('.', ',');
 
   // ---- Em que dia a folha fecha ----
   const [msgFech, setMsgFech] = useState('');
@@ -284,6 +310,49 @@ export default function PontoDona() {
                   {' '}<b>não está</b> somado no valor acima.
                 </div>
               )}
+
+              {/* PAGAR: a chave PIX de cada um à mão, pra copiar e colar no banco. */}
+              <div style={{ marginTop: 8 }}>
+                <button data-pagar={p.chave} onClick={() => abrirPagar(p)} style={{ background: pagando === p.chave ? C.accent : 'transparent', color: pagando === p.chave ? '#06101F' : C.accent, border: `1px solid ${C.accent}`, borderRadius: 9, padding: '6px 16px', fontSize: 13, fontWeight: 800, cursor: 'pointer' }}>
+                  {pagando === p.chave ? 'Fechar' : 'Pagar'}
+                </button>
+              </div>
+              {pagando === p.chave && (() => {
+                const guardada = pix[norm(p.nome)];
+                return (
+                  <div data-painel-pagar={p.chave} style={{ marginTop: 10, background: C.panel2, border: `1px solid ${C.line}`, borderRadius: 12, padding: 12 }}>
+                    <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 8 }}>Pagar {p.nome}{p.pagar ? <> · <span style={{ color: C.green }}>{brl(p.pagar.total)}</span></> : null}</div>
+                    {p.pagar && (
+                      <button data-copiar-valor onClick={() => copiarTexto(valorParaPix(p.pagar.total), 'Valor')} style={{ display: 'block', width: '100%', textAlign: 'left', background: 'none', border: `1px solid ${C.line}`, borderRadius: 9, padding: '9px 11px', marginBottom: 8, color: C.text, cursor: 'pointer', fontSize: 13 }}>
+                        <span style={{ color: C.muted, fontSize: 11.5, display: 'block' }}>Valor (toca pra copiar)</span>
+                        <b style={{ fontSize: 15, fontVariantNumeric: 'tabular-nums' }}>{valorParaPix(p.pagar.total)}</b>
+                      </button>
+                    )}
+                    {guardada && !editandoPix ? (
+                      <>
+                        <button data-copiar-pix onClick={() => copiarTexto(guardada.chave, 'Chave PIX')} style={{ display: 'block', width: '100%', textAlign: 'left', background: C.accent, border: 'none', borderRadius: 9, padding: '10px 12px', color: '#06101F', cursor: 'pointer' }}>
+                          <span style={{ fontSize: 11.5, fontWeight: 700, display: 'block', opacity: 0.8 }}>Chave PIX (toca pra copiar)</span>
+                          <b data-pix-chave style={{ fontSize: 16, overflowWrap: 'anywhere' }}>{guardada.chave}</b>
+                        </button>
+                        <div style={{ display: 'flex', gap: 12, marginTop: 8 }}>
+                          <button onClick={() => { setEditandoPix(true); setPixTexto(guardada.chave); }} style={{ background: 'none', border: 'none', color: C.accent, fontSize: 12.5, fontWeight: 700, cursor: 'pointer', padding: 0 }}>Trocar a chave</button>
+                          <button onClick={() => { if (window.confirm(`Apagar a chave PIX de ${p.nome}?`)) salvarPix(p.nome, ''); }} style={{ background: 'none', border: 'none', color: C.faint, fontSize: 12.5, cursor: 'pointer', padding: 0 }}>Apagar</button>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div style={{ fontSize: 12, color: C.muted, marginBottom: 5 }}>{guardada ? 'Nova chave PIX' : `Ainda não tem a chave PIX de ${p.nome}. Cola aqui (CPF, telefone, e-mail ou chave aleatória):`}</div>
+                        <input data-pix-input value={pixTexto} onChange={(e) => setPixTexto(e.target.value)} placeholder="chave PIX" autoComplete="off" style={{ width: '100%', boxSizing: 'border-box', background: C.panel, border: `1px solid ${C.line}`, color: C.text, borderRadius: 9, padding: '10px 11px', fontSize: 14 }} />
+                        <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+                          <Btn small onClick={() => salvarPix(p.nome, pixTexto)} disabled={!pixTexto.trim()}>Guardar chave</Btn>
+                          {guardada && <Btn small kind="ghost" onClick={() => { setEditandoPix(false); setPixTexto(''); }}>Cancelar</Btn>}
+                        </div>
+                      </>
+                    )}
+                    {copiou && <div data-pix-aviso style={{ fontSize: 12.5, color: C.accent, marginTop: 8, fontWeight: 700 }}>{copiou}</div>}
+                  </div>
+                );
+              })()}
             </div>
           ))}
 
