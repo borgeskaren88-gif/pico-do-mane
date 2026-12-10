@@ -86,7 +86,14 @@ export async function GET() {
     // mundo que bate ponto precisa dele pra saber de que folha está olhando.
     const { data: cf } = await sb.from('pdm_dados').select('valor').eq('chave', 'pontoConfig').maybeSingle();
     const config = { fechamentoDia: fechamentoValido(cf?.valor?.fechamentoDia) };
-    return NextResponse.json({ ok: true, registros, jornadas, config, papel: p, ...(equipeHoje ? { equipeHoje } : {}) });
+    // A CHAVE PIX de cada pessoa: só a dona lê (e só ela escreve). Fica numa linha
+    // à parte — a gerente e a equipe não recebem nem a própria, nem a dos outros.
+    let pix;
+    if (p === 'dona') {
+      const { data: px } = await sb.from('pdm_dados').select('valor').eq('chave', 'pontoPix').maybeSingle();
+      pix = (px?.valor && typeof px.valor === 'object') ? px.valor : {};
+    }
+    return NextResponse.json({ ok: true, registros, jornadas, config, papel: p, ...(pix ? { pix } : {}), ...(equipeHoje ? { equipeHoje } : {}) });
   } catch (e) {
     return NextResponse.json({ ok: false, erro: e?.message || 'Erro ao carregar o ponto.' }, { status: 500 });
   }
@@ -142,6 +149,23 @@ export async function POST(request) {
       if (error) throw error;
       if (p !== 'dona') await notificarPonto(sb, reg, 'saida');
       return NextResponse.json({ ok: true, registro: reg });
+    }
+
+    // Guardar (ou apagar) a chave PIX de uma pessoa — só a dona. A chave é
+    // texto livre (CPF, telefone, e-mail, chave aleatória): aqui só se limpa o
+    // que não é texto de gente. Vazio apaga.
+    if (acao === 'pix') {
+      if (p !== 'dona') return NextResponse.json({ ok: false, erro: 'Só a dona guarda a chave PIX.' }, { status: 403 });
+      const chavePessoa = norm(nome);
+      if (!chavePessoa) return NextResponse.json({ ok: false, erro: 'Diga de quem é a chave.' }, { status: 400 });
+      const chave = String(body?.chave == null ? '' : body.chave).replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 140);
+      const { data: px } = await sb.from('pdm_dados').select('valor').eq('chave', 'pontoPix').maybeSingle();
+      const mapa = (px?.valor && typeof px.valor === 'object') ? { ...px.valor } : {};
+      if (chave) mapa[chavePessoa] = { nome: nomeCanonico(nome), chave, atualizadoEm: new Date().toISOString() };
+      else delete mapa[chavePessoa];
+      const { error } = await sb.from('pdm_dados').upsert({ chave: 'pontoPix', valor: mapa, atualizado_em: new Date().toISOString() }, { onConflict: 'chave' });
+      if (error) throw error;
+      return NextResponse.json({ ok: true, pix: mapa });
     }
 
     // O dia em que a folha fecha (só a dona). 1 = mês do calendário; de 2 a 28,
