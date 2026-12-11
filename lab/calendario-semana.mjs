@@ -129,6 +129,10 @@ await pg.waitForTimeout(400);
 const cx2 = await pg.locator('[data-rolagem="semana"]').evaluate((e) => ({ scroll: e.scrollHeight, cli: e.clientHeight }));
 cobra('na lista (7 dias) o conteúdo é maior que a caixa: dá pra rolar', cx2.scroll > cx2.cli, JSON.stringify(cx2));
 await pg.locator('[data-visao="grupos"]').click();
+// O dia escolhido precisa ter compromisso: de sexta a domingo o "hoje" é um dia livre, e o
+// cartão do dia só existe quando há o que mostrar (o teste dependia do dia da semana).
+await pg.evaluate((d) => { const x = document.querySelector(`[data-dia="${d}"]`); if (x) x.click(); }, QUI);
+await pg.waitForTimeout(400);
 await pg.locator('[data-colapsar="semana"]').click();
 await pg.waitForTimeout(400);
 cobra('esconder a semana tira a lista e os botões', (await pg.locator('[data-rolagem="semana"]').count()) === 0 && (await pg.locator('[data-visao]').count()) === 0);
