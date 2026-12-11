@@ -93,7 +93,13 @@ export async function GET() {
       const { data: px } = await sb.from('pdm_dados').select('valor').eq('chave', 'pontoPix').maybeSingle();
       pix = (px?.valor && typeof px.valor === 'object') ? px.valor : {};
     }
-    return NextResponse.json({ ok: true, registros, jornadas, config, papel: p, ...(pix ? { pix } : {}), ...(equipeHoje ? { equipeHoje } : {}) });
+    // Os pagamentos já marcados (só a dona).
+    let pagamentos;
+    if (p === 'dona') {
+      const { data: pg } = await sb.from('pdm_dados').select('valor').eq('chave', 'pontoPagamentos').maybeSingle();
+      pagamentos = Array.isArray(pg?.valor?.lista) ? pg.valor.lista : [];
+    }
+    return NextResponse.json({ ok: true, registros, jornadas, config, papel: p, ...(pix ? { pix } : {}), ...(pagamentos ? { pagamentos } : {}), ...(equipeHoje ? { equipeHoje } : {}) });
   } catch (e) {
     return NextResponse.json({ ok: false, erro: e?.message || 'Erro ao carregar o ponto.' }, { status: 500 });
   }
@@ -149,6 +155,38 @@ export async function POST(request) {
       if (error) throw error;
       if (p !== 'dona') await notificarPonto(sb, reg, 'saida');
       return NextResponse.json({ ok: true, registro: reg });
+    }
+
+    // MARCAR COMO PAGO (só a dona): guarda quem, de qual folha, quanto e quando.
+    // Pode ter mais de um por folha. Desfazer apaga um pagamento pelo id.
+    if (acao === 'pagar' || acao === 'desfazerPagamento') {
+      if (p !== 'dona') return NextResponse.json({ ok: false, erro: 'Só a dona marca pagamento.' }, { status: 403 });
+      const { data: pg } = await sb.from('pdm_dados').select('valor').eq('chave', 'pontoPagamentos').maybeSingle();
+      let lista = Array.isArray(pg?.valor?.lista) ? [...pg.valor.lista] : [];
+      let achado = null;
+      if (acao === 'pagar') {
+        const chavePessoa = norm(nome);
+        const folha = txt(body?.folha, 7);
+        const valor = Math.round(num(body?.valor) * 100) / 100;
+        if (!chavePessoa) return NextResponse.json({ ok: false, erro: 'Diga quem foi pago.' }, { status: 400 });
+        if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(folha)) return NextResponse.json({ ok: false, erro: 'Folha inválida.' }, { status: 400 });
+        if (!(valor > 0) || valor > 1000000) return NextResponse.json({ ok: false, erro: 'Escreve o valor que tu pagou.' }, { status: 400 });
+        // Duplo toque: o mesmo pagamento nos últimos 15 segundos é o mesmo toque.
+        achado = lista.find((x) => x && x.chave === chavePessoa && x.folha === folha && x.valor === valor && Date.now() - Date.parse(x.em || '') < 15000);
+        if (!achado) {
+          lista.push({ id: uid(), chave: chavePessoa, nome: nomeCanonico(nome), folha, valor, data: hojeBrasil(), em: new Date().toISOString() });
+          lista = lista.slice(-1000);
+        }
+      } else {
+        const id = txt(body?.id, 40);
+        if (!id || !lista.some((x) => x && x.id === id)) return NextResponse.json({ ok: false, erro: 'Pagamento não encontrado.' }, { status: 404 });
+        lista = lista.filter((x) => !(x && x.id === id));
+      }
+      if (!achado) {
+        const { error } = await sb.from('pdm_dados').upsert({ chave: 'pontoPagamentos', valor: { lista }, atualizado_em: new Date().toISOString() }, { onConflict: 'chave' });
+        if (error) throw error;
+      }
+      return NextResponse.json({ ok: true, pagamentos: lista });
     }
 
     // Guardar (ou apagar) a chave PIX de uma pessoa — só a dona. A chave é
