@@ -3,7 +3,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { C, Card, Btn, Empty, SecTitle, PageTitle, KPI } from './ui';
 import RelogioPonto from './RelogioPonto';
 import { fmtDate, todayISO, mesLabel, brl, num } from '../lib/util';
-import { pagoNaFolha, situacaoDoPagamento, periodoDaData, rotuloDoPeriodo, fechamentoValido, turnoEsquecido, saldoDaPessoa, saldoAcumulado, emReais, valorHoraDoMes, diasDeEscalaDoMes, horasJornada as horasJornadaLib, horasDoTurno, fmtHoras, recadoDoSaldo, aPagarNoMes, saldoAntesDoMes, alternadoValido, diasPorSemana, proximosAlternados } from '../lib/ponto';
+import { pagoNaFolha, abatidoNaFolha, situacaoDoPagamento, periodoDaData, rotuloDoPeriodo, fechamentoValido, turnoEsquecido, saldoDaPessoa, saldoAcumulado, emReais, valorHoraDoMes, diasDeEscalaDoMes, horasJornada as horasJornadaLib, horasDoTurno, fmtHoras, recadoDoSaldo, aPagarNoMes, saldoAntesDoMes, alternadoValido, diasPorSemana, proximosAlternados } from '../lib/ponto';
 
 const norm = (s) => (s || '').trim().toLowerCase();
 const horaBR = (iso) => { try { return new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' }); } catch { return ''; } };
@@ -35,6 +35,9 @@ export default function PontoDona() {
   // Os pagamentos já marcados (só a dona recebe) e o valor que ela vai marcar.
   const [pagamentos, setPagamentos] = useState([]);
   const [valorPago, setValorPago] = useState('');
+  const [abatido, setAbatido] = useState('');       // o que foi abatido em produto
+  const [motivoAbatido, setMotivoAbatido] = useState('');
+  const [editandoPag, setEditandoPag] = useState(''); // id do pagamento que está sendo editado
   const [carregado, setCarregado] = useState(false);
   const [aberto, setAberto] = useState('');
   const [busy, setBusy] = useState(false);
@@ -96,15 +99,42 @@ export default function PontoDona() {
     setPagando(p.chave); setEditandoPix(false); setPixTexto(''); setCopiou('');
     // O valor a marcar já vem preenchido com o que falta pagar (dá pra mudar).
     setValorPago(p.sit && p.sit.falta > 0 ? valorParaPix(p.sit.falta) : '');
+    setAbatido(''); setMotivoAbatido(''); setEditandoPag('');
+  };
+  // Digitar o abatimento ajusta sozinho o valor a pagar (falta - abatido); dá pra
+  // mexer no valor depois. Editando um pagamento que já existe, nada se ajusta.
+  const mudarAbatido = (p, v) => {
+    setAbatido(v);
+    if (editandoPag) return;
+    const falta = p.sit ? p.sit.falta : 0;
+    const a = Math.max(0, num(v));
+    setValorPago(falta - a > 0 ? valorParaPix(falta - a) : '');
   };
   const marcarPago = async (p) => {
     setCopiou('');
+    const corpo = editandoPag
+      ? { acao: 'editarPagamento', id: editandoPag, valor: valorPago, abatido, motivo: num(abatido) > 0 ? motivoAbatido : '' }
+      : { acao: 'pagar', nome: p.nome, folha: ym, valor: valorPago, abatido, motivo: num(abatido) > 0 ? motivoAbatido : '' };
     try {
-      const r = await fetch('/api/ponto', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ acao: 'pagar', nome: p.nome, folha: ym, valor: valorPago }) });
+      const r = await fetch('/api/ponto', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
       const j = await r.json();
-      if (j.ok) { setPagamentos(j.pagamentos || []); setValorPago(''); setCopiou('Marcado como pago!'); setTimeout(() => setCopiou(''), 3500); }
-      else setCopiou(j.erro || 'Não consegui marcar.');
+      if (j.ok) {
+        setPagamentos(j.pagamentos || []);
+        setValorPago(''); setAbatido(''); setMotivoAbatido(''); setEditandoPag('');
+        setCopiou(corpo.acao === 'pagar' ? 'Marcado como pago!' : 'Pagamento corrigido!'); setTimeout(() => setCopiou(''), 3500);
+      } else setCopiou(j.erro || 'Não consegui marcar.');
     } catch { setCopiou('Sem conexão.'); }
+  };
+  const editarPagamento = (x) => {
+    setEditandoPag(x.id);
+    setValorPago(x.valor > 0 ? valorParaPix(x.valor) : '');
+    setAbatido(x.abatido > 0 ? valorParaPix(x.abatido) : '');
+    setMotivoAbatido(x.motivo || '');
+    setCopiou('');
+  };
+  const cancelarEdicao = (p) => {
+    setEditandoPag('');
+    setValorPago(p.sit && p.sit.falta > 0 ? valorParaPix(p.sit.falta) : ''); setAbatido(''); setMotivoAbatido('');
   };
   const desfazerPagamento = async (id) => {
     if (typeof window !== 'undefined' && !window.confirm('Desfazer este pagamento? A pessoa volta a ter esse valor a pagar.')) return;
@@ -207,7 +237,7 @@ export default function PontoDona() {
       // pagar, e era a única que esta tela não sabia responder.
       g.pagar = aPagarNoMes(g.turnos, jornadas[g.papel], ym, fech);
       // O que já foi pago dessa folha, e o que falta.
-      g.sit = situacaoDoPagamento(g.pagar ? g.pagar.total : 0, pagoNaFolha(pagamentos, g.nome, ym));
+      g.sit = situacaoDoPagamento(g.pagar ? g.pagar.total : 0, pagoNaFolha(pagamentos, g.nome, ym), abatidoNaFolha(pagamentos, g.nome, ym));
       g.antes = saldoAntesDoMes(todosDela, jornadas[g.papel], ym, hojeISO, fech);
     }
     return [...map.values()].sort((a, b) => b.horas - a.horas);
@@ -297,10 +327,10 @@ export default function PontoDona() {
                   {rotuloSetor(p.papel) ? <span style={{ color: C.faint, fontWeight: 500, fontSize: 12 }}> · {rotuloSetor(p.papel)}</span> : null}
                 </span>
                 {p.sit && (p.sit.quitado || (!p.pagar && p.sit.pago > 0)) ? (
-                  <span data-quitado={p.chave} style={{ fontSize: 15, fontWeight: 900, color: C.green, flexShrink: 0 }}>✓ Pago {brl(p.sit.pago)}</span>
+                  <span data-quitado={p.chave} style={{ fontSize: 15, fontWeight: 900, color: C.green, flexShrink: 0, textAlign: 'right' }}>✓ Pago {brl(p.sit.pago)}{p.sit.abatido > 0 ? <span data-abatido-total style={{ display: 'block', fontSize: 11, fontWeight: 700, color: C.amber }}>+ abatido {brl(p.sit.abatido)}</span> : null}</span>
                 ) : (
                   <span data-a-pagar={p.chave} style={{ fontSize: 21, fontWeight: 900, color: p.pagar ? C.green : C.faint, flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>
-                    {p.pagar ? brl(p.sit && p.sit.pago > 0 ? p.sit.falta : p.pagar.total) : '—'}
+                    {p.pagar ? brl(p.sit && (p.sit.pago > 0 || p.sit.abatido > 0) ? p.sit.falta : p.pagar.total) : '—'}
                   </span>
                 )}
               </div>
@@ -308,7 +338,7 @@ export default function PontoDona() {
               {p.pagar ? (
                 <div style={{ fontSize: 11.5, color: C.faint, lineHeight: 1.45, marginTop: 2 }}>
                   {fmtHoras(p.pagar.horas)} trabalhadas em {p.pagar.turnos} turno(s) × {brl(Math.round(p.pagar.valorHora * 100) / 100)} a hora
-                  {p.sit && p.sit.pago > 0 && !p.sit.quitado ? <b style={{ color: C.amber }}> · já pagou {brl(p.sit.pago)}, falta {brl(p.sit.falta)}</b> : null}
+                  {p.sit && (p.sit.pago > 0 || p.sit.abatido > 0) && !p.sit.quitado ? <b style={{ color: C.amber }}> · já pagou {brl(p.sit.pago)}{p.sit.abatido > 0 ? ` (+ ${brl(p.sit.abatido)} abatidos)` : ''}, falta {brl(p.sit.falta)}</b> : null}
                 </div>
               ) : p.extra ? (
                 // O extra é pago por diária, combinada na hora. A tela não
@@ -379,20 +409,49 @@ export default function PontoDona() {
                         </div>
                       </>
                     )}
-                    {/* DEPOIS DE PAGAR: marca aqui. Fica guardado (data e valor) e a pessoa sai do "a pagar". */}
+                    {/* DEPOIS DE PAGAR: marca aqui. Fica guardado (data, valor e o que foi abatido)
+                        e a pessoa sai do "a pagar". O valor pode ser diferente: se algo foi
+                        abatido em produto, é só dizer quanto. */}
                     <div data-marcar-pago style={{ borderTop: `1px solid ${C.line}`, marginTop: 12, paddingTop: 10 }}>
-                      <div style={{ fontSize: 12, color: C.muted, marginBottom: 5 }}>Já pagou? Confere o valor e marca.</div>
-                      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                        <input data-valor-pago inputMode="decimal" value={valorPago} onChange={(e) => setValorPago(e.target.value)} placeholder="valor pago" style={{ flex: 1, minWidth: 0, boxSizing: 'border-box', background: C.panel, border: `1px solid ${C.line}`, color: C.text, borderRadius: 9, padding: '10px 11px', fontSize: 14, fontVariantNumeric: 'tabular-nums' }} />
-                        <Btn small kind="ok" onClick={() => marcarPago(p)} disabled={!valorPago.trim()}>Marcar como pago</Btn>
+                      <div style={{ fontSize: 12, color: C.muted, marginBottom: 6 }}>{editandoPag ? 'Corrigindo um pagamento já marcado:' : 'Já pagou? Confere os valores e marca.'}</div>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                        <label style={{ display: 'block' }}>
+                          <span style={{ fontSize: 11.5, color: C.muted, display: 'block', marginBottom: 3 }}>Valor que pagou (R$)</span>
+                          <input data-valor-pago inputMode="decimal" value={valorPago} onChange={(e) => setValorPago(e.target.value)} placeholder="0,00" style={{ width: '100%', boxSizing: 'border-box', background: C.panel, border: `1px solid ${C.line}`, color: C.text, borderRadius: 9, padding: '10px 11px', fontSize: 14, fontVariantNumeric: 'tabular-nums' }} />
+                        </label>
+                        <label style={{ display: 'block' }}>
+                          <span style={{ fontSize: 11.5, color: C.muted, display: 'block', marginBottom: 3 }}>Abatido em produto (R$)</span>
+                          <input data-valor-abatido inputMode="decimal" value={abatido} onChange={(e) => mudarAbatido(p, e.target.value)} placeholder="0,00" style={{ width: '100%', boxSizing: 'border-box', background: C.panel, border: `1px solid ${C.line}`, color: C.text, borderRadius: 9, padding: '10px 11px', fontSize: 14, fontVariantNumeric: 'tabular-nums' }} />
+                        </label>
+                      </div>
+                      {num(abatido) > 0 && (
+                        <input data-motivo-abatido value={motivoAbatido} onChange={(e) => setMotivoAbatido(e.target.value)} maxLength={80} placeholder="o que foi abatido (ex.: consumo, garrafa)" style={{ width: '100%', boxSizing: 'border-box', marginTop: 8, background: C.panel, border: `1px solid ${C.line}`, color: C.text, borderRadius: 9, padding: '9px 11px', fontSize: 13 }} />
+                      )}
+                      {(() => {
+                        const faltaAgora = editandoPag ? null : (p.sit ? p.sit.falta : null);
+                        const soma = Math.round((num(valorPago) + num(abatido)) * 100) / 100;
+                        if (faltaAgora == null || !(soma > 0)) return null;
+                        const resta = Math.round((faltaAgora - soma) * 100) / 100;
+                        return (
+                          <div data-resumo-pagamento style={{ fontSize: 12, marginTop: 8, color: resta > 0.005 ? C.amber : C.green, fontWeight: 700, lineHeight: 1.45 }}>
+                            {resta > 0.005 ? `Vai faltar ${brl(resta)} (ainda fica a pagar).` : resta < -0.005 ? `Quita a folha, com ${brl(-resta)} a mais.` : `Quita a folha: ${brl(num(valorPago))} pagos${num(abatido) > 0 ? ` + ${brl(num(abatido))} abatidos` : ''}.`}
+                          </div>
+                        );
+                      })()}
+                      <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+                        <Btn small kind="ok" onClick={() => marcarPago(p)} disabled={!(num(valorPago) > 0 || num(abatido) > 0)}>{editandoPag ? 'Salvar alteração' : 'Marcar como pago'}</Btn>
+                        {editandoPag && <Btn small kind="ghost" onClick={() => cancelarEdicao(p)}>Cancelar</Btn>}
                       </div>
                       {pagamentos.filter((x) => x.chave === norm(p.nome) && x.folha === ym).length > 0 && (
                         <div data-pagamentos-da-folha style={{ marginTop: 10 }}>
                           <div style={{ fontSize: 11.5, color: C.faint, marginBottom: 4 }}>Pagamentos desta folha:</div>
                           {pagamentos.filter((x) => x.chave === norm(p.nome) && x.folha === ym).map((x) => (
                             <div key={x.id} data-pagamento={x.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, fontSize: 13, padding: '3px 0' }}>
-                              <span>{fmtDate(x.data)} · <b>{brl(x.valor)}</b></span>
-                              <button onClick={() => desfazerPagamento(x.id)} style={{ background: 'none', border: 'none', color: C.faint, fontSize: 12, cursor: 'pointer', padding: 0, textDecoration: 'underline' }}>desfazer</button>
+                              <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{fmtDate(x.data)} · <b>{x.valor > 0 ? brl(x.valor) : 'só abatimento'}</b>{x.abatido > 0 ? <span data-abatido-linha style={{ color: C.amber }}> + abatido {brl(x.abatido)}{x.motivo ? ` (${x.motivo})` : ''}</span> : null}</span>
+                              <span style={{ flexShrink: 0, display: 'flex', gap: 10 }}>
+                                <button data-editar-pagamento={x.id} onClick={() => editarPagamento(x)} style={{ background: 'none', border: 'none', color: C.accent, fontSize: 12, cursor: 'pointer', padding: 0, textDecoration: 'underline' }}>editar</button>
+                                <button onClick={() => desfazerPagamento(x.id)} style={{ background: 'none', border: 'none', color: C.faint, fontSize: 12, cursor: 'pointer', padding: 0, textDecoration: 'underline' }}>desfazer</button>
+                              </span>
                             </div>
                           ))}
                         </div>
@@ -655,7 +714,7 @@ export default function PontoDona() {
                     serve ali é quanto aquelas horas valem. */}
                 {p.pagar ? (
                   <span style={{ display: 'block', fontSize: 11.5, color: C.green, fontWeight: 800 }}>
-                    {p.sit && p.sit.quitado ? <>✓ pago <span style={{ color: C.faint, fontWeight: 600 }}>{brl(p.sit.pago)}</span></> : <>{brl(p.sit && p.sit.pago > 0 ? p.sit.falta : p.pagar.total)} <span style={{ color: C.faint, fontWeight: 600 }}>{p.sit && p.sit.pago > 0 ? 'falta pagar' : 'a pagar'}</span></>}
+                    {p.sit && p.sit.quitado ? <>✓ pago <span style={{ color: C.faint, fontWeight: 600 }}>{brl(p.sit.pago)}</span></> : <>{brl(p.sit && (p.sit.pago > 0 || p.sit.abatido > 0) ? p.sit.falta : p.pagar.total)} <span style={{ color: C.faint, fontWeight: 600 }}>{p.sit && (p.sit.pago > 0 || p.sit.abatido > 0) ? 'falta pagar' : 'a pagar'}</span></>}
                   </span>
                 ) : null}
                 {jornadas[p.papel]?.salarioMes > 0 && (
