@@ -196,6 +196,8 @@ await bad('valor e abatido zerados', { valor: '0', abatido: '0' });
 await bad('abatido absurdo', { valor: '10', abatido: '99999999' });
 const comMotivo = await pedir(dona, '/api/ponto', { acao: 'pagar', nome: 'Taiane', folha: FOLHA, valor: '3', abatido: '2', motivo: 'x'.repeat(200) });
 cobra('o motivo é cortado em 80 letras', comMotivo.status === 200 && comMotivo.j.pagamentos.find((x) => x.valor === 3 && x.abatido === 2)?.motivo.length === 80);
+const semAbat = await pedir(dona, '/api/ponto', { acao: 'pagar', nome: 'Taiane', folha: FOLHA, valor: '4', abatido: '0', motivo: 'sem abatimento não tem motivo' });
+cobra('motivo sem abatimento não é guardado', semAbat.status === 200 && !('motivo' in (semAbat.j.pagamentos.find((x) => x.valor === 4) || { motivo: 1 })));
 const ed404 = await pedir(dona, '/api/ponto', { acao: 'editarPagamento', id: 'nao-existe', valor: '5' });
 cobra('editar um pagamento que não existe: 404', ed404.status === 404, String(ed404.status));
 const edBad = await pedir(dona, '/api/ponto', { acao: 'editarPagamento', id: sarahPg.id, valor: '0', abatido: '0' });
