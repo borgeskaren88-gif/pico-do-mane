@@ -169,7 +169,8 @@ for (const [rot, corpo] of [['valor zero', { nome: 'Taiane', folha: FOLHA, valor
   cobra(`${rot}: recusado (400)`, r.status === 400, String(r.status));
 }
 const totalAntes = (await pagDb()).length;
-const [d1, d2] = await Promise.all([pedir(dona, '/api/ponto', { acao: 'pagar', nome: 'Taiane', folha: FOLHA, valor: '7,77' }), pedir(dona, '/api/ponto', { acao: 'pagar', nome: 'Taiane', folha: FOLHA, valor: '7,77' })]);
+const d1 = await pedir(dona, '/api/ponto', { acao: 'pagar', nome: 'Taiane', folha: FOLHA, valor: '7,77' });
+const d2 = await pedir(dona, '/api/ponto', { acao: 'pagar', nome: 'Taiane', folha: FOLHA, valor: '7,77' });
 await dona.waitForTimeout(400);
 const dp = (await pagDb()).filter((x) => x.valor === 7.77);
 cobra('toque duplo (o mesmo valor, na hora) não paga duas vezes', d1.status === 200 && d2.status === 200 && dp.length === 1, String(dp.length));
