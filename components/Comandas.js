@@ -3,6 +3,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { C, Card, Btn, Field, TextInput, NumInput, Select, Empty, PageTitle } from './ui';
 import { brl, num } from '../lib/util';
 import { gerarCupomPdf } from '../lib/cupomPdf';
+import { rotuloDoLugar, telefoneValido, telefoneBonito } from '../lib/comandas';
 
 // A LISTA FIXA QUE MORAVA AQUI FOI EMBORA.
 //
@@ -277,6 +278,9 @@ export default function Comandas({ papel = 'dona' }) {
   const [clientes, setClientes] = useState([]);
   const [caixaAberto, setCaixaAberto] = useState(true); // otimista: só avisa quando sabe que está fechado
   const [mesasQtd, setMesasQtd] = useState(20);
+  // 'mesa' (grid de mesas) ou 'pulseira' (número da pulseira + nome + telefone + pessoas).
+  const [modoComanda, setModoComanda] = useState('mesa');
+  const [buscaPulseira, setBuscaPulseira] = useState('');
   const [carregado, setCarregado] = useState(false);
   const [verValores, setVerValores] = useState(true); // mostrar/ocultar os R$ nas mesas (fica lembrado no aparelho)
   const [erro, setErro] = useState('');
@@ -303,7 +307,7 @@ export default function Comandas({ papel = 'dona' }) {
   const [addQtds, setAddQtds] = useState({}); // adicionais escolhidos (nome -> qtd)
   useEffect(() => { setAddQtds({}); }, [addDe]);
   const [dividirPor, setDividirPor] = useState(2); // divisor da conta (quantas pessoas rachando)
-  const [info, setInfo] = useState({ nome: '', pessoas: '', obs: '' });
+  const [info, setInfo] = useState({ nome: '', pessoas: '', obs: '', telefone: '' });
   const [negocio, setNegocio] = useState({ nome: '', cidade: '' });
   const [pdfMsg, setPdfMsg] = useState('');
   const infoDe = useRef(null); // id da comanda cujo info está carregado
@@ -320,7 +324,7 @@ export default function Comandas({ papel = 'dona' }) {
       if (j.ok) {
         setComandas(j.comandas || []);
         setCaixaAberto(j.caixaAberto !== false);
-        if (!j.leve) { setCardapio(j.cardapio || []); setCats(j.cardapioCategorias || null); setClientes(j.clientes || []); if (j.mesasQtd) setMesasQtd(j.mesasQtd); if (j.negocio) setNegocio(j.negocio); }
+        if (!j.leve) { setCardapio(j.cardapio || []); setCats(j.cardapioCategorias || null); setClientes(j.clientes || []); if (j.mesasQtd) setMesasQtd(j.mesasQtd); if (j.modoComanda) setModoComanda(j.modoComanda); if (j.negocio) setNegocio(j.negocio); }
         setErro('');
       } else setErro(j.erro || 'Erro ao carregar.');
     } catch { setErro('Sem conexão.'); }
@@ -425,10 +429,26 @@ export default function Comandas({ papel = 'dona' }) {
     setErro('');
     setAbrindo({ mesa: String(mesa), pessoas: 0 });
   };
+  // PULSEIRA: o número da pulseira, o nome, o telefone e quantas pessoas. Tudo
+  // obrigatório — é o que liga a pulseira a alguém que dá pra chamar depois.
+  const novaPulseira = () => { setErro(''); setAbrindo({ pulseira: true, mesa: '', nome: '', telefone: '', pessoas: 0 }); };
+  const faltaNaPulseira = (a) => {
+    if (!a || !a.pulseira) return '';
+    if (!String(a.mesa).trim()) return 'Escreve o número da pulseira.';
+    if (String(a.nome).trim().length < 2) return 'Escreve o nome.';
+    if (!telefoneValido(a.telefone)) return 'Escreve o telefone com DDD.';
+    if (!(Number(a.pessoas) >= 1)) return 'Marca quantas pessoas são.';
+    return '';
+  };
   const confirmarAbrir = async () => {
     if (!abrindo || !(Number(abrindo.pessoas) >= 1)) return;
-    const j = await acao({ acao: 'abrir', mesa: abrindo.mesa, pessoas: Number(abrindo.pessoas) });
+    if (abrindo.pulseira && faltaNaPulseira(abrindo)) return;
+    const j = await acao({ acao: 'abrir', mesa: abrindo.mesa, pessoas: Number(abrindo.pessoas), ...(abrindo.pulseira ? { nome: abrindo.nome, telefone: abrindo.telefone } : {}) });
     if (j?.comanda) { setAbrindo(null); setSelId(j.comanda.id); }
+  };
+  const salvarModo = async (modo) => {
+    const j = await acao({ acao: 'config', modoComanda: modo }, { manterSel: true });
+    if (j?.ok) { setModoComanda(modo); setConfigAberto(false); }
   };
   const salvarMesas = async () => {
     const n = Math.floor(Number(mesasInput));
@@ -528,7 +548,7 @@ export default function Comandas({ papel = 'dona' }) {
   useEffect(() => {
     if (sel && infoDe.current !== sel.id) {
       infoDe.current = sel.id;
-      setInfo({ nome: sel.nome || '', pessoas: sel.pessoas > 0 ? String(sel.pessoas) : '', obs: sel.obs || '' });
+      setInfo({ nome: sel.nome || '', pessoas: sel.pessoas > 0 ? String(sel.pessoas) : '', obs: sel.obs || '', telefone: sel.telefone ? telefoneBonito(sel.telefone) : '' });
       setBusca(''); setFecharForm(null); setPicker(false);
     }
     if (!sel) { infoDe.current = null; }
@@ -626,7 +646,7 @@ export default function Comandas({ papel = 'dona' }) {
       <div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
           <button onClick={() => { setPicker(false); setBusca(''); }} style={{ background: 'none', border: `1px solid ${C.line}`, color: C.muted, borderRadius: 10, padding: '7px 12px', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>‹ Voltar</button>
-          <div style={{ fontSize: 18, fontWeight: 900 }}>Adicionar · Mesa {sel.mesa}</div>
+          <div style={{ fontSize: 18, fontWeight: 900 }}>Adicionar · {rotuloDoLugar(sel)}</div>
         </div>
 
         {saborDe && (
@@ -778,7 +798,7 @@ export default function Comandas({ papel = 'dona' }) {
       negocio: negocio.nome, cidade: negocio.cidade, mesa: sel.mesa,
       cliente: (info.nome || sel.nome || '').trim(), pessoas: Number(info.pessoas) || Number(sel.pessoas) || 0,
       quando, itens: sel.itens || [], subtotal: conta.subtotal, servicoVal: conta.servicoVal, total: conta.total,
-      jaPago: somaParciais(sel), titulo: `Conta da mesa ${sel.mesa}`,
+      jaPago: somaParciais(sel), titulo: `Conta da ${sel.pulseira ? 'pulseira' : 'mesa'} ${sel.mesa}`,
     });
     const carimbo = quando.replace(/[^0-9]/g, '').slice(0, 4) + '-' + quando.replace(/[^0-9]/g, '').slice(8, 12);
     const nome = `Conta-mesa-${String(sel.mesa).replace(/[^a-zA-Z0-9]/g, '') || 'balcao'}-${carimbo}.pdf`;
@@ -786,7 +806,7 @@ export default function Comandas({ papel = 'dona' }) {
     const ua = navigator.userAgent || '';
     const celular = /Android|iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     if (celular && navigator.canShare && navigator.canShare({ files: [arq] })) {
-      try { await navigator.share({ files: [arq], title: `Conta da mesa ${sel.mesa}` }); return; } catch (e) {
+      try { await navigator.share({ files: [arq], title: `Conta da ${sel.pulseira ? 'pulseira' : 'mesa'} ${sel.mesa}` }); return; } catch (e) {
         if (e && e.name === 'AbortError') return; // fechou a folha de compartilhar: tudo bem
       }
     }
@@ -807,8 +827,8 @@ export default function Comandas({ papel = 'dona' }) {
     return (
       <div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
-          <button onClick={() => setSelId(null)} style={{ background: 'none', border: `1px solid ${C.line}`, color: C.muted, borderRadius: 10, padding: '7px 12px', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>‹ Mesas</button>
-          <div style={{ fontSize: 20, fontWeight: 900 }}>Mesa {sel.mesa}</div>
+          <button onClick={() => setSelId(null)} style={{ background: 'none', border: `1px solid ${C.line}`, color: C.muted, borderRadius: 10, padding: '7px 12px', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>‹ {sel.pulseira ? 'Comandas' : 'Mesas'}</button>
+          <div style={{ fontSize: 20, fontWeight: 900 }}>{rotuloDoLugar(sel)}</div>
           {sel.itens.length > 0 && (
             <button data-conta-pdf onClick={contaEmPdf} title="A conta em PDF, pra imprimir ou mandar pro cliente" style={{
               marginLeft: 'auto', background: 'transparent', border: `1px solid ${C.accent}`, color: C.accent, borderRadius: 10,
@@ -830,7 +850,7 @@ export default function Comandas({ papel = 'dona' }) {
             {rotuloPapel(sel.abertaPor) && <> · por {rotuloPapel(sel.abertaPor)}</>}
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 10, alignItems: 'end' }}>
-            <Field label="Nome do cliente (opcional)"><TextInput value={info.nome} onChange={mudarNome} onBlur={salvarNomeAgora} placeholder="Ex.: João do balcão" /></Field>
+            <Field label={sel.pulseira ? 'Nome' : 'Nome do cliente (opcional)'}><TextInput value={info.nome} onChange={mudarNome} onBlur={salvarNomeAgora} placeholder="Ex.: João do balcão" /></Field>
             <Field label="Pessoas">
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <button onClick={() => { const n = Math.max(0, (Number(info.pessoas) || 0) - 1); setInfo((s) => ({ ...s, pessoas: n ? String(n) : '' })); salvarInfos({ pessoas: n }); }} style={estBtn}>–</button>
@@ -839,6 +859,15 @@ export default function Comandas({ papel = 'dona' }) {
               </div>
             </Field>
           </div>
+
+          {sel.pulseira && (
+            <div style={{ marginTop: 10 }}>
+              <Field label="Telefone">
+                <TextInput value={info.telefone} onChange={(v) => setInfo((s) => ({ ...s, telefone: v }))} inputMode="tel" placeholder="(48) 99999-0000"
+                  onBlur={() => { if (telefoneValido(info.telefone) !== (sel.telefone || '')) salvarInfos({ telefone: info.telefone }); }} />
+              </Field>
+            </div>
+          )}
 
           {/* QUANTO ELA AINDA PODE FIAR — aqui, e não só no fechamento.
               Antes o limite só aparecia como um erro na hora de fechar a
@@ -1148,16 +1177,26 @@ export default function Comandas({ papel = 'dona' }) {
 
   return (
     <div>
-      <PageTitle sub={`${nAbertas} mesa${nAbertas === 1 ? '' : 's'} ocupada${nAbertas === 1 ? '' : 's'} de ${mesasQtd}`}>Comandas</PageTitle>
+      <PageTitle sub={modoComanda === 'pulseira'
+        ? `${nAbertas} comanda${nAbertas === 1 ? '' : 's'} aberta${nAbertas === 1 ? '' : 's'}`
+        : `${nAbertas} mesa${nAbertas === 1 ? '' : 's'} ocupada${nAbertas === 1 ? '' : 's'} de ${mesasQtd}`}>Comandas</PageTitle>
 
       {/* O BALCÃO FICA FORA DO GRID, de propósito.
           Se virasse mais um quadradinho entre as mesas, voltaria a ser uma
           mesa — que é exatamente o que ele não é. */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginTop: -6, marginBottom: 10, flexWrap: 'wrap' }}>
-        <button onClick={() => { setBalcao(true); setRecibo(null); setErro(''); }}
-          style={{ border: 'none', background: C.accent, color: '#06101F', borderRadius: 12, padding: '10px 16px', fontSize: 14.5, fontWeight: 800, cursor: 'pointer' }}>
-          Balcão
-        </button>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          {modoComanda === 'pulseira' && (
+            <button data-nova-comanda onClick={novaPulseira} disabled={busy || !!abrindo}
+              style={{ border: 'none', background: C.green, color: '#06101F', borderRadius: 12, padding: '10px 16px', fontSize: 14.5, fontWeight: 800, cursor: 'pointer', opacity: abrindo ? 0.5 : 1 }}>
+              + Nova comanda
+            </button>
+          )}
+          <button onClick={() => { setBalcao(true); setRecibo(null); setErro(''); }}
+            style={{ border: 'none', background: C.accent, color: '#06101F', borderRadius: 12, padding: '10px 16px', fontSize: 14.5, fontWeight: 800, cursor: 'pointer' }}>
+            Balcão
+          </button>
+        </div>
         <button onClick={toggleValores} title="Mostrar ou esconder os valores das mesas"
           style={{ background: 'none', border: `1px solid ${C.line}`, color: C.muted, borderRadius: 9, padding: '6px 12px', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>
           {verValores ? 'Ocultar valores' : 'Mostrar valores'}
@@ -1188,31 +1227,76 @@ export default function Comandas({ papel = 'dona' }) {
           toque, e é o único momento em que essa informação existe de verdade. */}
       {abrindo && (
         <Card style={{ marginBottom: 14, padding: 14, borderColor: C.accent }}>
-          <div style={{ fontSize: 16, fontWeight: 900, marginBottom: 2 }}>Mesa {abrindo.mesa}</div>
+          <div style={{ fontSize: 16, fontWeight: 900, marginBottom: 2 }}>{abrindo.pulseira ? 'Nova comanda' : `Mesa ${abrindo.mesa}`}</div>
           <div style={{ fontSize: 12.5, color: C.muted, marginBottom: 12, lineHeight: 1.45 }}>
-            Quantas pessoas sentaram? Marca agora — <b style={{ color: C.text }}>na hora de fechar ninguém lembra</b>.
+            {abrindo.pulseira
+              ? <>Entrega a pulseira e anota quem pegou. <b style={{ color: C.text }}>Os quatro campos são obrigatórios.</b></>
+              : <>Quantas pessoas sentaram? Marca agora — <b style={{ color: C.text }}>na hora de fechar ninguém lembra</b>.</>}
           </div>
+          {abrindo.pulseira && (
+            <div data-form-pulseira style={{ display: 'grid', gap: 10, marginBottom: 12 }}>
+              <Field label="Nº da pulseira"><TextInput value={abrindo.mesa} onChange={(v) => setAbrindo((a) => ({ ...a, mesa: v }))} inputMode="numeric" placeholder="Ex.: 27" /></Field>
+              <Field label="Nome"><TextInput value={abrindo.nome} onChange={(v) => setAbrindo((a) => ({ ...a, nome: v }))} placeholder="Nome de quem pegou a pulseira" /></Field>
+              <Field label="Telefone"><TextInput value={abrindo.telefone} onChange={(v) => setAbrindo((a) => ({ ...a, telefone: v }))} inputMode="tel" placeholder="(48) 99999-0000" /></Field>
+            </div>
+          )}
           <ContadorPessoas
             valor={abrindo.pessoas}
             onChange={(v) => setAbrindo((a) => ({ ...a, pessoas: v }))}
-            titulo="Quantas pessoas na mesa?"
+            titulo={abrindo.pulseira ? 'Quantas pessoas?' : 'Quantas pessoas na mesa?'}
             aviso="(precisa dizer pra abrir)"
           />
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <Btn kind="ok" onClick={confirmarAbrir} disabled={busy || !(Number(abrindo.pessoas) >= 1)}>
-              {busy ? 'Abrindo…' : `Abrir mesa ${abrindo.mesa}`}
+            <Btn kind="ok" onClick={confirmarAbrir} disabled={busy || !(Number(abrindo.pessoas) >= 1) || !!faltaNaPulseira(abrindo)}>
+              {busy ? 'Abrindo…' : abrindo.pulseira ? 'Abrir comanda' : `Abrir mesa ${abrindo.mesa}`}
             </Btn>
             <Btn kind="ghost" onClick={() => setAbrindo(null)}>Cancelar</Btn>
           </div>
-          {!(Number(abrindo.pessoas) >= 1) && (
-            <div style={{ fontSize: 12, color: C.amber, fontWeight: 700, marginTop: 8 }}>
-              Toca no número de pessoas pra liberar a mesa.
-            </div>
-          )}
+          {abrindo.pulseira
+            ? (faltaNaPulseira(abrindo) && (
+              <div data-falta-pulseira style={{ fontSize: 12, color: C.amber, fontWeight: 700, marginTop: 8 }}>{faltaNaPulseira(abrindo)}</div>
+            ))
+            : !(Number(abrindo.pessoas) >= 1) && (
+              <div style={{ fontSize: 12, color: C.amber, fontWeight: 700, marginTop: 8 }}>
+                Toca no número de pessoas pra liberar a mesa.
+              </div>
+            )}
         </Card>
       )}
 
-      {!carregado ? <Empty>Carregando…</Empty> : abrindo ? null : (
+      {!carregado ? <Empty>Carregando…</Empty> : abrindo ? null : modoComanda === 'pulseira' ? (() => {
+        const q = buscaPulseira.trim().toLowerCase();
+        const lista = [...comandas]
+          .filter((c) => !q || String(c.mesa).toLowerCase().includes(q) || String(c.nome || '').toLowerCase().includes(q))
+          .sort((a, b) => Number(a.mesa) - Number(b.mesa) || String(a.mesa).localeCompare(String(b.mesa)));
+        return (
+          <div data-lista-pulseiras>
+            {comandas.length > 0 && (
+              <div style={{ marginBottom: 10 }}>
+                <TextInput value={buscaPulseira} onChange={setBuscaPulseira} placeholder="Buscar por nº da pulseira ou nome" />
+              </div>
+            )}
+            {comandas.length === 0 ? (
+              <Empty>Nenhuma comanda aberta. Toca em “+ Nova comanda” pra entregar uma pulseira.</Empty>
+            ) : lista.length === 0 ? (
+              <Empty>Nenhuma pulseira ou nome com “{buscaPulseira}”.</Empty>
+            ) : (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 10 }}>
+                {lista.map((c) => (
+                  <button key={c.id} data-pulseira={c.mesa} onClick={() => setSelId(c.id)} disabled={busy}
+                    style={{ cursor: 'pointer', borderRadius: 18, padding: '14px 12px', minHeight: 104, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 3, border: 'none', background: C.accent, boxShadow: C.cardShadow, color: '#06101F' }}>
+                    <span style={{ fontSize: 9, fontWeight: 800, letterSpacing: '.1em', textTransform: 'uppercase', color: 'rgba(6,16,31,0.62)' }}>Pulseira</span>
+                    <span style={{ fontSize: 24, fontWeight: 800, lineHeight: 1 }}>{c.mesa}</span>
+                    {c.nome && <span style={{ fontSize: 12, fontWeight: 700, maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.nome}</span>}
+                    <span style={{ fontSize: 14, fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>{verValores ? brl(contaDe(c).total) : 'R$ •••'}</span>
+                    {c.pessoas > 0 && <span style={{ fontSize: 9, fontWeight: 700, color: 'rgba(6,16,31,0.62)' }}>{c.pessoas} pessoa{c.pessoas === 1 ? '' : 's'}</span>}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })() : (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(104px, 1fr))', gap: 10 }}>
           {numeros.map((m) => {
             const c = abertasPorMesa.get(m);
@@ -1249,10 +1333,16 @@ export default function Comandas({ papel = 'dona' }) {
           {!configAberto ? (
             <button onClick={() => { setMesasInput(String(mesasQtd)); setConfigAberto(true); }}
               style={{ background: 'none', border: 'none', color: C.muted, cursor: 'pointer', fontSize: 13, fontWeight: 700, padding: 0 }}>
-              Configurar nº de mesas ({mesasQtd})
+              Como abrir a comanda: {modoComanda === 'pulseira' ? 'pulseira' : `mesa (${mesasQtd} mesas)`} · mudar
             </button>
           ) : (
             <Card style={{ padding: 14 }}>
+              <div style={{ fontSize: 14, fontWeight: 800, marginBottom: 4 }}>Como se abre a comanda aqui?</div>
+              <div style={{ fontSize: 12, color: C.faint, marginBottom: 10 }}>Na pulseira: número, nome, telefone e quantas pessoas. Na mesa: o grid de mesas de sempre.</div>
+              <div style={{ display: 'flex', gap: 8, marginBottom: 14, flexWrap: 'wrap' }}>
+                <Btn small kind={modoComanda === 'pulseira' ? 'ok' : 'ghost'} onClick={() => salvarModo('pulseira')} disabled={busy}>Pulseira{modoComanda === 'pulseira' ? ' ✓' : ''}</Btn>
+                <Btn small kind={modoComanda === 'mesa' ? 'ok' : 'ghost'} onClick={() => salvarModo('mesa')} disabled={busy}>Mesa{modoComanda === 'mesa' ? ' ✓' : ''}</Btn>
+              </div>
               <div style={{ fontSize: 14, fontWeight: 800, marginBottom: 4 }}>Quantas mesas tem o salão?</div>
               <div style={{ fontSize: 12, color: C.faint, marginBottom: 10 }}>Vira o grid de mesas que você e os garçons usam.</div>
               <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>

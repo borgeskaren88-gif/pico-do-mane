@@ -7,6 +7,7 @@ import { num, limparNome, fiadoDaVenda, abertoDaVenda, brl, diaOperacional } fro
 import { precoAgora, promoValeAgora } from '../../../lib/promocao';
 import { fiadoEmAberto, situacaoFiado } from '../../../lib/clientes';
 import { lerNegocio } from '../../../lib/negocio';
+import { modoDaCasa, ehPulseira, telefoneValido } from '../../../lib/comandas';
 import { enviarPush, notificarEstoqueCritico, notificarComandaFechada, notificarSaidaSemVenda } from '../../../lib/push';
 
 export const dynamic = 'force-dynamic';
@@ -384,7 +385,7 @@ async function fecharComanda(sb, c, body, p) {
     const { data: caixaRows } = await sb.from('pdm_dados').select('valor').like('chave', 'caixa:%');
     const caixaAberto = (caixaRows || []).map((r) => r.valor).find((x) => x && x.aberto);
     const venda = {
-      id: uid(), data: diaOperacional(), mesa: c.mesa, total, subtotal, servico, desconto, descontoPct, pessoas,
+      id: uid(), data: diaOperacional(), mesa: c.mesa, ...(ehPulseira(c) ? { pulseira: true, telefone: c.telefone || '' } : {}), total, subtotal, servico, desconto, descontoPct, pessoas,
       // Os parciais entram na venda como pagamento normal: foi dinheiro que
       // entrou nesta conta, só que mais cedo. O caixa soma daqui.
       pagamentos: [...parciais.map((x) => ({ forma: x.forma, valor: x.valor, parcial: true, quem: x.quem || '' })), ...pags],
@@ -573,7 +574,7 @@ export async function GET(request) {
     // O nome e a cidade do bar, pro topo da conta em PDF que vai pro cliente.
     const neg = lerNegocio(blob);
     const negocio = { nome: neg.nome || '', cidade: neg.cidade || '' };
-    return NextResponse.json({ ok: true, comandas, cardapio, cardapioCategorias, mesasQtd: mesasDe(blob), clientes, estoqueItens, caixaAberto, negocio });
+    return NextResponse.json({ ok: true, comandas, cardapio, cardapioCategorias, mesasQtd: mesasDe(blob), modoComanda: modoDaCasa(blob), clientes, estoqueItens, caixaAberto, negocio });
   } catch (e) {
     return NextResponse.json({ ok: false, erro: e?.message || 'Erro ao carregar comandas.' }, { status: 500 });
   }
@@ -591,10 +592,21 @@ export async function POST(request) {
     // Configurar o nº de mesas do salão (só a dona). Preserva o resto do painel.
     if (acao === 'config') {
       if (p !== 'dona') return NextResponse.json({ ok: false, erro: 'Só a dona configura as mesas.' }, { status: 403 });
-      const n = Math.floor(Number(body?.mesasQtd));
-      if (!(n >= 1 && n <= 80)) return NextResponse.json({ ok: false, erro: 'Número de mesas inválido (1 a 80).' }, { status: 400 });
-      await gravarPainelParcial(sb, { mesasQtd: n });
-      return NextResponse.json({ ok: true, mesasQtd: n });
+      // O MODO: abrir comanda por MESA (como sempre) ou por PULSEIRA (número, nome,
+      // telefone e pessoas). Dá pra mandar só o modo, só a quantidade de mesas, ou os dois.
+      const patch = {};
+      if ('modoComanda' in (body || {})) {
+        if (body.modoComanda !== 'mesa' && body.modoComanda !== 'pulseira') return NextResponse.json({ ok: false, erro: 'Modo inválido.' }, { status: 400 });
+        patch.modoComanda = body.modoComanda;
+      }
+      if ('mesasQtd' in (body || {})) {
+        const n = Math.floor(Number(body?.mesasQtd));
+        if (!(n >= 1 && n <= 80)) return NextResponse.json({ ok: false, erro: 'Número de mesas inválido (1 a 80).' }, { status: 400 });
+        patch.mesasQtd = n;
+      }
+      if (!Object.keys(patch).length) return NextResponse.json({ ok: false, erro: 'Nada pra configurar.' }, { status: 400 });
+      await gravarPainelParcial(sb, patch);
+      return NextResponse.json({ ok: true, ...patch });
     }
 
     // Abrir uma comanda numa mesa. Se a mesa já tem comanda aberta, devolve ela
@@ -653,11 +665,28 @@ export async function POST(request) {
     }
 
     if (acao === 'abrir') {
+      const pulseira = modoDaCasa(await lerPainel(sb)) === 'pulseira';
       const mesa = txt(body?.mesa, 20);
-      if (!mesa) return NextResponse.json({ ok: false, erro: 'Informe a mesa.' }, { status: 400 });
+      if (!mesa) return NextResponse.json({ ok: false, erro: pulseira ? 'Informe o número da pulseira.' : 'Informe a mesa.' }, { status: 400 });
       const { data } = await sb.from('pdm_dados').select('valor').like('chave', PREFIXO + '%');
       const existente = (data || []).map((r) => r.valor).find((c) => c && c.status === 'aberta' && String(c.mesa) === String(mesa));
+      // PULSEIRA É ÚNICA: se o número já está aberto, quase certo que foi digitado
+      // errado — abrir "a mesma" devolvendo a comanda de outra pessoa seria cobrar
+      // o consumo de um no nome do outro. Aqui avisa, e quem abriu escolhe.
+      if (existente && pulseira) {
+        return NextResponse.json({ ok: false, erro: `A pulseira ${mesa} já está aberta${existente.nome ? ` (${existente.nome})` : ''}. Confere o número da pulseira.`, pulseiraEmUso: true, comandaId: existente.id }, { status: 409 });
+      }
       if (existente) return NextResponse.json({ ok: true, comanda: existente, jaExistia: true });
+      // NA PULSEIRA, NOME E TELEFONE SÃO OBRIGATÓRIOS: é o que liga a pulseira a uma
+      // pessoa que dá pra chamar depois (e pra cobrar o fiado, se for o caso).
+      let nomeCliente = '';
+      let telefone = '';
+      if (pulseira) {
+        nomeCliente = limparNome(txt(body?.nome, 60));
+        if (nomeCliente.length < 2) return NextResponse.json({ ok: false, erro: 'Escreve o nome de quem pegou a pulseira.', faltaNome: true }, { status: 400 });
+        telefone = telefoneValido(body?.telefone);
+        if (!telefone) return NextResponse.json({ ok: false, erro: 'Escreve o telefone com DDD (10 ou 11 números).', faltaTelefone: true }, { status: 400 });
+      }
       // QUANTAS PESSOAS — perguntado AQUI, na hora de abrir.
       //
       // "Preciso que ela seja obrigada a fazer na hora que anota a comanda,
@@ -669,9 +698,9 @@ export async function POST(request) {
       // mesa no momento em que as pessoas sentam.
       const pessoas = Math.floor(Number(body?.pessoas) || 0);
       if (!(pessoas >= 1 && pessoas <= 99)) {
-        return NextResponse.json({ ok: false, erro: 'Diz quantas pessoas sentaram nessa mesa.', faltaPessoas: true }, { status: 400 });
+        return NextResponse.json({ ok: false, erro: pulseira ? 'Diz quantas pessoas estão na comanda.' : 'Diz quantas pessoas sentaram nessa mesa.', faltaPessoas: true }, { status: 400 });
       }
-      const comanda = { id: uid(), mesa, status: 'aberta', pessoas, itens: [], abertaEm: new Date().toISOString(), abertaPor: p };
+      const comanda = { id: uid(), mesa, status: 'aberta', pessoas, itens: [], abertaEm: new Date().toISOString(), abertaPor: p, ...(pulseira ? { pulseira: true, nome: nomeCliente, telefone } : {}) };
       await gravarComanda(sb, comanda);
       return NextResponse.json({ ok: true, comanda });
     }
@@ -883,6 +912,7 @@ export async function POST(request) {
     // vier no corpo (deixa o resto como estava).
     if (acao === 'infos') {
       if ('nome' in body) c.nome = txt(body?.nome, 60);
+      if ('telefone' in body) { const t = telefoneValido(body.telefone); if (!t && String(body.telefone || '').trim()) return NextResponse.json({ ok: false, erro: 'Telefone inválido: escreve com DDD (10 ou 11 números).' }, { status: 400 }); c.telefone = t; }
       if ('obs' in body) c.obs = txt(body?.obs, 200);
       if ('pessoas' in body) { const n = Math.floor(Number(body?.pessoas)); c.pessoas = n >= 1 && n <= 99 ? n : 0; }
       if ('servico' in body) c.servico = !!body.servico; // taxa de 10% liga/desliga

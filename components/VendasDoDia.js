@@ -143,13 +143,13 @@ export default function VendasDoDia({ vendas = [], fichas = [], estoque = [], po
   const abrirCorrecao = (v) => { setCorrId(v.id); setQtds((v.itens || []).map((it) => Number(it.qtd) || 0)); setMotivoCorr(''); setCorrErro(''); setCorrFeito({ id: '', texto: '' }); };
   const salvarCorrecao = async (v) => {
     const prev = corrigirVenda(v, qtds);
-    if (prev.cancelada && typeof window !== 'undefined' && !window.confirm(`Cancelar a venda inteira da mesa ${v.mesa || '—'} (${brl(Number(v.total) || 0)})? O que foi lançado volta pro estoque e o valor sai do caixa.`)) return;
+    if (prev.cancelada && typeof window !== 'undefined' && !window.confirm(`Cancelar a venda inteira da ${v.pulseira ? 'pulseira' : 'mesa'} ${v.mesa || '—'} (${brl(Number(v.total) || 0)})? O que foi lançado volta pro estoque e o valor sai do caixa.`)) return;
     setCorrBusy(true); setCorrErro('');
     try {
       const r = await fetch('/api/vendas', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ acao: 'corrigir', id: v.id, qtds, motivo: motivoCorr }) });
       const j = await r.json();
       if (!j.ok) { setCorrErro(j.erro || 'Não consegui corrigir.'); return; }
-      const partes = [j.cancelada ? `Venda da mesa ${v.mesa || '—'} cancelada (${brl(Number(v.total) || 0)})` : `O total foi de ${brl(Number(v.total) || 0)} pra ${brl(j.venda.total)}`];
+      const partes = [j.cancelada ? `Venda da ${v.pulseira ? 'pulseira' : 'mesa'} ${v.mesa || '—'} cancelada (${brl(Number(v.total) || 0)})` : `O total foi de ${brl(Number(v.total) || 0)} pra ${brl(j.venda.total)}`];
       const formas = Object.entries(j.reducoes || {}).map(([f, x]) => `${f} −${brl(x)}`).join(', ');
       if (formas) partes.push(`saiu do pagamento: ${formas}`);
       if ((j.devolvidos || []).length) partes.push(`voltou pro estoque: ${j.devolvidos.map((d) => `${String(d.qtd).replace('.', ',')} ${d.unidade} de ${d.nome}`).join(', ')}`);
@@ -183,7 +183,7 @@ export default function VendasDoDia({ vendas = [], fichas = [], estoque = [], po
   const filtradas = useMemo(() => {
     if (!termo) return doDia;
     return doDia.filter((v) => {
-      const cabecalho = `mesa ${v.mesa || ''} ${v.nome || ''} ${v.pagamento || ''}`.toLowerCase();
+      const cabecalho = `${v.pulseira ? 'pulseira' : 'mesa'} ${v.mesa || ''} ${v.nome || ''} ${v.telefone || ''} ${v.pagamento || ''}`.toLowerCase();
       if (cabecalho.includes(termo)) return true;
       return (Array.isArray(v.itens) ? v.itens : []).some((it) => String(it.nome || '').toLowerCase().includes(termo));
     });
@@ -383,7 +383,7 @@ export default function VendasDoDia({ vendas = [], fichas = [], estoque = [], po
               <Card key={v.id} style={{ marginBottom: 10, padding: 14 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
                   <div style={{ fontSize: 15.5, fontWeight: 900, minWidth: 0 }}>
-                    Mesa {v.mesa || '—'}
+                    {v.pulseira ? 'Pulseira' : 'Mesa'} {v.mesa || '—'}
                     {v.nome ? <span style={{ color: C.muted, fontWeight: 600, fontSize: 13 }}> · {v.nome}</span> : null}
                   </div>
                   <div style={{ fontSize: 17, fontWeight: 900, color: C.green, flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>

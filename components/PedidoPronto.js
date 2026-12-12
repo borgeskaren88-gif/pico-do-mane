@@ -83,6 +83,7 @@ const salvarVistos = (ids) => { try { localStorage.setItem(VISTOS, JSON.stringif
 // tela de ninguém.
 export default function PedidoPronto() {
   const [mesas, setMesas] = useState([]);
+  const [pulseira, setPulseira] = useState(false);
   const [prontos, setProntos] = useState([]);
   const [abrindo, setAbrindo] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -98,6 +99,7 @@ export default function PedidoPronto() {
       const j = await r.json();
       if (!j.ok) return;
       setMesas(j.mesas || []);
+      setPulseira(j.modoComanda === 'pulseira');
       const lista = j.prontos || [];
       setProntos(lista);
 
@@ -127,7 +129,7 @@ export default function PedidoPronto() {
     try {
       const r = await fetch('/api/pronto', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mesa, excluir: chavePush.current }),
+        body: JSON.stringify({ mesa, excluir: chavePush.current, ...(pulseira ? { pulseira: true } : {}) }),
       });
       const j = await r.json();
       if (!j.ok) { setMsg(j.erro || 'Não consegui avisar.'); return; }
@@ -138,7 +140,7 @@ export default function PedidoPronto() {
       setAbrindo(false);
       // HONESTIDADE SOBRE O QUE SAIU. Se nenhum celular recebeu, ela precisa
       // saber AGORA — senão confia no aviso, para de gritar, e o prato esfria.
-      setMsg(j.repetido ? 'Essa mesa já tinha sido avisada agora há pouco.'
+      setMsg(j.repetido ? `${pulseira ? 'Essa pulseira' : 'Essa mesa'} já tinha sido avisada agora há pouco.`
         : j.enviados > 0 ? `Avisado — chegou em ${j.enviados} ${j.enviados === 1 ? 'celular' : 'celulares'}.`
         : 'Avisado na tela de quem está com o app aberto. Nenhum celular tem as notificações ligadas ainda.');
     } catch { setMsg('Sem conexão.'); }
@@ -168,7 +170,7 @@ export default function PedidoPronto() {
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <span style={{ fontSize: 22 }}>🍽️</span>
             <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontSize: 16, fontWeight: 900 }}>Mesa {x.mesa} pronta</div>
+              <div style={{ fontSize: 16, fontWeight: 900 }}>{x.pulseira ? 'Pulseira' : 'Mesa'} {x.mesa} pronta</div>
               <div style={{ fontSize: 12, color: C.muted, marginTop: 1 }}>{quando(x.ts)}</div>
             </div>
             <Btn small kind="ok" onClick={() => peguei(x.id)}>Peguei</Btn>
@@ -186,9 +188,9 @@ export default function PedidoPronto() {
         </div>
       ) : (
         <Card style={{ marginBottom: 14, padding: 14, borderColor: C.accent }}>
-          <div style={{ fontSize: 15, fontWeight: 900, marginBottom: 2 }}>Qual mesa saiu?</div>
+          <div style={{ fontSize: 15, fontWeight: 900, marginBottom: 2 }}>{pulseira ? 'Qual pulseira saiu?' : 'Qual mesa saiu?'}</div>
           <div style={{ fontSize: 12, color: C.muted, marginBottom: 12 }}>Todo mundo recebe o aviso, menos tu que está apertando.</div>
-          {mesas.length === 0 ? <Empty>Nenhuma mesa aberta agora.</Empty> : (
+          {mesas.length === 0 ? <Empty>{pulseira ? 'Nenhuma comanda aberta agora.' : 'Nenhuma mesa aberta agora.'}</Empty> : (
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
               {mesas.map((m) => (
                 <button key={m} onClick={() => avisar(m)} disabled={busy}

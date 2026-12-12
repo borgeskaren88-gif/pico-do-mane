@@ -142,7 +142,7 @@ export default function Auditoria({ receitas = [], despesas = [], compras = [], 
                   })()}
                   {aberto[d.data] && vd.map((v) => (
                     <div key={v.id} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, paddingLeft: 14, marginTop: 6 }}>
-                      <span style={{ flex: 1, minWidth: 0, color: C.text }}>Mesa {v.mesa} · {v.pagamento || '—'}{hora(v.fechadaEm) ? ` · ${hora(v.fechadaEm)}` : ''}</span>
+                      <span style={{ flex: 1, minWidth: 0, color: C.text }}>{v.pulseira ? 'Pulseira' : 'Mesa'} {v.mesa} · {v.pagamento || '—'}{hora(v.fechadaEm) ? ` · ${hora(v.fechadaEm)}` : ''}</span>
                       <span style={{ color: C.muted, fontVariantNumeric: 'tabular-nums' }}>{brl(Number(v.total) || 0)}</span>
                       <Btn kind="danger" small onClick={() => excluirVenda(v.id)} disabled={busy}>Excluir</Btn>
                     </div>

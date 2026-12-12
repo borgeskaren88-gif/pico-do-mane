@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { nomeCookie, papelDaSessao } from '../../../lib/auth';
 import { bancoDaSessao } from '../../../lib/negocioAtual';
 import { enviarPush } from '../../../lib/push';
+import { modoDaCasa } from '../../../lib/comandas';
 
 export const dynamic = 'force-dynamic';
 
@@ -60,7 +61,10 @@ export async function GET() {
       .map((c) => String(c.mesa))
       .sort((a, b) => Number(a) - Number(b));
 
-    return NextResponse.json({ ok: true, papel: p, mesas, prontos: await lerProntos(sb) });
+    // Na pulseira a cozinha escolhe "qual pulseira saiu", não "qual mesa".
+    const { data: painel } = await sb.from('pdm_dados').select('valor').eq('chave', 'painel').maybeSingle();
+    const modoComanda = modoDaCasa(painel?.valor);
+    return NextResponse.json({ ok: true, papel: p, mesas, modoComanda, prontos: await lerProntos(sb) });
   } catch (e) {
     return NextResponse.json({ ok: false, erro: e?.message || 'Erro.' }, { status: 500 });
   }
@@ -87,16 +91,17 @@ export async function POST(request) {
   }
 
   const mesa = txt(body?.mesa, 20);
-  if (!mesa) return NextResponse.json({ ok: false, erro: 'Diz qual mesa.' }, { status: 400 });
+  const pulseira = body?.pulseira === true;
+  if (!mesa) return NextResponse.json({ ok: false, erro: pulseira ? 'Diz qual pulseira.' : 'Diz qual mesa.' }, { status: 400 });
 
   // Mesma mesa apertada duas vezes em menos de um minuto é o dedo, não dois
   // pratos. Guardar os dois faria o celular de todo mundo tocar em dobro.
   const antes = await lerProntos(sb);
   const agora = Date.now();
-  const repetido = antes.find((x) => x.mesa === mesa && agora - x.ts < 60 * 1000);
+  const repetido = antes.find((x) => x.mesa === mesa && !!x.pulseira === pulseira && agora - x.ts < 60 * 1000);
   if (repetido) return NextResponse.json({ ok: true, repetido: true, prontos: antes });
 
-  const evento = { id: uid(), mesa, por: p, ts: agora };
+  const evento = { id: uid(), mesa, por: p, ts: agora, ...(pulseira ? { pulseira: true } : {}) };
   const lista = [evento, ...antes].slice(0, MAX);
   const { error } = await sb.from('pdm_dados').upsert(
     { chave: CHAVE, valor: lista, atualizado_em: new Date().toISOString() },
@@ -113,7 +118,7 @@ export async function POST(request) {
   let enviados = 0;
   try {
     const r = await enviarPush(sb, {
-      titulo: `🍽️ Mesa ${mesa} pronta`,
+      titulo: `🍽️ ${pulseira ? 'Pulseira' : 'Mesa'} ${mesa} pronta`,
       corpo: 'O pedido saiu da cozinha.',
       url: '/', tag: 'pronto-' + evento.id, audiencia: 'todos',
       excluirChave: txt(body?.excluir, 200) || '',

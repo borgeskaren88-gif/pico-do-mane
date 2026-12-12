@@ -216,7 +216,7 @@ export default function BarAoVivo() {
   const mesaRotulo = (m) => {
     const L = 1.1;
     const [lx, ly] = iso(m.x + L / 2, m.y + L / 2, 62);
-    const rotulo = `Mesa ${m.numero} · ${m.pessoas}`;
+    const rotulo = `${m.pulseira ? 'Pulseira' : 'Mesa'} ${m.numero} · ${m.pessoas}`;
     const larg = rotulo.length * 9 + 34;
     return (
       <g key={`r${m.numero}`} data-rotulo-mesa={m.numero} onClick={() => setSel(sel !== m.numero ? m.numero : '')} style={{ cursor: 'pointer' }} transform={`translate(${lx.toFixed(1)},${ly.toFixed(1)})`}>
@@ -412,7 +412,7 @@ export default function BarAoVivo() {
 
       {mesaSel && (
         <Card data-mesa-detalhe style={{ marginBottom: 12, padding: 14, borderColor: '#F59E0B' }}>
-          <div style={{ fontSize: 16, fontWeight: 900 }}>Mesa {mesaSel.numero}{mesaSel.nome ? ` · ${mesaSel.nome}` : ''}</div>
+          <div style={{ fontSize: 16, fontWeight: 900 }}>{mesaSel.pulseira ? 'Pulseira' : 'Mesa'} {mesaSel.numero}{mesaSel.nome ? ` · ${mesaSel.nome}` : ''}</div>
           <div style={{ fontSize: 13, color: C.muted, marginTop: 4, lineHeight: 1.6 }}>
             {mesaSel.pessoas} {mesaSel.pessoas === 1 ? 'pessoa' : 'pessoas'} · sentou há {horas(mesaSel.minutos)} · {mesaSel.itens} {mesaSel.itens === 1 ? 'item' : 'itens'} · <b style={{ color: C.text }}>{brl(mesaSel.total)}</b> até agora
           </div>
@@ -423,7 +423,7 @@ export default function BarAoVivo() {
         <div style={{ fontSize: 15, fontWeight: 800, marginBottom: 6 }}>Mesas abertas</div>
         {abertas.length === 0 ? <div style={{ fontSize: 13, color: C.faint }}>Nenhuma mesa aberta agora.</div> : abertas.map((m) => (
           <div key={m.numero} data-aberta={m.numero} onClick={() => setSel(m.numero)} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '8px 0', borderTop: `1px solid ${C.hair}`, fontSize: 13.5, cursor: 'pointer' }}>
-            <span style={{ minWidth: 0 }}><b>Mesa {m.numero}</b>{m.nome ? <span style={{ color: C.muted }}> · {m.nome}</span> : null} <span style={{ color: C.faint }}>· {m.pessoas} {m.pessoas === 1 ? 'pessoa' : 'pessoas'} · {horas(m.minutos)}</span></span>
+            <span style={{ minWidth: 0 }}><b>{m.pulseira ? 'Pulseira' : 'Mesa'} {m.numero}</b>{m.nome ? <span style={{ color: C.muted }}> · {m.nome}</span> : null} <span style={{ color: C.faint }}>· {m.pessoas} {m.pessoas === 1 ? 'pessoa' : 'pessoas'} · {horas(m.minutos)}</span></span>
             <span style={{ fontWeight: 800, fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}>{brl(m.total)}</span>
           </div>
         ))}

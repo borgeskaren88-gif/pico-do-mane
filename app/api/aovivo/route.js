@@ -25,7 +25,8 @@ export async function GET() {
     const cena = montarCena({
       comandas: (cmd.data || []).map((r) => r.valor).filter(Boolean),
       registros: (pto.data || []).map((r) => r.valor).filter(Boolean),
-      mesasQtd: n >= 1 && n <= 80 ? n : 20,
+      // Na pulseira não existe mesa "livre": só aparecem as comandas abertas.
+      mesasQtd: blob.modoComanda === 'pulseira' ? 0 : (n >= 1 && n <= 80 ? n : 20),
       // "CEO" no lugar de "Dona", como a dona configurou.
       nomes: Object.fromEntries(['dona', 'cozinha', 'garcom', 'reservas'].map((id) => [id, nomeDoPapel(lerNegocio(blob), id)])),
     });
