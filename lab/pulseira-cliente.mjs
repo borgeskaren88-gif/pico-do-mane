@@ -120,6 +120,43 @@ cobra('salvar sem pedir libera: continua sem fiado', ed.status === 200 && (await
 const tent = await pedir(garcom, '/api/clientes', { acao: 'salvar', id: resto.id, nome: resto.nome, telefone: resto.telefone, limite: '', bloquear: false, liberarFiado: true });
 cobra('atendimento pedindo pra liberar não consegue', (await clientes()).find((c) => c.id === resto.id)?.semFiado === true, `status=${tent.status}`);
 
+console.log('\n### quem já é cliente não digita o telefone de novo');
+const busca = (q) => pedir(garcom, `/api/comandas?clienteBusca=${encodeURIComponent(q)}`);
+let bq = await busca('joao');
+cobra('buscar "joao" acha "João da Silva" (sem acento)', (bq.j?.achados || []).some((x) => x.nome === 'João da Silva' && x.telefone === '(48) 99999-1111'), JSON.stringify(bq.j));
+bq = await busca('a');
+cobra('uma letra só não devolve nada (não vira lista de clientes)', (bq.j?.achados || []).length === 0);
+bq = await busca('7777');
+cobra('buscar pelo fim do telefone acha o Zeca', (bq.j?.achados || []).length === 1 && bq.j.achados[0].nome === 'Zeca Antigo', JSON.stringify(bq.j));
+bq = await busca('xyzxyz');
+cobra('quem não existe não acha ninguém', (bq.j?.achados || []).length === 0);
+bq = await busca('  ');
+cobra('busca vazia não quebra', bq.status === 200 && (bq.j?.achados || []).length === 0);
+
+await garcom.reload({ waitUntil: 'domcontentloaded' }); await garcom.waitForTimeout(3200);
+await tocar(garcom, 'Comandas'); await garcom.waitForTimeout(1500);
+await garcom.locator('[data-nova-comanda]').click(); await garcom.waitForTimeout(500);
+const campos = garcom.locator('[data-form-pulseira] input');
+await campos.nth(1).fill('zec'); await garcom.waitForTimeout(900);
+cobra('escrevendo "zec" aparece o Zeca com o telefone dele', (await garcom.locator('[data-sugestao]').count()) === 1 && /\(48\) 97777-1234/.test(await garcom.locator('[data-sugestoes]').innerText()));
+await garcom.locator('[data-sugestao]').first().click(); await garcom.waitForTimeout(400);
+cobra('tocar preenche nome e telefone', (await campos.nth(1).inputValue()) === 'Zeca Antigo' && (await campos.nth(2).inputValue()) === '(48) 97777-1234');
+cobra('e a lista de sugestões some', (await garcom.locator('[data-sugestoes]').count()) === 0);
+await campos.nth(0).fill('55');
+await garcom.evaluate(() => { const x = [...document.querySelectorAll('button')].find((e) => (e.innerText || '').trim() === '1'); if (x) x.click(); });
+await garcom.waitForTimeout(300);
+await garcom.locator('button:has-text("Abrir comanda")').click(); await garcom.waitForTimeout(1800);
+const zeca = (await (await fetch(`${BANCO}?select=valor&chave=like.${MARCA}comanda:*`)).json()).map((r) => r.valor).find((c) => c.mesa === '55');
+cobra('abriu a pulseira 55 já com o Zeca', zeca?.nome === 'Zeca Antigo' && zeca?.telefone === '48977771234', JSON.stringify(zeca).slice(0, 140));
+cobra('sem criar cliente repetido', (await clientes()).filter((c) => /zeca/i.test(c.nome)).length === 1);
+
+// Pelo telefone: escreve o fim do número e escolhe.
+await tocar(garcom, '‹ Comandas'); await garcom.waitForTimeout(1000);
+await garcom.locator('[data-nova-comanda]').click(); await garcom.waitForTimeout(500);
+await campos.nth(2).fill('98888'); await garcom.waitForTimeout(900);
+cobra('escrevendo parte do telefone aparece a Ana', /Ana Lima/.test(await garcom.locator('[data-sugestoes]').innerText().catch(() => '')));
+await garcom.locator('button:has-text("Cancelar")').first().click(); await garcom.waitForTimeout(400);
+
 console.log('\n### no modo MESA nada disso acontece');
 await pedir(dona, '/api/comandas', { acao: 'config', modoComanda: 'mesa' });
 const nAntes = (await clientes()).length;

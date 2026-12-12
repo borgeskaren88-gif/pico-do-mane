@@ -281,6 +281,7 @@ export default function Comandas({ papel = 'dona' }) {
   // 'mesa' (grid de mesas) ou 'pulseira' (número da pulseira + nome + telefone + pessoas).
   const [modoComanda, setModoComanda] = useState('mesa');
   const [buscaPulseira, setBuscaPulseira] = useState('');
+  const [sugestoes, setSugestoes] = useState([]); // clientes que já existem, ao escrever nome/telefone na pulseira
   const [carregado, setCarregado] = useState(false);
   const [verValores, setVerValores] = useState(true); // mostrar/ocultar os R$ nas mesas (fica lembrado no aparelho)
   const [erro, setErro] = useState('');
@@ -431,7 +432,24 @@ export default function Comandas({ papel = 'dona' }) {
   };
   // PULSEIRA: o número da pulseira, o nome, o telefone e quantas pessoas. Tudo
   // obrigatório — é o que liga a pulseira a alguém que dá pra chamar depois.
-  const novaPulseira = () => { setErro(''); setAbrindo({ pulseira: true, mesa: '', nome: '', telefone: '', pessoas: 0 }); };
+  const novaPulseira = () => { setErro(''); setSugestoes([]); setAbrindo({ pulseira: true, mesa: '', nome: '', telefone: '', pessoas: 0, campo: '' }); };
+  // Quem já é cliente aparece enquanto escreve; tocar preenche nome e telefone.
+  // Pergunta só depois de uma pausa, e só do campo que ela está digitando.
+  useEffect(() => {
+    if (!abrindo || !abrindo.pulseira || !abrindo.campo) { setSugestoes([]); return undefined; }
+    const q = abrindo.campo === 'telefone' ? abrindo.telefone : abrindo.nome;
+    if (String(q || '').trim().length < 2) { setSugestoes([]); return undefined; }
+    let vivo = true;
+    const t = setTimeout(async () => {
+      try {
+        const r = await fetch(`/api/comandas?clienteBusca=${encodeURIComponent(q)}`, { cache: 'no-store' });
+        const j = await r.json();
+        if (vivo) setSugestoes(j && j.ok ? j.achados || [] : []);
+      } catch { if (vivo) setSugestoes([]); }
+    }, 300);
+    return () => { vivo = false; clearTimeout(t); };
+  }, [abrindo && abrindo.pulseira, abrindo && abrindo.campo, abrindo && abrindo.nome, abrindo && abrindo.telefone]);
+  const escolherCliente = (c) => { setSugestoes([]); setAbrindo((a) => ({ ...a, nome: c.nome, telefone: c.telefone || '', campo: '' })); };
   const faltaNaPulseira = (a) => {
     if (!a || !a.pulseira) return '';
     if (!String(a.mesa).trim()) return 'Escreve o número da pulseira.';
@@ -1236,8 +1254,19 @@ export default function Comandas({ papel = 'dona' }) {
           {abrindo.pulseira && (
             <div data-form-pulseira style={{ display: 'grid', gap: 10, marginBottom: 12 }}>
               <Field label="Nº da pulseira"><TextInput value={abrindo.mesa} onChange={(v) => setAbrindo((a) => ({ ...a, mesa: v }))} inputMode="numeric" placeholder="Ex.: 27" /></Field>
-              <Field label="Nome"><TextInput value={abrindo.nome} onChange={(v) => setAbrindo((a) => ({ ...a, nome: v }))} placeholder="Nome de quem pegou a pulseira" /></Field>
-              <Field label="Telefone"><TextInput value={abrindo.telefone} onChange={(v) => setAbrindo((a) => ({ ...a, telefone: v }))} inputMode="tel" placeholder="(48) 99999-0000" /></Field>
+              <Field label="Nome"><TextInput value={abrindo.nome} onChange={(v) => setAbrindo((a) => ({ ...a, nome: v, campo: 'nome' }))} placeholder="Nome de quem pegou a pulseira" /></Field>
+              <Field label="Telefone"><TextInput value={abrindo.telefone} onChange={(v) => setAbrindo((a) => ({ ...a, telefone: v, campo: 'telefone' }))} inputMode="tel" placeholder="(48) 99999-0000" /></Field>
+              {sugestoes.length > 0 && (
+                <div data-sugestoes style={{ border: `1px solid ${C.line}`, borderRadius: 12, overflow: 'hidden' }}>
+                  <div style={{ fontSize: 11.5, color: C.faint, fontWeight: 700, padding: '6px 12px', background: C.panel2 }}>Já é cliente? Toca pra preencher</div>
+                  {sugestoes.map((s, i) => (
+                    <button key={`${s.nome}${i}`} data-sugestao onClick={() => escolherCliente(s)}
+                      style={{ display: 'flex', justifyContent: 'space-between', gap: 10, width: '100%', textAlign: 'left', background: 'none', border: 'none', borderTop: `1px solid ${C.line}`, padding: '10px 12px', cursor: 'pointer', color: C.text, fontSize: 14 }}>
+                      <b>{s.nome}</b><span style={{ color: s.telefone ? C.muted : C.amber }}>{s.telefone || 'sem telefone'}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           )}
           <ContadorPessoas
