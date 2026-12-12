@@ -70,6 +70,7 @@ await gravarLinha('painel', { ...r0,
     { id: 'c2', nome: 'Calabresa', categoria: 'Porções', preco: '30,00', ativo: true },
     { id: 'c3', nome: 'Heineken', categoria: 'Chopp / Cerveja', preco: '14,00', ativo: true },
     { id: 'c4', nome: 'Suco', categoria: 'Não alcoólicos', preco: '6,00', ativo: true },
+    { id: 'c5', nome: 'Prato antigo', categoria: 'Outros', preco: '25,00', ativo: false, obs: 'tirado do cardápio' },
   ],
   estoque: [
     { id: 'bat', nome: 'Batata congelada', custo: '20', unidade: 'kg', saldo: '30', categoria: 'Cozinha' },
