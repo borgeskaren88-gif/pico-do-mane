@@ -41,7 +41,7 @@ async function resposta(sb, blob) {
     if (f > 0.005 && k) fiadoAberto[k] = Math.round(((fiadoAberto[k] || 0) + f) * 100) / 100;
   }
   const clientes = arr(blob.clientes).filter((c) => c && c.id && c.nome)
-    .map((c) => ({ id: c.id, nome: c.nome, telefone: c.telefone || '', limite: c.limite || '', bloquear: !!c.bloquear }));
+    .map((c) => ({ id: c.id, nome: c.nome, telefone: c.telefone || '', limite: c.limite || '', bloquear: !!c.bloquear, semFiado: !!c.semFiado }));
   return { ok: true, clientes, fiadoAberto };
 }
 
@@ -82,7 +82,14 @@ export async function POST(request) {
     let nova;
     if (id) {
       if (!lista.some((c) => c && c.id === id)) return NextResponse.json({ ok: false, erro: 'Cliente não encontrado.' }, { status: 404 });
-      nova = lista.map((c) => (c && c.id === id ? { ...c, nome, telefone, limite, bloquear } : c));
+      // `liberarFiado` é um pedido explícito: corrigir um telefone não pode, sem
+      // querer, abrir fiado pra quem nasceu da pulseira.
+      nova = lista.map((c) => {
+        if (!c || c.id !== id) return c;
+        const r = { ...c, nome, telefone, limite, bloquear };
+        if (body?.liberarFiado === true && p === 'dona') delete r.semFiado;
+        return r;
+      });
     } else {
       nova = [{ id: uid(), nome, telefone, limite, bloquear, criadoPor: p }, ...lista];
     }
