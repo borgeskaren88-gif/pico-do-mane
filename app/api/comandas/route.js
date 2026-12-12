@@ -7,7 +7,7 @@ import { num, limparNome, fiadoDaVenda, abertoDaVenda, brl, diaOperacional } fro
 import { precoAgora, promoValeAgora } from '../../../lib/promocao';
 import { fiadoEmAberto, situacaoFiado } from '../../../lib/clientes';
 import { lerNegocio } from '../../../lib/negocio';
-import { modoDaCasa, ehPulseira, telefoneValido, registrarCliente } from '../../../lib/comandas';
+import { modoDaCasa, ehPulseira, telefoneValido, telefoneBonito, registrarCliente } from '../../../lib/comandas';
 import { enviarPush, notificarEstoqueCritico, notificarComandaFechada, notificarSaidaSemVenda } from '../../../lib/push';
 
 export const dynamic = 'force-dynamic';
@@ -514,6 +514,30 @@ export async function GET(request) {
         .sort((a, b) => (Number(b.ts) || 0) - (Number(a.ts) || 0))
         .slice(0, 20);
       return NextResponse.json({ ok: true, cortesias: lista, podeDesfazer: papel() === 'dona' });
+    }
+
+    // QUEM JÁ É CLIENTE, pra não digitar o telefone de novo.
+    //
+    // "A gente tem pessoas que já têm conta aqui, já vieram e cadastraram um
+    // número. Eu vou ter que botar o número toda vez?" Ao escrever o nome (ou
+    // o começo do telefone) na pulseira, a tela sugere quem já está em
+    // Clientes; tocar preenche os dois. Só devolve com 2 letras (ou 4 números)
+    // e no máximo 6, pra não ser um jeito de baixar a lista inteira.
+    const buscaCliente = new URL(request.url).searchParams.get('clienteBusca');
+    if (buscaCliente != null) {
+      const sem = (s) => String(s == null ? '' : s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+      const q = sem(txt(buscaCliente, 40));
+      const dig = q.replace(/\D/g, '');
+      const porNumero = dig.length >= 4 && dig.length >= q.replace(/\s/g, '').length - 3;
+      if (!porNumero && q.length < 2) return NextResponse.json({ ok: true, achados: [] });
+      const blobB = await lerPainel(sb);
+      const achados = arr(blobB.clientes)
+        .filter((c) => c && c.nome)
+        .filter((c) => (porNumero ? String(c.telefone || '').replace(/\D/g, '').includes(dig) : sem(c.nome).includes(q)))
+        .sort((a, b) => Number(sem(b.nome).startsWith(q)) - Number(sem(a.nome).startsWith(q)) || String(a.nome).localeCompare(String(b.nome)))
+        .slice(0, 6)
+        .map((c) => ({ nome: String(c.nome), telefone: telefoneValido(c.telefone) ? telefoneBonito(c.telefone) : '' }));
+      return NextResponse.json({ ok: true, achados });
     }
 
     // O FIADO DE QUEM ESTÁ NA COMANDA — perguntado SÓ quando a tela precisa.
