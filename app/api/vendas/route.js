@@ -312,7 +312,7 @@ export async function POST(request) {
         if (baixou) {
           const fichas = new Map((Array.isArray(blob.fichas) ? blob.fichas : []).filter((f) => f && f.cardapioId).map((f) => [f.cardapioId, Array.isArray(f.itens) ? f.itens : []]));
           const estoque = (Array.isArray(blob.estoque) ? blob.estoque : []).slice();
-          const motivo = `Estorno · venda ${r.cancelada ? 'cancelada' : 'corrigida'} (Mesa ${v.mesa || '—'})`;
+          const motivo = `Estorno · venda ${r.cancelada ? 'cancelada' : 'corrigida'} (${v.pulseira ? 'Pulseira' : 'Mesa'} ${v.mesa || '—'})`;
           const tocados = new Set();
           for (const rem of r.removidos) {
             for (const ing of [...(fichas.get(rem.cardapioId) || []), ...rem.extras]) {
