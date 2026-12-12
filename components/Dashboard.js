@@ -48,6 +48,7 @@ import Fiados from './Fiados';
 import Clientes from './Clientes';
 import Estoque from './Estoque';
 import Margem from './Margem';
+import Precificacao from './Precificacao';
 import PrecoCerto from './PrecoCerto';
 import Fornecedores from './Fornecedores';
 import FichasTecnicas from './FichasTecnicas';
@@ -387,7 +388,7 @@ export default function Dashboard() {
         .catch(() => { /* ignora */ });
     } catch { /* ignora */ }
   }, []);
-  useEffect(() => { if (['hoje', 'darci', 'relatorios', 'marketing', 'receitas', 'salao', 'caixa', 'diario', 'backup', 'abastecimento', 'previsao'].includes(tab)) carregarVendas(); }, [tab]);
+  useEffect(() => { if (['hoje', 'darci', 'relatorios', 'marketing', 'receitas', 'salao', 'caixa', 'diario', 'backup', 'abastecimento', 'previsao', 'precificacao'].includes(tab)) carregarVendas(); }, [tab]);
   useEffect(() => { if (tab === 'salao' && (subSalao === 'fiados' || subSalao === 'vendas')) carregarVendas(); }, [subSalao]);
 
 
@@ -613,7 +614,7 @@ export default function Dashboard() {
   // sabores/combos. Sem isso, quem ia direto pro Cardápio via a lista vazia.
   useEffect(() => {
     if (tab === 'abastecimento') carregarEstoque({ sincronizar: true });
-    else if (tab === 'salao' || tab === 'financas' || tab === 'previsao' || tab === 'hoje' || tab === 'darci') carregarEstoque({});
+    else if (tab === 'salao' || tab === 'financas' || tab === 'previsao' || tab === 'precificacao' || tab === 'hoje' || tab === 'darci') carregarEstoque({});
   }, [tab, carregarEstoque]);
 
   // Uma ação do estoque (add/mov/edit/del/fichas): chama a API e atualiza o
@@ -728,7 +729,7 @@ export default function Dashboard() {
     ['darci', 'Darci'], ['brain', 'Brain'], ['hoje', 'Dashboard'], ['aovivo', 'Bar ao vivo'], ['diario', 'Log Operacional'], ['financas', 'Finanças'],
     ['abastecimento', 'Abastecimento'], ['previsao', 'Previsão'], ['garrafas', 'Controle'],
     ['salao', 'Central de Operações'], ['despesarapida', 'Despesa Rápida'],
-    ['ponto', 'Ponto'], ['pasta', 'Pasta'], ['marketing', 'Marketing'], ['notificacoes', 'Notificações'], ['widget', 'Widget'], ['acessos', 'Acessos'], ['backup', 'Backup'], ['negocio', 'Meu negócio'], ['guia', 'Como usar'], ['reservas', 'Reservas'], ['assinatura', 'Assinatura'],
+    ['ponto', 'Ponto'], ['pasta', 'Pasta'], ['marketing', 'Marketing'], ['precificacao', 'Precificação'], ['notificacoes', 'Notificações'], ['widget', 'Widget'], ['acessos', 'Acessos'], ['backup', 'Backup'], ['negocio', 'Meu negócio'], ['guia', 'Como usar'], ['reservas', 'Reservas'], ['assinatura', 'Assinatura'],
   ];
 
   // Barra lateral: as áreas agrupadas por assunto (no PC fica fixa na lateral;
@@ -748,7 +749,7 @@ export default function Dashboard() {
     // Backup, Acessos, Notificações e Widget saíram daqui pra dentro da
     // engrenagem: são telas de AJUSTAR o sistema, mexidas uma vez e nunca
     // mais, e estavam alongando o menu do trabalho do dia a dia.
-    { titulo: 'Gestão', itens: [['pasta', 'Pasta'], ['marketing', 'Marketing']] },
+    { titulo: 'Gestão', itens: [['precificacao', 'Precificação'], ['pasta', 'Pasta'], ['marketing', 'Marketing']] },
   ];
 
   // Lembra a última área aberta (no aparelho), pra que atualizar a página caia na
@@ -1224,6 +1225,7 @@ export default function Dashboard() {
         {tab === 'marketing' && <Marketing dados={marketing} onChange={upd.marketing} receitas={receitas} />}
         {tab === 'notificacoes' && <Notificacoes />}
         {tab === 'widget' && <Widget />}
+        {tab === 'precificacao' && <Precificacao cardapio={cardapio} fichas={fichas} estoque={estoque} compras={compras} vendas={vendas} onCardapio={upd.cardapio} onAcaoEstoque={estoqueAcao} />}
         {tab === 'previsao' && <Previsao vendas={vendas} cardapio={cardapio} fichas={fichas} estoque={estoque} />}
         {tab === 'despesarapida' && <DespesaRapida dados={despesas} onChange={upd.despesas} textoInicial={despesaInicial} />}
         {tab === 'acessos' && <Acessos />}
