@@ -39,6 +39,8 @@ export default function Clientes({ dados = [], onChange, vendas = [], onSalvar, 
   };
   const editar = (c) => { setNovo({ nome: c.nome || '', telefone: c.telefone || '', limite: c.limite || '', bloquear: !!c.bloquear }); setEditId(c.id); window.scrollTo({ top: 0, behavior: 'smooth' }); };
   const cancelar = () => { setNovo(vazio()); setEditId(null); };
+  // Cliente que nasceu da pulseira vem SEM fiado; só a dona libera (na tela dela).
+  const liberarFiado = (id) => onChange(dados.map((c) => { if (c.id !== id) return c; const { semFiado, ...resto } = c; return resto; }));
   const excluir = (id) => { if (typeof window !== 'undefined' && !window.confirm('Excluir este cliente?')) return; if (id === editId) cancelar(); onChange(dados.filter((c) => c.id !== id)); };
 
   const ordenados = [...dados].sort((a, b) => (a.nome || '').localeCompare(b.nome || ''));
@@ -79,8 +81,14 @@ export default function Clientes({ dados = [], onChange, vendas = [], onSalvar, 
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontSize: 15, fontWeight: 700 }}>{c.nome}</div>
                   <div style={{ fontSize: 12, color: C.faint, marginTop: 2 }}>
-                    {c.telefone ? c.telefone + ' · ' : ''}{lim > 0 ? <>limite {brl(lim)}{c.bloquear ? ' · bloqueia' : ''}</> : 'sem limite de fiado'}
+                    {c.telefone ? c.telefone + ' · ' : ''}{c.semFiado ? 'veio da pulseira' : lim > 0 ? <>limite {brl(lim)}{c.bloquear ? ' · bloqueia' : ''}</> : 'sem limite de fiado'}
                   </div>
+                  {c.semFiado && (
+                    <div data-sem-fiado style={{ fontSize: 12, color: C.amber, fontWeight: 700, marginTop: 4 }}>
+                      Fiado não liberado
+                      {!onSalvar && <button onClick={() => liberarFiado(c.id)} style={{ background: 'none', border: `1px solid ${C.amber}`, color: C.amber, borderRadius: 8, padding: '2px 8px', fontSize: 11.5, fontWeight: 800, cursor: 'pointer', marginLeft: 8 }}>Liberar fiado</button>}
+                    </div>
+                  )}
                 </div>
                 <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
                   <button onClick={() => editar(c)} style={{ background: 'none', border: 'none', color: C.accent, cursor: 'pointer', fontSize: 12, fontWeight: 700, padding: 4 }}>Editar</button>

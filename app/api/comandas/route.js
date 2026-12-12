@@ -7,7 +7,7 @@ import { num, limparNome, fiadoDaVenda, abertoDaVenda, brl, diaOperacional } fro
 import { precoAgora, promoValeAgora } from '../../../lib/promocao';
 import { fiadoEmAberto, situacaoFiado } from '../../../lib/clientes';
 import { lerNegocio } from '../../../lib/negocio';
-import { modoDaCasa, ehPulseira, telefoneValido } from '../../../lib/comandas';
+import { modoDaCasa, ehPulseira, telefoneValido, registrarCliente } from '../../../lib/comandas';
 import { enviarPush, notificarEstoqueCritico, notificarComandaFechada, notificarSaidaSemVenda } from '../../../lib/push';
 
 export const dynamic = 'force-dynamic';
@@ -336,6 +336,7 @@ async function fecharComanda(sb, c, body, p) {
     if (fiado > 0.005 && p !== 'dona') {
       const blobCli = await lerPainel(sb);
       const nomes = (Array.isArray(blobCli.clientes) ? blobCli.clientes : [])
+        .filter((x) => !(x && x.semFiado))
         .map((x) => limparNome(x && x.nome).toLowerCase()).filter(Boolean);
       if (!nomes.includes(limparNome(nomeCli).toLowerCase())) {
         return {
@@ -443,6 +444,15 @@ async function fecharComanda(sb, c, body, p) {
         try { await notificarEstoqueCritico(sb, blobAtual.estoque, rb.estoque); } catch (e) { /* push nunca quebra a venda */ }
       }
     } catch (e) { /* estoque nunca quebra a venda */ }
+    // Pulseira: quem pegou vira cliente (ou ganha o telefone, se já existia só
+    // com o nome). Best-effort, e dentro de try: a venda já está salva.
+    if (ehPulseira(c) && c.telefone) {
+      try {
+        const blobC = await lerPainel(sb);
+        const r = registrarCliente(arr(blobC.clientes), { nome: c.nome, telefone: c.telefone, id: uid(), por: p });
+        if (r.mudou) await gravarPainelParcial(sb, { clientes: r.clientes });
+      } catch (e) { /* cadastro nunca quebra a venda */ }
+    }
     // Aviso na hora da comanda fechada (fiado ou valor alto, conforme a dona
     // configurou em Notificações).
     try { await notificarComandaFechada(sb, venda); } catch (e) { /* push nunca quebra a venda */ }
@@ -556,7 +566,7 @@ export async function GET(request) {
       };
     });
     // Só os nomes dos clientes, pro seletor de "quem ficou devendo" no fiado.
-    const clientes = (Array.isArray(blob.clientes) ? blob.clientes : []).map((c) => (c && c.nome ? String(c.nome) : '')).filter(Boolean).sort((a, b) => a.localeCompare(b));
+    const clientes = (Array.isArray(blob.clientes) ? blob.clientes : []).filter((c) => !(c && c.semFiado) || papel() === 'dona').map((c) => (c && c.nome ? String(c.nome) : '')).filter(Boolean).sort((a, b) => a.localeCompare(b));
     // Itens do estoque (só nome/unidade, SEM custo/saldo) pro garçom registrar
     // perda/quebra sem ver os números do bar.
     const estoqueItens = (Array.isArray(blob.estoque) ? blob.estoque : [])
