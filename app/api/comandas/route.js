@@ -307,6 +307,13 @@ async function fecharComanda(sb, c, body, p) {
     }
     // Conta já quitada pelos parciais fecha sem cobrar mais nada.
     if (!pags.length && aReceber > 0.005) return { falhou: true, erro: 'Informe como foi pago.', status: 400 };
+    // RESERVA = o sinal que o cliente já pagou ANTES (Pix na hora de garantir a
+    // mesa). Abate da conta, mas o dinheiro já entrou naquele dia: aqui não é
+    // Pix, nem cartão, nem gaveta — senão ele aparece duas vezes.
+    // No balcão não existe reserva.
+    if (c.balcao && pags.some((x) => x.forma === 'Reserva')) {
+      return { falhou: true, status: 400, erro: 'Venda de balcão não tem reserva.' };
+    }
     const soma = Math.round(pags.reduce((s, x) => s + x.valor, 0) * 100) / 100;
     if (Math.abs(soma - aReceber) > 0.05) {
       return { falhou: true, status: 400, erro: jaPago > 0.005
