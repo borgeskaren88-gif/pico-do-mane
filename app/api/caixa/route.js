@@ -143,7 +143,7 @@ const n2 = (n) => Math.round(num(n) * 100) / 100;
 // história inteira no mesmo pedido.
 function entradasDoCaixa(todas, caixaId) {
   const vendas = todas.filter((v) => v.caixaId === caixaId);
-  const ent = { Dinheiro: 0, Pix: 0, 'Crédito': 0, 'Débito': 0, Fiado: 0 };
+  const ent = { Dinheiro: 0, Pix: 0, 'Crédito': 0, 'Débito': 0, Fiado: 0, Reserva: 0 };
   let servico = 0;
   for (const v of vendas) {
     servico = n2(servico + (Number(v.servico) || 0));

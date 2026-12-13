@@ -17,7 +17,9 @@ import { rotuloDoLugar, telefoneValido, telefoneBonito } from '../lib/comandas';
 // escolheu lá — inclusive pra pôr "Almoço" na frente no dia do almoço.
 import { categoriasDoCardapio } from './Cardapio';
 import { useNomeDoPapel } from './useNomeDoPapel';
-const FORMAS_PAG = ['Dinheiro', 'Pix', 'Crédito', 'Débito', 'Fiado'];
+const FORMAS_PAG = ['Dinheiro', 'Pix', 'Crédito', 'Débito', 'Fiado', 'Reserva'];
+// No balcão ninguém reservou: sem a "Reserva".
+const FORMAS_BALCAO = FORMAS_PAG.filter((f) => f !== 'Reserva');
 
 // O BALCÃO.
 //
@@ -161,7 +163,7 @@ function TelaBalcao({ cardapio, clientes, onCobrar, onSair, busy, erro }) {
 
           <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 8 }}>Como pagou?</div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
-            {FORMAS_PAG.map((f) => (
+            {FORMAS_BALCAO.map((f) => (
               <button key={f} onClick={() => setForma(f)} disabled={busy}
                 style={{ border: 'none', borderRadius: 999, padding: '11px 18px', fontSize: 15, fontWeight: 800, cursor: 'pointer',
                   background: forma === f ? C.accent : `color-mix(in srgb, ${C.accent} 10%, ${C.panel})`,
@@ -1108,11 +1110,14 @@ export default function Comandas({ papel = 'dona' }) {
 
                 {FORMAS_PAG.map((f) => (
                   <div key={f} style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-                    <span style={{ width: 82, flexShrink: 0, fontSize: 13, fontWeight: 700, color: f === 'Fiado' ? C.amber : C.text }}>{f}</span>
+                    <span style={{ width: 82, flexShrink: 0, fontSize: 13, fontWeight: 700, color: f === 'Fiado' ? C.amber : f === 'Reserva' ? C.green : C.text }}>{f}</span>
                     <div style={{ flex: 1, minWidth: 0 }}><NumInput value={fecharForm.valores[f] || ''} onChange={setVal(f)} /></div>
                     <button onClick={() => preencherResto(f)} style={{ background: 'none', border: `1px solid ${C.line}`, color: C.muted, borderRadius: 8, padding: '7px 9px', fontSize: 11, fontWeight: 700, cursor: 'pointer', flexShrink: 0 }}>resto</button>
                   </div>
                 ))}
+                <div data-ajuda-reserva style={{ fontSize: 11.5, color: C.faint, margin: '-2px 0 8px', lineHeight: 1.4 }}>
+                  <b style={{ color: C.green }}>Reserva</b> é o sinal que o cliente já pagou antes. Abate da conta, mas não entra de novo no Pix, no cartão nem na gaveta.
+                </div>
                 <div style={{ fontSize: 13, marginTop: 4, marginBottom: fiadoVal > 0 ? 10 : 6, fontWeight: 700, color: confere ? C.green : C.amber }}>
                   {confere ? 'Confere!' : falta > 0 ? `Falta ${brl(falta)}` : `Passou ${brl(-falta)}`}
                   <span style={{ color: C.faint, fontWeight: 500 }}> · somado {brl(soma)} de {brl(totalFinal)}</span>

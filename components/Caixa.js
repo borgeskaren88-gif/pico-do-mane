@@ -182,6 +182,12 @@ export default function Caixa({ papel = 'dona', receitas = null, onReceitas = nu
               <span style={{ fontWeight: 800, color: C.text }}>Dinheiro na gaveta (saldo final)</span>
               <span style={{ fontWeight: 800, color: C.green, fontVariantNumeric: 'tabular-nums' }}>{brl(dados.dinheiroFinal)}</span>
             </div>
+            {(entradas.Reserva || 0) > 0 && (
+              <div data-reserva-caixa style={{ display: 'flex', justifyContent: 'space-between', padding: '7px 0', borderTop: `1px solid ${C.line}`, fontSize: 13 }}>
+                <span style={{ color: C.muted }}>Reserva abatida (sinal já recebido, não é caixa)</span>
+                <span style={{ fontWeight: 700, color: C.muted, fontVariantNumeric: 'tabular-nums' }}>{brl(entradas.Reserva)}</span>
+              </div>
+            )}
             {(entradas.Fiado || 0) > 0 && (
               <div style={{ display: 'flex', justifyContent: 'space-between', padding: '7px 0', borderTop: `1px solid ${C.line}`, fontSize: 13 }}>
                 <span style={{ color: C.amber }}>Fiado gerado hoje (não é caixa)</span>
