@@ -273,7 +273,7 @@ function SenhaNova({ codigo, onTrocar }) {
         autoCapitalize="none" autoCorrect="off" spellCheck="false" style={{ ...inputStyle, flex: 1 }} />
       <button
         onClick={async () => { const j = await onTrocar({ acao: 'senha', codigo, senha }); if (j) { setFeito(true); setAberto(false); setSenha(''); } }}
-        style={{ background: C.accent, color: '#06101F', border: 'none', borderRadius: 9, padding: '10px 14px', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>Trocar</button>
+        style={{ background: C.accent, color: C.onAccent, border: 'none', borderRadius: 9, padding: '10px 14px', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>Trocar</button>
       <button onClick={() => { setAberto(false); setSenha(''); }}
         style={{ background: 'none', border: 'none', color: C.muted, fontSize: 13, cursor: 'pointer' }}>Cancelar</button>
     </div>

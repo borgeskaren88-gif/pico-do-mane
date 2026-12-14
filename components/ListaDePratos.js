@@ -45,7 +45,7 @@ export default function ListaDePratos({ itens = [], marcados = [], onAlternar, j
             borderRadius: 999, padding: '4px 11px', fontSize: 11.5, fontWeight: 800, cursor: 'pointer',
             border: `1px solid ${soMarcados ? C.accent : C.line}`,
             background: soMarcados ? C.accent : 'transparent',
-            color: soMarcados ? '#06101F' : C.muted,
+            color: soMarcados ? C.onAccent : C.muted,
           }}>{soMarcados ? 'vendo só os marcados' : 'ver só os marcados'}</button>
         )}
         <div style={{ flex: '1 1 150px', minWidth: 0 }}>

@@ -1,6 +1,6 @@
 'use client';
 import React, { useState, useMemo, useRef, useEffect } from 'react';
-import { C, Card, Btn, Field, TextInput, NumInput, Select, Empty, Resumo, SecTitle, PageTitle, inputStyle, QtdInput } from './ui';
+import { C, Card, Btn, Field, TextInput, NumInput, Select, Empty, Resumo, SecTitle, PageTitle, inputStyle, QtdInput, Icone } from './ui';
 import { brl, num, fmtDate, limparNome, todayISO, diaOperacional, CATEGORIAS_PRODUTO, numQtd, paraCampo } from '../lib/util';
 import { analisarAbastecimento } from '../lib/abastecimento';
 import PainelAbastecimento from './PainelAbastecimento';
@@ -729,7 +729,7 @@ export default function Estoque({ itens = [], carregado = true, onAcao, compras 
           <div style={{ marginTop: 12, borderTop: `1px solid ${C.hair}`, paddingTop: 10 }}>
             <div style={{ display: 'flex', gap: 6, marginBottom: 12 }}>
               {[['hoje', 'Hoje'], ['mes', 'Este mês']].map(([v, rot]) => (
-                <button key={v} onClick={() => setPeriodoSaidas(v)} style={{ border: `1px solid ${periodoSaidas === v ? C.accent : C.line}`, background: periodoSaidas === v ? C.accent : 'transparent', color: periodoSaidas === v ? '#06101F' : C.muted, borderRadius: 999, padding: '6px 14px', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>{rot}</button>
+                <button key={v} onClick={() => setPeriodoSaidas(v)} style={{ border: `1px solid ${periodoSaidas === v ? C.accent : C.line}`, background: periodoSaidas === v ? C.accent : 'transparent', color: periodoSaidas === v ? C.onAccent : C.muted, borderRadius: 999, padding: '6px 14px', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>{rot}</button>
               ))}
             </div>
             {!saidasMes.temAlgo ? (
@@ -1168,7 +1168,7 @@ export default function Estoque({ itens = [], carregado = true, onAcao, compras 
       <SecTitle>Meu estoque ({itens.filter((it) => !it.arquivado).length})</SecTitle>
       <div role="group" aria-label="Como ver o estoque" style={{ display: 'inline-flex', background: C.panel2, border: `1px solid ${C.line}`, borderRadius: 999, padding: 2, gap: 2, marginBottom: 12 }}>
         {[['lista', 'Lista'], ['cartoes', 'Cartões']].map(([v, rot]) => (
-          <button key={v} data-visao-estoque={v} onClick={() => escolherVisao(v)} aria-pressed={visao === v} style={{ border: 'none', cursor: 'pointer', borderRadius: 999, padding: '5px 16px', fontSize: 12.5, fontWeight: 800, background: visao === v ? C.accent : 'transparent', color: visao === v ? '#06101F' : C.muted }}>{rot}</button>
+          <button key={v} data-visao-estoque={v} onClick={() => escolherVisao(v)} aria-pressed={visao === v} style={{ border: 'none', cursor: 'pointer', borderRadius: 999, padding: '5px 16px', fontSize: 12.5, fontWeight: 800, background: visao === v ? C.accent : 'transparent', color: visao === v ? C.onAccent : C.muted }}>{rot}</button>
         ))}
       </div>
       {/* OS FILTROS DA LISTA: o mesmo vocabulário do painel de cima. */}
@@ -1178,7 +1178,7 @@ export default function Estoque({ itens = [], carregado = true, onAcao, compras 
           .map(([v, rot, n, cor]) => (
             <button key={v} data-filtro={v} onClick={() => setFiltroLista(v)} aria-pressed={filtroLista === v} style={{
               flexShrink: 0, border: `1px solid ${filtroLista === v ? cor : C.line}`, background: filtroLista === v ? cor : 'transparent',
-              color: filtroLista === v ? '#06101F' : C.muted, borderRadius: 999, padding: '6px 13px', fontSize: 12.5, fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap',
+              color: filtroLista === v ? (cor === C.amber || cor === C.green ? '#06101F' : C.onAccent) : C.muted, borderRadius: 999, padding: '6px 13px', fontSize: 12.5, fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap',
             }}>{rot} <span style={{ opacity: 0.8 }}>{n}</span></button>
           ))}
       </div>)}
@@ -1189,7 +1189,7 @@ export default function Estoque({ itens = [], carregado = true, onAcao, compras 
           onFoto={(it, foto) => onAcao({ acao: 'edit', id: it.id, campos: { foto } })}
           onAbrir={(it) => { setBusca(it.nome || ''); setFiltroLista('tudo'); escolherVisao('lista'); if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' }); }} />
       ) : !carregado ? <Empty>Carregando…</Empty> : itens.length === 0 ? (
-        <Empty>Seu estoque está vazio.<br />Cadastre um item acima, ou use as sugestões das suas compras. 👆</Empty>
+        <Empty>Seu estoque está vazio.<br />Cadastre um item acima, ou use as sugestões das suas compras.</Empty>
       ) : grupos.map((g) => {
         const buscando = busca.trim().length > 0;
         const aberto = buscando || !!catAberta[g.cat];
@@ -1235,7 +1235,7 @@ export default function Estoque({ itens = [], carregado = true, onAcao, compras 
                     {corVal ? (
                       <div style={{ marginTop: 6, display: 'inline-flex', alignItems: 'center', gap: 6, background: `color-mix(in srgb, ${corVal} 18%, transparent)`, border: `1px solid ${corVal}`, borderRadius: 999, padding: '3px 10px' }}>
                         <span style={{ fontSize: 11.5, fontWeight: 800, color: corVal }}>
-                          {nvVal === 'vencido' ? '⚠ ' : ''}{textoValidade(dias)}
+                          {nvVal === 'vencido' ? <Icone nome="alerta" style={{ marginRight: 4 }} /> : ''}{textoValidade(dias)}
                         </span>
                         <span style={{ fontSize: 11, color: C.faint }}>{fmtDate(it.validade)}</span>
                       </div>

@@ -1,6 +1,6 @@
 'use client';
 import React, { useState, useEffect, useCallback } from 'react';
-import { C, Card, Btn } from './ui';
+import { C, Card, Btn, Icone } from './ui';
 import { pushSuportado, ehIOS, estaInstalado, statusPush, ativarPush, testarPush } from '../lib/pushClient';
 
 // Cartão compacto pra ativar as notificações (usado na Cozinha). Assunto define
@@ -41,7 +41,7 @@ export default function SinoNotificacoes({ titulo = 'Avisos no celular', descric
   return (
     <Card style={{ marginBottom: 16, borderColor: inscrito ? C.green : C.accent, padding: 14 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: precisaInstalar ? 8 : 10 }}>
-        <span style={{ fontSize: 18 }}>🔔</span>
+        <span style={{ display: 'flex', color: C.accent }}><Icone nome="sino" tam={20} /></span>
         <div style={{ minWidth: 0 }}>
           <div style={{ fontSize: 15, fontWeight: 800 }}>{titulo}</div>
           <div style={{ fontSize: 12, color: C.faint }}>{descricao}</div>

@@ -1,7 +1,7 @@
 'use client';
 import React, { useState, useMemo } from 'react';
 import { C, Card, Btn, KPI, Field, TextInput, NumInput, QtdInput, Select, Area, Empty, Resumo, SecTitle, PageTitle, inputStyle, Sugestoes } from './ui';
-import { brl, num, todayISO, ymOf, weekday, fmtDate, mesLabel, addDays, uid, limparNome, FONTES_RECEITA, CUSTO_VARIAVEL, DESPESA_OPERACIONAL, CATEGORIAS_DESPESA, CATEGORIAS_PRODUTO, DIAS, MESES, paraCampo } from '../lib/util';
+import { brl, num, todayISO, ymOf, weekday, fmtDate, mesLabel, addDays, uid, limparNome, FONTES_RECEITA, CUSTO_VARIAVEL, DESPESA_OPERACIONAL, CATEGORIAS_DESPESA, CATEGORIAS_PRODUTO, DIAS, MESES, paraCampo, pctBR } from '../lib/util';
 import MicBtn from './MicBtn';
 import { EMBALAGENS, melhorCompra, precoUnitario, descreveEmbalagem } from '../lib/cotacao';
 import CompradorEsperto from './CompradorEsperto';
@@ -139,7 +139,7 @@ export default function Cotacoes({ dados, onChange, estoque = [], compras = [], 
           <Card key={grp.nome} style={{ marginBottom: 10, padding: 14 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
               <div style={{ fontWeight: 700, fontSize: 15 }}>{grp.nome}{grp.categoria && <span style={{ fontSize: 12, color: C.faint, fontWeight: 400 }}> · {grp.categoria}</span>}</div>
-              {grp.variacao > 0 && <div style={{ fontSize: 12, color: grp.variacao > 10 ? C.red : C.amber, fontWeight: 700 }}>▲ {grp.variacao.toFixed(1)}%</div>}
+              {grp.variacao > 0 && <div style={{ fontSize: 12, color: grp.variacao > 10 ? C.red : C.amber, fontWeight: 700 }}>▲ {pctBR(grp.variacao)}</div>}
             </div>
             <div style={{ display: 'flex', gap: 16, marginTop: 8, flexWrap: 'wrap', fontVariantNumeric: 'tabular-nums' }}>
               <div><div style={{ fontSize: 11, color: C.muted }}>Menor por unidade</div><div style={{ color: C.green, fontWeight: 700 }}>{brl(grp.menor)}</div></div>
@@ -168,7 +168,7 @@ export default function Cotacoes({ dados, onChange, estoque = [], compras = [], 
                   </span>
                   <span style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
                     <b style={{ color: precoUnitario(r) === grp.menor ? C.green : C.text, fontVariantNumeric: 'tabular-nums' }}>{brl(precoUnitario(r))}<span style={{ fontSize: 10.5, color: C.faint, fontWeight: 400 }}>/un</span></b>
-                    <button onClick={() => editar(r)} style={{ background: editId === r.id ? C.accent : 'transparent', color: editId === r.id ? '#06101F' : C.accent, border: `1px solid ${C.accent}`, borderRadius: 8, cursor: 'pointer', fontSize: 12, fontWeight: 700, padding: '4px 10px' }}>Editar</button>
+                    <button onClick={() => editar(r)} style={{ background: editId === r.id ? C.accent : 'transparent', color: editId === r.id ? C.onAccent : C.accent, border: `1px solid ${C.accent}`, borderRadius: 8, cursor: 'pointer', fontSize: 12, fontWeight: 700, padding: '4px 10px' }}>Editar</button>
                     <button onClick={() => excluir(r.id)} title="Excluir" style={{ background: 'none', border: 'none', color: C.faint, cursor: 'pointer', fontSize: 18, lineHeight: 1, padding: '2px 4px' }}>×</button>
                   </span>
                 </div>

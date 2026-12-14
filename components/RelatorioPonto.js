@@ -139,7 +139,7 @@ export default function RelatorioPonto({ mesInicial, negocio = '' }) {
         {meses.map((m) => (
           <button key={m} onClick={() => { setMes(m); setAberto(''); }} style={{
             flexShrink: 0, border: `1px solid ${m === mes ? C.accent : C.line}`, cursor: 'pointer',
-            background: m === mes ? C.accent : 'transparent', color: m === mes ? '#06101F' : C.muted,
+            background: m === mes ? C.accent : 'transparent', color: m === mes ? C.onAccent : C.muted,
             borderRadius: 999, padding: '6px 14px', fontSize: 12.5, fontWeight: 700, whiteSpace: 'nowrap',
           }}>{rotuloMes0(m)}{rotuloDoPeriodo(m, fech) ? <span style={{ display: 'block', fontSize: 10, fontWeight: 600, opacity: 0.8 }}>{rotuloDoPeriodo(m, fech)}</span> : null}</button>
         ))}

@@ -70,7 +70,7 @@ export default function Fornecedores({ compras = [] }) {
             borderRadius: 999, padding: '7px 13px', fontSize: 12, fontWeight: 800, cursor: 'pointer',
             border: `1px solid ${periodo === v ? C.accent : C.line}`,
             background: periodo === v ? C.accent : 'transparent',
-            color: periodo === v ? '#06101F' : C.muted,
+            color: periodo === v ? C.onAccent : C.muted,
           }}>{rot}</button>
         ))}
       </div>

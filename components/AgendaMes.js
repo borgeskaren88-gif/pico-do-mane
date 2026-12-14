@@ -426,7 +426,7 @@ export default function AgendaMes() {
                 {[['grupos', 'Períodos'], ['lista', 'Lista']].map(([v, rot]) => (
                   <button key={v} data-visao={v} onClick={() => escolherVisao(v)} aria-pressed={visao === v} style={{
                     border: 'none', cursor: 'pointer', borderRadius: 999, padding: '4px 12px', fontSize: 11.5, fontWeight: 800,
-                    background: visao === v ? C.accent : 'transparent', color: visao === v ? '#06101F' : C.muted,
+                    background: visao === v ? C.accent : 'transparent', color: visao === v ? C.onAccent : C.muted,
                   }}>{rot}</button>
                 ))}
               </div>}

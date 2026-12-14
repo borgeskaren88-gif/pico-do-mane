@@ -466,7 +466,7 @@ export default function DarciFlutuante({ onAbrir, onAnotar, ...dados }) {
                     const feito = await onAnotar({ ...pedido, dados: { ...pedido.dados, ...edit } });
                     setPedido(null);
                     setResposta(feito && feito.ok ? (feito.msg || 'Feito, anotado.') : (feito && feito.erro) || 'Não consegui gravar.');
-                  }} style={{ border: 'none', background: podeGravar ? C.accent : C.line, color: podeGravar ? '#06101F' : C.faint, borderRadius: 10, padding: '9px 16px', fontSize: 13, fontWeight: 800, cursor: podeGravar ? 'pointer' : 'default' }}>Confirmar</button>
+                  }} style={{ border: 'none', background: podeGravar ? C.accent : C.line, color: podeGravar ? C.onAccent : C.faint, borderRadius: 10, padding: '9px 16px', fontSize: 13, fontWeight: 800, cursor: podeGravar ? 'pointer' : 'default' }}>Confirmar</button>
                   <button onClick={() => setPedido(null)} style={{ border: `1px solid ${C.line}`, background: 'transparent', color: C.muted, borderRadius: 10, padding: '9px 14px', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>Cancelar</button>
                 </div>
               </div>
@@ -504,7 +504,7 @@ export default function DarciFlutuante({ onAbrir, onAnotar, ...dados }) {
                 </button>
               ) : (
                 <button onClick={() => responderAgora(pergunta)}
-                  style={{ flexShrink: 0, borderRadius: 12, cursor: 'pointer', padding: '10px 13px', fontSize: 13, fontWeight: 800, background: C.accent, color: '#06101F', border: 'none' }}>Ir</button>
+                  style={{ flexShrink: 0, borderRadius: 12, cursor: 'pointer', padding: '10px 13px', fontSize: 13, fontWeight: 800, background: C.accent, color: C.onAccent, border: 'none' }}>Ir</button>
               )}
             </div>
 

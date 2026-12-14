@@ -146,7 +146,7 @@ export default function Diario({ dados, onChange, receitas = [], onReceitas, vis
         </div>
         <div style={{ flex: '1 1 220px', minWidth: 0, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))', gap: 10, alignContent: 'start' }}>
           <KPI titulo="Dias registrados" valor={dados.length} />
-          <KPI titulo="Nota média" valor={media ? media.toFixed(1) : '—'} cor={C.accent} />
+          <KPI titulo="Nota média" valor={media ? media.toFixed(1).replace('.', ',') : '—'} />
           <KPI titulo="Receita lançada" valor={'R$ ' + Math.round(receitaTotal).toLocaleString('pt-BR')} cor={C.green} />
         </div>
       </div>
@@ -155,7 +155,7 @@ export default function Diario({ dados, onChange, receitas = [], onReceitas, vis
         {[['fechamento', 'Fechamento'], ['movimento', 'Movimento'], ['atrasados', 'Recebimentos atrasados']].map(([v, rot]) => (
           <button key={v} onClick={() => setAbaLog(v)} style={{
             flex: 1, border: 'none', cursor: 'pointer', borderRadius: 9, padding: '9px 8px', fontSize: 13.5, fontWeight: 700,
-            background: abaLog === v ? C.accent : 'transparent', color: abaLog === v ? '#06101F' : C.muted,
+            background: abaLog === v ? C.accent : 'transparent', color: abaLog === v ? C.onAccent : C.muted,
           }}>{rot}</button>
         ))}
       </div>
@@ -164,7 +164,7 @@ export default function Diario({ dados, onChange, receitas = [], onReceitas, vis
       {/* Anotação rápida: registra AGORA algo que está acontecendo, pra não
           esquecer até o fechamento. Vai pro relatório de hoje com a hora. */}
       <Card style={{ marginBottom: 14, borderColor: C.accent }}>
-        <div style={{ fontSize: 15, fontWeight: 800, marginBottom: 4 }}>Anotar agora ✍️</div>
+        <div style={{ fontSize: 15, fontWeight: 800, marginBottom: 4 }}>Anotar agora</div>
         <div style={{ fontSize: 12, color: C.muted, marginBottom: 10, lineHeight: 1.45 }}>Aconteceu algo? Anote na hora que já fica guardado no relatório de hoje (com o horário). Você pode ir anotando o dia todo.</div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
           <div style={{ flex: 1, minWidth: 0 }}><AreaVoz value={notaRapida} onChange={setNotaRapida} placeholder="Ex.: acabou o gelo, cliente reclamou da fila, faltou garçom…" rows={2} /></div>

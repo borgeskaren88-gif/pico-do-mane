@@ -1,6 +1,6 @@
 'use client';
 import React, { useMemo, useState } from 'react';
-import { C, TextInput } from './ui';
+import { C, TextInput, Icone } from './ui';
 import MicBtn from './MicBtn';
 import { num, CATEGORIAS_PRODUTO } from '../lib/util';
 import { desenhoDoItem, desenhoDaCategoria } from '../lib/iconesEstoque';
@@ -83,7 +83,7 @@ export default function EstoqueCartoes({ itens = [], analise, naLista = new Set(
         <MicBtn value={busca} onChange={setBusca} />
         {onVerLista && (
           <button data-carrinho onClick={onVerLista} aria-label="Abrir a Lista de Compras" style={{ flexShrink: 0, border: `1px solid ${C.line}`, background: C.panel, color: C.text, borderRadius: 12, padding: '9px 12px', fontSize: 14, fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap' }}>
-            🛒 <span data-carrinho-n style={{ color: pendentesNaLista > 0 ? C.accent : C.faint }}>{pendentesNaLista}</span>
+            <Icone nome="carrinho" style={{ marginRight: 4 }} /><span data-carrinho-n style={{ color: pendentesNaLista > 0 ? C.accent : C.faint }}>{pendentesNaLista}</span>
           </button>
         )}
       </div>
@@ -93,7 +93,7 @@ export default function EstoqueCartoes({ itens = [], analise, naLista = new Set(
         {[['', 'Tudo', ativos.length, C.accent], ['comprar', 'Comprar', contagem.comprar, C.red], ['acabando', 'Acabando', contagem.acabando, C.amber], ['parado', 'Parados', contagem.parado, C.faint]]
           .filter(([v, , n]) => v === '' || n > 0 || status === v)
           .map(([v, rot, n, cor]) => (
-            <button key={v || 'tudo'} data-status={v || 'tudo'} onClick={() => setStatus(v)} aria-pressed={status === v} style={{ flexShrink: 0, border: `1px solid ${status === v ? cor : C.line}`, background: status === v ? cor : 'transparent', color: status === v ? '#06101F' : C.muted, borderRadius: 999, padding: '6px 13px', fontSize: 12.5, fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap' }}>{rot} <span style={{ opacity: 0.8 }}>{n}</span></button>
+            <button key={v || 'tudo'} data-status={v || 'tudo'} onClick={() => setStatus(v)} aria-pressed={status === v} style={{ flexShrink: 0, border: `1px solid ${status === v ? cor : C.line}`, background: status === v ? cor : 'transparent', color: status === v ? (cor === C.amber || cor === C.green ? '#06101F' : C.onAccent) : C.muted, borderRadius: 999, padding: '6px 13px', fontSize: 12.5, fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap' }}>{rot} <span style={{ opacity: 0.8 }}>{n}</span></button>
           ))}
       </div>
 
@@ -131,7 +131,7 @@ export default function EstoqueCartoes({ itens = [], analise, naLista = new Set(
                   {rotSelo && <span data-selo-cartao={nivel} style={{ position: 'absolute', top: 6, left: 6, fontSize: 9.5, fontWeight: 800, letterSpacing: '.05em', color: '#fff', background: corSelo, borderRadius: 999, padding: '2px 8px', pointerEvents: 'none' }}>{rotSelo}</span>}
                   {onFoto && (
                     <label title={it.foto ? 'Trocar a foto' : 'Pôr a minha foto'} data-foto-btn={it.id} style={{ position: 'absolute', right: 6, bottom: 6, width: 30, height: 30, borderRadius: 999, background: 'rgba(255,255,255,.92)', border: '1px solid rgba(0,0,0,.12)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 15, cursor: 'pointer', boxShadow: '0 1px 4px rgba(0,0,0,.2)' }}>
-                      {enviando === it.id ? '…' : '📷'}
+                      {enviando === it.id ? '…' : <Icone nome="camera" tam={18} />}
                       <input type="file" accept="image/*" data-foto-input={it.id} onChange={(e) => { const f = e.target.files && e.target.files[0]; e.target.value = ''; escolherFoto(it, f); }} style={{ display: 'none' }} />
                     </label>
                   )}
@@ -149,7 +149,7 @@ export default function EstoqueCartoes({ itens = [], analise, naLista = new Set(
                 </button>
                 {onPorNaLista && (
                   <div style={{ marginTop: 'auto' }}>
-                    <button data-mais-lista={it.id} disabled={jaNaLista} onClick={() => onPorNaLista([it])} style={{ width: '100%', border: jaNaLista ? `1px solid ${C.line}` : 'none', background: jaNaLista ? 'transparent' : (destaque ? C.accent : C.panel2), color: jaNaLista ? C.green : (destaque ? '#06101F' : C.text), borderRadius: 10, padding: '8px 6px', fontSize: 13, fontWeight: 800, cursor: jaNaLista ? 'default' : 'pointer' }}>
+                    <button data-mais-lista={it.id} disabled={jaNaLista} onClick={() => onPorNaLista([it])} style={{ width: '100%', border: jaNaLista ? `1px solid ${C.line}` : 'none', background: jaNaLista ? 'transparent' : (destaque ? C.accent : C.panel2), color: jaNaLista ? C.green : (destaque ? C.onAccent : C.text), borderRadius: 10, padding: '8px 6px', fontSize: 13, fontWeight: 800, cursor: jaNaLista ? 'default' : 'pointer' }}>
                       {jaNaLista ? '✓ na lista' : '+ lista'}
                     </button>
                   </div>

@@ -19,7 +19,7 @@ export default function EstiloShell() {
 .pos-group-title{font-size:11px;text-transform:uppercase;letter-spacing:.1em;color:${C.faint};font-weight:800;padding:4px 10px 6px}
 .pos-navitem{width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;border:none;background:transparent;color:${C.muted};border-radius:10px;padding:10px 12px;font-size:14px;font-weight:700;cursor:pointer;text-align:left;margin-bottom:2px}
 .pos-navitem:hover{background:${C.panel2};color:${C.text}}
-.pos-navitem.pos-active{background:${C.accent};color:#06101F}
+.pos-navitem.pos-active{background:${C.accent};color:${C.onAccent}}
 .pos-badge{background:${C.red};color:#fff;font-size:11px;font-weight:800;min-width:18px;height:18px;border-radius:999px;padding:0 5px;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
 .pos-navitem.pos-active .pos-badge{background:#06101F}
 .pos-side-foot{border-top:1px solid ${C.hair};padding:12px;display:flex;align-items:center;gap:8px}

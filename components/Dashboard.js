@@ -1,7 +1,7 @@
 'use client';
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
-import { C, Btn, LogoMark, pageBg, PageTitle } from './ui';
+import { C, LogoMark, pageBg, PageTitle, Icone, Abas } from './ui';
 import { ymOf, todayISO, limparNome, fiadoDaVenda, uid, num, brl, paraCampo } from '../lib/util';
 import { comprasPendentesDeEstoque } from '../lib/estoque';
 import { limparCopiaGuardada } from '../lib/versao';
@@ -849,7 +849,7 @@ export default function Dashboard() {
   // app com dados vazios (senão qualquer edição salvaria por cima do que existe).
   if (erroLoad) return (
     <div style={{ minHeight: '100vh', background: C.ink, color: C.text, display: 'flex', flexDirection: 'column', gap: 14, alignItems: 'center', justifyContent: 'center', padding: 24, textAlign: 'center', fontFamily: 'system-ui' }}>
-      <div style={{ fontSize: 40 }}>📡</div>
+      <div style={{ color: C.muted }}><Icone nome="semSinal" tam={44} /></div>
       <div style={{ fontSize: 17, fontWeight: 800 }}>Não consegui carregar seus dados agora.</div>
       {/* "Pode ser a internet" era chute, e chute errado gasta o tempo dela no
           lugar errado: ela vai olhar o wi-fi quando o problema está no servidor.
@@ -864,7 +864,7 @@ export default function Dashboard() {
       <div style={{ fontSize: 13.5, color: C.muted, maxWidth: 330, lineHeight: 1.55 }}>
         Teus dados estão salvos e seguros — só não consegui buscá-los.
       </div>
-      <button onClick={() => { try { window.location.reload(); } catch { /* ignora */ } }} style={{ background: C.accent, color: '#06101F', border: 'none', borderRadius: 12, padding: '13px 22px', fontSize: 16, fontWeight: 800, cursor: 'pointer' }}>Tentar de novo</button>
+      <button onClick={() => { try { window.location.reload(); } catch { /* ignora */ } }} style={{ background: C.accent, color: C.onAccent, border: 'none', borderRadius: 12, padding: '13px 22px', fontSize: 16, fontWeight: 800, cursor: 'pointer' }}>Tentar de novo</button>
       {/* O que o servidor respondeu, por escrito. É a única coisa que me diz
           onde olhar — e sem ela eu fico adivinhando enquanto ela fica parada. */}
       {(erroLoad.status > 0 || erroLoad.detalhe) && (
@@ -954,7 +954,7 @@ export default function Dashboard() {
       <LembreteAgenda />
       {salvarFalhou && (
         <div style={{ position: 'fixed', zIndex: 200, left: 0, right: 0, top: 0, background: C.red, color: '#fff', padding: 'calc(8px + env(safe-area-inset-top)) 14px 8px', fontSize: 13, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 10, justifyContent: 'center', textAlign: 'center', lineHeight: 1.35 }}>
-          <span>⚠️ Não consegui salvar sua última alteração (internet). Refaça quando a conexão voltar.</span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}><Icone nome="alerta" />Não consegui salvar sua última alteração (internet). Refaça quando a conexão voltar.</span>
           <button onClick={() => setSalvarFalhou(false)} style={{ background: 'rgba(255,255,255,.25)', color: '#fff', border: 'none', borderRadius: 8, padding: '4px 10px', fontSize: 12, fontWeight: 800, cursor: 'pointer', flexShrink: 0 }}>OK</button>
         </div>
       )}
@@ -1016,6 +1016,7 @@ export default function Dashboard() {
               <LogoMark size={28} radius={9} />
               <div style={{ fontSize: 16, fontWeight: 900 }}>PicoOS</div>
             </div>
+            <div id="pp-slot" style={{ display: 'flex', flexShrink: 0 }} />
             {tab !== 'despesarapida' && (
               <button onClick={() => setTab('despesarapida')} aria-label="Despesa rápida" title="Despesa rápida"
                 style={{ background: 'transparent', border: `1px solid ${C.line}`, color: C.accent, borderRadius: 10, padding: '7px 9px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
@@ -1025,7 +1026,7 @@ export default function Dashboard() {
             <BotaoAtualizar />
           </div>
 
-      <div style={{ maxWidth: tab === 'brain' ? 1180 : 760, margin: '0 auto', padding: '18px calc(16px + env(safe-area-inset-right)) calc(60px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left))' }}>
+      <div style={{ maxWidth: tab === 'brain' || tab === 'hoje' ? 1180 : 760, margin: '0 auto', padding: '18px calc(16px + env(safe-area-inset-right)) calc(60px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left))' }}>
         {/* App novo: a tela de boas-vindas vem antes de tudo, em qualquer aba,
             até ela dizer de quem é o app. */}
         {appNovo && <PrimeiroUso onSalvar={upd.negocio} onIr={irParaTab} />}
@@ -1037,21 +1038,22 @@ export default function Dashboard() {
             separa "o acesso é da equipe" de "o acesso é de quem souber o
             link". Some sozinho no instante em que a senha é trocada. */}
         {senhasDeFabrica.length > 0 && !escondeuAvisoSenha && tab !== 'acessos' && (
-          <div style={{ background: C.panel, border: `2px solid ${C.amber}`, borderRadius: 10, padding: '11px 14px', marginBottom: 14, display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-            <div style={{ flex: 1, minWidth: 200 }}>
-              <div style={{ fontSize: 13.5, fontWeight: 800, color: C.amber, lineHeight: 1.45 }}>
-                {senhasDeFabrica.length === 1
-                  ? `O acesso de ${senhasDeFabrica[0]} ainda entra com a senha de fábrica (1234).`
-                  : `${senhasDeFabrica.length} acessos ainda entram com a senha de fábrica (1234): ${senhasDeFabrica.join(', ')}.`}
-              </div>
-              <div style={{ fontSize: 12, color: C.muted, marginTop: 2, lineHeight: 1.45 }}>
-                Quem souber o link do app entra com ela. Trocar leva dez segundos.
-              </div>
-            </div>
-            <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
-              <Btn small onClick={() => irParaTab('acessos')}>Trocar agora</Btn>
-              <Btn small kind="ghost" onClick={() => setEscondeuAvisoSenha(true)}>Depois</Btn>
-            </div>
+          // UMA LINHA, NÃO UM CARTÃO.
+          // "Ocupa quase um quinto da tela em todas as páginas": era um cartão
+          // de quatro linhas com borda grossa, repetido em toda aba. O aviso
+          // continua em toda tela (é a única coisa entre "o acesso é da equipe"
+          // e "o acesso é de quem souber o link"), só que fino. Os nomes vão no
+          // toque comprido (title) e na tela de Acessos, que é pra onde ele leva.
+          <div data-aviso-senha title={senhasDeFabrica.join(', ')}
+            style={{ display: 'flex', alignItems: 'center', gap: 8, background: `color-mix(in srgb, ${C.amber} 9%, ${C.panel})`, border: `1px solid color-mix(in srgb, ${C.amber} 45%, ${C.panel})`, borderRadius: 10, padding: '5px 6px 5px 11px', marginBottom: 12, minHeight: 36, boxSizing: 'border-box' }}>
+            <span style={{ color: C.amber, display: 'flex', flexShrink: 0 }}><Icone nome="alerta" /></span>
+            <span style={{ flex: 1, minWidth: 0, fontSize: 12.5, fontWeight: 700, color: C.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {senhasDeFabrica.length === 1 ? `${senhasDeFabrica[0]} com senha 1234` : `${senhasDeFabrica.length} acessos com senha 1234`}
+            </span>
+            <button onClick={() => irParaTab('acessos')}
+              style={{ flexShrink: 0, background: 'transparent', border: 'none', color: C.accent, fontSize: 12.5, fontWeight: 800, cursor: 'pointer', padding: '5px 6px', whiteSpace: 'nowrap' }}>Trocar agora</button>
+            <button onClick={() => setEscondeuAvisoSenha(true)} aria-label="Depois" title="Depois"
+              style={{ flexShrink: 0, background: 'transparent', border: 'none', color: C.faint, fontSize: 18, lineHeight: 1, cursor: 'pointer', padding: '2px 6px' }}>×</button>
           </div>
         )}
         {/* "Às vezes estou na cozinha também": o botão e as tarjas aparecem
@@ -1067,14 +1069,7 @@ export default function Dashboard() {
         {tab === 'diario' && <Diario dados={diario} onChange={upd.diario} receitas={receitas} onReceitas={upd.receitas} visitantes={visitantes} onVisitantes={upd.visitantes} onRepor={reporLista} pessoasPorDia={pessoasPorDia} pedidosPorDia={pedidosPorDia} fiadosPorDia={fiadosPorDia} vendas={vendas} />}
         {tab === 'financas' && (
           <>
-            <div style={{ display: 'flex', overflowX: 'auto', background: C.panel2, border: `1px solid ${C.line}`, borderRadius: 10, padding: 2, gap: 2, marginBottom: 14 }}>
-              {[['raiox', 'Raio-X'], ['saldo', 'Quanto eu tenho'], ['receitas', 'Receitas'], ['despesas', 'Despesas'], ['pagar', 'Contas a Pagar'], ['relatorios', 'Relatórios']].map(([v, rot]) => (
-                <button key={v} onClick={() => setSubFinancas(v)} style={{
-                  flexShrink: 0, border: 'none', cursor: 'pointer', borderRadius: 8, padding: '6px 14px', fontSize: 13, fontWeight: 700,
-                  background: subFinancas === v ? C.accent : 'transparent', color: subFinancas === v ? '#06101F' : C.muted, whiteSpace: 'nowrap',
-                }}>{rot}</button>
-              ))}
-            </div>
+            <Abas nivel={1} itens={[['raiox', 'Raio-X'], ['saldo', 'Quanto eu tenho'], ['receitas', 'Receitas'], ['despesas', 'Despesas'], ['pagar', 'Contas a Pagar'], ['relatorios', 'Relatórios']]} valor={subFinancas} onEscolher={setSubFinancas} />
             {subFinancas === 'receitas' && <Lancamentos tipo="receita" dados={receitas} onChange={upd.receitas} />}
             {subFinancas === 'despesas' && <Lancamentos tipo="despesa" dados={despesas} onChange={upd.despesas} />}
             {subFinancas === 'saldo' && <SaldoDoBar receitas={receitas} despesas={despesas} conferencias={conferenciasCaixa} onConferencias={upd.conferenciasCaixa} onReceitas={upd.receitas} onDespesas={upd.despesas} />}
@@ -1085,14 +1080,7 @@ export default function Dashboard() {
         )}
         {tab === 'abastecimento' && (
           <>
-            <div style={{ display: 'flex', overflowX: 'auto', background: C.panel2, border: `1px solid ${C.line}`, borderRadius: 10, padding: 2, gap: 2, marginBottom: 14 }}>
-              {[['estoque', 'Estoque'], ['margem', 'Margem'], ['preco', 'Preço certo'], ['lista', 'Lista de Compras'], ['compras', 'Compras'], ['fornecedores', 'Fornecedores'], ['cotacoes', 'Cotações']].map(([v, rot]) => (
-                <button key={v} onClick={() => setSubAbast(v)} style={{
-                  flexShrink: 0, border: 'none', cursor: 'pointer', borderRadius: 8, padding: '6px 14px', fontSize: 13, fontWeight: 700,
-                  background: subAbast === v ? C.accent : 'transparent', color: subAbast === v ? '#06101F' : C.muted, whiteSpace: 'nowrap',
-                }}>{rot}</button>
-              ))}
-            </div>
+            <Abas nivel={1} itens={[['estoque', 'Estoque'], ['margem', 'Margem'], ['preco', 'Preço certo'], ['lista', 'Lista de Compras'], ['compras', 'Compras'], ['fornecedores', 'Fornecedores'], ['cotacoes', 'Cotações']]} valor={subAbast} onEscolher={setSubAbast} />
 
             {avisoBaixa && (
               <div style={{ background: C.panel2, border: `1px solid ${C.accent}`, color: C.text, borderRadius: 10, padding: '10px 14px', fontSize: 13, fontWeight: 600, marginBottom: 12, lineHeight: 1.45, display: 'flex', gap: 10, alignItems: 'flex-start' }}>
@@ -1119,18 +1107,10 @@ export default function Dashboard() {
 
             {subAbast === 'estoque' && (
               <>
-                {/* Estas abas somam mais largura do que cabe num celular. Com
-                    flex:1 e texto sem quebra, o mínimo delas empurrava a PÁGINA
-                    inteira pro lado. Aqui elas rolam dentro da própria barra,
-                    igual à barra de cima. */}
-                <div style={{ display: 'flex', overflowX: 'auto', background: C.panel2, border: `1px solid ${C.line}`, borderRadius: 10, padding: 2, gap: 2, marginBottom: 14 }}>
-                  {[['itens', 'Estoque'], ['fichas', 'Fichas técnicas'], ['arquivos', 'Fichas em PDF'], ['conferencia', 'Conferência'], ['cortesia', 'Saiu sem vender']].map(([v, rot]) => (
-                    <button key={v} onClick={() => setSubEstoque(v)} style={{
-                      flex: '1 0 auto', border: 'none', cursor: 'pointer', borderRadius: 8, padding: '7px 14px', fontSize: 13, fontWeight: 700, whiteSpace: 'nowrap',
-                      background: subEstoque === v ? C.accent : 'transparent', color: subEstoque === v ? '#06101F' : C.muted,
-                    }}>{rot}</button>
-                  ))}
-                </div>
+                {/* A barra de DENTRO do Estoque é mais leve que a de cima
+                    (pílulas, não bloco cheio) e quebra linha em vez de rolar:
+                    no celular a última ficava cortada no meio. */}
+                <Abas nivel={2} itens={[['itens', 'Estoque'], ['fichas', 'Fichas técnicas'], ['arquivos', 'Fichas em PDF'], ['conferencia', 'Conferência'], ['cortesia', 'Saiu sem vender']]} valor={subEstoque} onEscolher={setSubEstoque} />
                 {subEstoque === 'itens' && <Estoque itens={estoque} carregado={estCarregado} onAcao={estoqueAcao} compras={compras} cotacoes={cotacoes} fichas={fichas} cardapio={cardapio} duplicadosIgnorados={dupIgnorados} onRepor={reporLista} onLevarPraCompras={levarPraCompras} naLista={new Set(listaCompras.filter((i) => !i.comprado).map((i) => (i.nome || '').trim().toLowerCase()))} pendentesNaLista={listaCompras.filter((i) => !i.comprado).length} onVerLista={() => { setSubAbast('lista'); if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'auto' }); }} />}
                 {subEstoque === 'fichas' && <FichasTecnicas cardapio={cardapio} estoque={estoque} fichas={fichas} vendas={vendas} compras={compras} fritadeira={fritadeira} onFritadeira={upd.fritadeira} onAcao={estoqueAcao} />}
                 {subEstoque === 'arquivos' && <FichasArquivo />}
@@ -1151,7 +1131,7 @@ export default function Dashboard() {
                   {[['minha', 'Minha lista'], ['cozinha', 'Da cozinha']].map(([v, rot]) => (
                     <button key={v} onClick={() => setQualLista(v)} style={{
                       border: 'none', cursor: 'pointer', borderRadius: 8, padding: '6px 14px', fontSize: 13, fontWeight: 700,
-                      background: qualLista === v ? C.accent : 'transparent', color: qualLista === v ? '#06101F' : C.muted,
+                      background: qualLista === v ? C.accent : 'transparent', color: qualLista === v ? C.onAccent : C.muted,
                     }}>{rot}</button>
                   ))}
                 </div>
@@ -1188,17 +1168,7 @@ export default function Dashboard() {
         )}
         {tab === 'salao' && (
           <>
-            <div style={{ display: 'flex', overflowX: 'auto', background: C.panel2, border: `1px solid ${C.line}`, borderRadius: 10, padding: 2, gap: 2, marginBottom: 14 }}>
-              {[['caixa', 'Caixa'], ['comandas', 'Comandas'], ['vendas', 'Vendas do dia'], ['fiados', 'Fiados'], ['clientes', 'Clientes'], ['cardapio', 'Cardápio']].map(([v, rot]) => (
-                <button key={v} onClick={() => setSubSalao(v)} style={{
-                  flexShrink: 0, border: 'none', cursor: 'pointer', borderRadius: 8, padding: '6px 14px', fontSize: 13, fontWeight: 700,
-                  background: subSalao === v ? C.accent : 'transparent', color: subSalao === v ? '#06101F' : C.muted,
-                  display: 'flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap',
-                }}>
-                  {rot}
-                </button>
-              ))}
-            </div>
+            <Abas nivel={1} itens={[['caixa', 'Caixa'], ['comandas', 'Comandas'], ['vendas', 'Vendas do dia'], ['fiados', 'Fiados'], ['clientes', 'Clientes'], ['cardapio', 'Cardápio']]} valor={subSalao} onEscolher={setSubSalao} />
             {subSalao === 'comandas' && <Comandas papel="dona" />}
             {subSalao === 'vendas' && <VendasDoDia vendas={vendas} fichas={fichas} estoque={estoque} podeCorrigir onCorrigido={async (j) => {
               await carregarVendas();

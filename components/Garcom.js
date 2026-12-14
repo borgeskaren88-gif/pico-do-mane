@@ -14,6 +14,7 @@ import LembreteAgenda from './LembreteAgenda';
 import PontoCozinha from './PontoCozinha';
 import LembretePonto from './LembretePonto';
 import PedidoPronto from './PedidoPronto';
+import AbasEquipe, { FolgaAbasEquipe } from './AbasEquipe';
 import { sairDeVez } from '../lib/pushClient';
 
 // Acesso do garçom (linha de frente): as comandas e o caixa do turno. Sem o
@@ -52,6 +53,7 @@ export default function Garcom({ embutido = false }) {
             </div>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+            <div id="pp-slot" style={{ display: 'flex', flexShrink: 0 }} />
             <BotaoAtualizar />
             <button onClick={trocarTema} title={tema === 'claro' ? 'Mudar para escuro' : 'Mudar para claro'} aria-label="Trocar tema"
               style={{ background: 'transparent', border: `1px solid ${C.line}`, color: C.muted, borderRadius: 10, padding: '7px 9px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -75,14 +77,8 @@ export default function Garcom({ embutido = false }) {
       <div style={embutido ? undefined : { maxWidth: 640, margin: '0 auto', padding: '18px calc(16px + env(safe-area-inset-right)) calc(60px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left))' }}>
         {/* Mesa reservada hoje/amanhã: a primeira coisa que aparece ao entrar. */}
         <AvisoReservas />
-        <div style={{ display: 'flex', overflowX: 'auto', background: C.panel2, border: `1px solid ${C.line}`, borderRadius: 12, padding: 3, gap: 3, marginBottom: 18 }}>
-          {[['ponto', 'Ponto'], ['caixa', 'Caixa'], ['comandas', 'Comandas'], ['reservas', 'Reservas'], ['perdas', 'Perdas e consumo'], ['avisos', 'Avisos']].map(([v, rot]) => (
-            <button key={v} onClick={() => setAba(v)} style={{
-              flex: '1 0 auto', whiteSpace: 'nowrap', border: 'none', cursor: 'pointer', borderRadius: 9, padding: '9px 12px', fontSize: 14, fontWeight: 700,
-              background: aba === v ? C.accent : 'transparent', color: aba === v ? '#06101F' : C.muted,
-            }}>{rot}</button>
-          ))}
-        </div>
+        <AbasEquipe embutido={embutido} aba={aba} onAba={setAba}
+          abas={[['ponto', 'Ponto', 'relogio'], ['caixa', 'Caixa', 'dinheiro'], ['comandas', 'Comandas', 'mesas'], ['reservas', 'Reservas', 'calendario'], ['perdas', 'Perdas e consumo', 'lixo'], ['avisos', 'Avisos', 'sino']]} />
         {/* Fica ACIMA das abas: o prato pronto não espera a pessoa achar a
             tela certa. Aparece igual em qualquer aba. */}
         <PedidoPronto />
@@ -92,6 +88,7 @@ export default function Garcom({ embutido = false }) {
         <LembreteAgenda />
 
         {aba === 'comandas' ? <Comandas papel="garcom" /> : aba === 'reservas' ? <ReservasLista sub="O que já está marcado, pra guardar a mesa. Quem anota é a Mari." /> : aba === 'perdas' ? <PerdaGarcom /> : aba === 'ponto' ? <PontoCozinha /> : aba === 'avisos' ? <Notificacoes papel="garcom" /> : <Caixa papel="garcom" />}
+        <FolgaAbasEquipe embutido={embutido} />
       </div>
     </div>
   );

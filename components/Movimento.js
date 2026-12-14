@@ -1,6 +1,6 @@
 'use client';
 import React, { useMemo, useState, useEffect } from 'react';
-import { C, Card, Empty, SecTitle } from './ui';
+import { C, Card, Empty, SecTitle, Icone } from './ui';
 import QuantaGente from './QuantaGente';
 import { brl } from '../lib/util';
 import { vendasDoPeriodo, porHora, porDiaSemana, faixasDoDia, leituraDoHorario, ordemDaNoite, comAbertura } from '../lib/movimento';
@@ -69,7 +69,7 @@ export default function Movimento({ vendas = [] }) {
     borderRadius: 999, padding: '6px 12px', fontSize: 12, fontWeight: 800, cursor: 'pointer',
     border: `1px solid ${ativo ? C.accent : C.line}`,
     background: ativo ? C.accent : 'transparent',
-    color: ativo ? '#06101F' : C.muted,
+    color: ativo ? C.onAccent : C.muted,
   });
 
   if (!recorte.length) {
@@ -144,7 +144,7 @@ export default function Movimento({ vendas = [] }) {
 
         {base !== 'fechamento' && fora > 0 && (
           <div style={{ fontSize: 11.5, color: C.amber, marginBottom: 10, lineHeight: 1.5 }}>
-            ⚠️ {fora} de {recorte.length} comandas são antigas e não guardaram a hora em que a mesa abriu, então ficaram
+            <Icone nome="alerta" style={{ marginRight: 5 }} />{fora} de {recorte.length} comandas são antigas e não guardaram a hora em que a mesa abriu, então ficaram
             de fora desta conta — este gráfico está feito com {usadas}. Comanda nova já guarda as duas horas, então isso
             se resolve sozinho com o tempo.
           </div>
@@ -152,7 +152,7 @@ export default function Movimento({ vendas = [] }) {
 
         {base === 'fechamento' && temHoraDeChegada > 0 && (
           <div style={{ fontSize: 11.5, color: C.amber, marginBottom: 10, lineHeight: 1.5 }}>
-            ⚠️ Esta visão joga o movimento pra mais tarde do que ele é. Já tem {temHoraDeChegada} comanda(s) com a hora
+            <Icone nome="alerta" style={{ marginRight: 5 }} />Esta visão joga o movimento pra mais tarde do que ele é. Já tem {temHoraDeChegada} comanda(s) com a hora
             de chegada guardada — olha em <b>bar cheio</b>, que é a conta certa.
           </div>
         )}

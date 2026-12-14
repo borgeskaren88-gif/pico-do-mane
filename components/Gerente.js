@@ -105,11 +105,11 @@ export default function Gerente() {
   const badges = { inicio: pendentes };
 
   const tituloSalao = (
-    <div style={{ display: 'flex', overflowX: 'auto', background: C.panel2, border: `1px solid ${C.line}`, borderRadius: 10, padding: 2, gap: 2, marginBottom: 14 }}>
+    <div style={{ display: 'flex', flexWrap: 'wrap', background: C.panel2, border: `1px solid ${C.line}`, borderRadius: 10, padding: 2, gap: 2, marginBottom: 14 }}>
       {SUB_SALAO.map(([v, rot]) => (
         <button key={v} data-sub={v} onClick={() => setSub(v)} style={{
           flexShrink: 0, border: 'none', cursor: 'pointer', borderRadius: 8, padding: '6px 14px', fontSize: 13, fontWeight: 700,
-          background: sub === v ? C.accent : 'transparent', color: sub === v ? '#06101F' : C.muted, whiteSpace: 'nowrap',
+          background: sub === v ? C.accent : 'transparent', color: sub === v ? C.onAccent : C.muted, whiteSpace: 'nowrap',
         }}>{rot}</button>
       ))}
     </div>
@@ -169,6 +169,7 @@ export default function Gerente() {
                 <button onClick={() => ir('inicio')} className="pos-badge" style={{ border: 'none', cursor: 'pointer' }} aria-label="Tarefas pendentes">{pendentes}</button>
               )}
             </div>
+            <div id="pp-slot" style={{ display: 'flex', flexShrink: 0 }} />
             <BotaoAtualizar />
           </div>
 

@@ -14,6 +14,7 @@ import PorcoesCozinha from './PorcoesCozinha';
 import AvisoPorcoes from './AvisoPorcoes';
 import LembretePonto from './LembretePonto';
 import PedidoPronto from './PedidoPronto';
+import AbasEquipe, { FolgaAbasEquipe } from './AbasEquipe';
 import SinoNotificacoes from './SinoNotificacoes';
 import { sairDeVez } from '../lib/pushClient';
 
@@ -128,6 +129,7 @@ export default function Cozinha({ embutido = false, so = '' }) {
             </div>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+            <div id="pp-slot" style={{ display: 'flex', flexShrink: 0 }} />
             <BotaoAtualizar />
             <button onClick={trocarTema} title={tema === 'claro' ? 'Mudar para escuro' : 'Mudar para claro'} aria-label="Trocar tema"
               style={{ background: 'transparent', border: `1px solid ${C.line}`, color: C.muted, borderRadius: 10, padding: '7px 9px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -152,14 +154,8 @@ export default function Cozinha({ embutido = false, so = '' }) {
         {/* Mesa reservada hoje/amanhã: a primeira coisa que aparece ao entrar. */}
         {!so && (<>
         <AvisoReservas />
-        <div style={{ display: 'flex', overflowX: 'auto', background: C.panel2, border: `1px solid ${C.line}`, borderRadius: 12, padding: 3, gap: 3, marginBottom: 18 }}>
-          {[['ponto', 'Ponto'], ['compras', 'Compras'], ['reservas', 'Reservas'], ['porcoes', 'Porções'], ['estoque', 'Estoque'], ['fichas', 'Fichas'], ['garrafas', 'Garrafas']].map(([v, rot]) => (
-            <button key={v} onClick={() => setAba(v)} style={{
-              flex: '1 0 auto', whiteSpace: 'nowrap', border: 'none', cursor: 'pointer', borderRadius: 9, padding: '9px 12px', fontSize: 14, fontWeight: 700,
-              background: aba === v ? C.accent : 'transparent', color: aba === v ? '#06101F' : C.muted,
-            }}>{rot}</button>
-          ))}
-        </div>
+        <AbasEquipe embutido={embutido} aba={aba} onAba={setAba}
+          abas={[['ponto', 'Ponto', 'relogio'], ['compras', 'Compras', 'carrinho'], ['reservas', 'Reservas', 'calendario'], ['porcoes', 'Porções', 'panela'], ['estoque', 'Estoque', 'caixa'], ['fichas', 'Fichas', 'ficha'], ['garrafas', 'Garrafas', 'garrafa']]} />
 
         {/* A cozinha é quem mais aperta: termina o prato e avisa daqui. */}
         <PedidoPronto />
@@ -262,6 +258,7 @@ export default function Cozinha({ embutido = false, so = '' }) {
           </div>
         )}
         </>)}
+        {!so && <FolgaAbasEquipe embutido={embutido} />}
       </div>
     </div>
   );

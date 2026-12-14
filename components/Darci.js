@@ -353,7 +353,7 @@ export default function Darci({ onAnotar, ...dados }) {
                         flex: 1, borderRadius: 999, padding: '8px 6px', fontSize: 12, fontWeight: 800, cursor: 'pointer',
                         border: `1px solid ${motorVoz === v ? C.accent : C.line}`,
                         background: motorVoz === v ? C.accent : 'transparent',
-                        color: motorVoz === v ? '#06101F' : C.muted,
+                        color: motorVoz === v ? C.onAccent : C.muted,
                       }}>{rot}</button>
                     ))}
                   </div>
@@ -407,7 +407,7 @@ export default function Darci({ onAnotar, ...dados }) {
                     flex: 1, borderRadius: 999, padding: '8px 6px', fontSize: 12, fontWeight: 800, cursor: 'pointer',
                     border: `1px solid ${sotaque === v ? C.accent : C.line}`,
                     background: sotaque === v ? C.accent : 'transparent',
-                    color: sotaque === v ? '#06101F' : C.muted,
+                    color: sotaque === v ? C.onAccent : C.muted,
                   }}>{rot}</button>
                 ))}
               </div>
@@ -498,7 +498,7 @@ export default function Darci({ onAnotar, ...dados }) {
               <div style={{
                 maxWidth: '88%', borderRadius: 16, padding: '11px 14px', fontSize: 14, lineHeight: 1.5,
                 background: m.de === 'karen' ? C.accent : C.panel,
-                color: m.de === 'karen' ? '#06101F' : C.text,
+                color: m.de === 'karen' ? C.onAccent : C.text,
                 border: m.de === 'karen' ? 'none' : `1px solid ${C.cardBorder}`,
                 fontWeight: m.de === 'karen' ? 700 : 400,
               }}>

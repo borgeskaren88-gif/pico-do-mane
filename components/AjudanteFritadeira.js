@@ -1,6 +1,6 @@
 'use client';
 import React, { useMemo, useState } from 'react';
-import { C, Card, Btn, Label, NumInput, Select } from './ui';
+import { C, Card, Btn, Label, NumInput, Select, Icone } from './ui';
 import { brl, num, numQtd, fmtDate, paraCampo } from '../lib/util';
 import { fatorEntre, chaveNome } from '../lib/estoque';
 import { porcoesFritasPorDia, contaDoOleo, litrosParaMl, duracaoDoGalao, duracaoPelaTroca, oleoNoMes } from '../lib/fritadeira';
@@ -136,7 +136,7 @@ export default function AjudanteFritadeira({ cardapio = [], estoque = [], fichas
           </div>
           {oleo && !(num(oleo.custo) > 0) && (
             <div style={{ fontSize: 12.5, color: C.amber, marginBottom: 10, lineHeight: 1.5 }}>
-              ⚠️ Esse item está <b>sem custo</b> no estoque. Põe o preço do galão lá que o cálculo aparece aqui.
+              <Icone nome="alerta" style={{ marginRight: 5 }} />Esse item está <b>sem custo</b> no estoque. Põe o preço do galão lá que o cálculo aparece aqui.
             </div>
           )}
           <div style={{ marginBottom: 14 }}>

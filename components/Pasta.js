@@ -1,6 +1,6 @@
 'use client';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { C, Card, Btn, Empty } from './ui';
+import { C, Card, Btn, Empty, Icone } from './ui';
 
 // A pasta de textos: modelo de cobrança, ficha técnica de prato e de drink,
 // receita, roteiro de atendimento. Cada texto mora numa pasta, e a pasta é só
@@ -114,7 +114,7 @@ export default function Pasta() {
           <button onClick={() => setPastaSel('todas')} style={chip(pastaSel === 'todas')}>Tudo <span style={{ opacity: 0.6 }}>{textos.length}</span></button>
           {pastas.map(([p, n]) => (
             <button key={p} onClick={() => setPastaSel(pastaSel === p ? 'todas' : p)} style={chip(pastaSel === p)}>
-              📁 {p} <span style={{ opacity: 0.6 }}>{n}</span>
+              <Icone nome="pasta" style={{ marginRight: 5 }} />{p} <span style={{ opacity: 0.6 }}>{n}</span>
             </button>
           ))}
         </div>
@@ -139,7 +139,7 @@ export default function Pasta() {
               <span style={{ minWidth: 0, flex: 1 }}>
                 <span style={{ display: 'block', fontSize: 15, fontWeight: 800, color: C.text, lineHeight: 1.35, overflowWrap: 'anywhere' }}>{t.titulo}</span>
                 <span style={{ display: 'block', fontSize: 11.5, color: C.faint, marginTop: 3 }}>
-                  📁 {t.pasta || 'Sem pasta'}
+                  <Icone nome="pasta" style={{ marginRight: 5 }} />{t.pasta || 'Sem pasta'}
                   {!ab && t.texto ? ` · ${String(t.texto).replace(/\s+/g, ' ').slice(0, 60)}${t.texto.length > 60 ? '…' : ''}` : ''}
                 </span>
               </span>

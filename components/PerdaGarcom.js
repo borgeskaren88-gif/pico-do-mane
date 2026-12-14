@@ -99,7 +99,7 @@ export default function PerdaGarcom() {
         {[['perda', 'Item do estoque'], ['cortesia', 'Drink / prato pronto']].map(([v, rot]) => (
           <button key={v} onClick={() => trocarModo(v)} style={{
             flex: 1, border: 'none', cursor: 'pointer', borderRadius: 9, padding: '9px 8px', fontSize: 14, fontWeight: 700,
-            background: modo === v ? C.accent : 'transparent', color: modo === v ? '#06101F' : C.muted,
+            background: modo === v ? C.accent : 'transparent', color: modo === v ? C.onAccent : C.muted,
           }}>{rot}</button>
         ))}
       </div>
@@ -123,7 +123,7 @@ export default function PerdaGarcom() {
           {filtrada.length === 0 ? <Empty>Nenhum {modo === 'perda' ? 'item' : 'produto'} encontrado.</Empty> : filtrada.slice(0, 60).map((i) => (
             <button key={i.id} onClick={() => { setSelId(i.id); setSabor(''); setErro(''); }} style={{
               textAlign: 'left', border: `1px solid ${selId === i.id ? C.accent : C.line}`,
-              background: selId === i.id ? C.accent : C.panel, color: selId === i.id ? '#06101F' : C.text,
+              background: selId === i.id ? C.accent : C.panel, color: selId === i.id ? C.onAccent : C.text,
               borderRadius: 10, padding: '10px 12px', cursor: 'pointer', fontSize: 14, fontWeight: 700,
               display: 'flex', justifyContent: 'space-between', gap: 8,
             }}>
@@ -149,7 +149,7 @@ export default function PerdaGarcom() {
                   {[['perdeu', 'Se perdeu'], ['saiu', 'Alguém levou']].map(([v, rot]) => (
                     <button key={v} onClick={() => { setTipoSaida(v); setMotivo(v === 'saiu' ? 'Consumo da casa' : 'Quebrou'); setQuem(''); setErro(''); }} style={{
                       flex: 1, border: `1px solid ${tipoSaida === v ? C.accent : C.line}`, background: tipoSaida === v ? C.accent : 'transparent',
-                      color: tipoSaida === v ? '#06101F' : C.muted, borderRadius: 9, padding: '9px 8px', fontSize: 13.5, fontWeight: 700, cursor: 'pointer',
+                      color: tipoSaida === v ? C.onAccent : C.muted, borderRadius: 9, padding: '9px 8px', fontSize: 13.5, fontWeight: 700, cursor: 'pointer',
                     }}>{rot}</button>
                   ))}
                 </div>
@@ -160,7 +160,7 @@ export default function PerdaGarcom() {
                   {(saiuPraAlguem ? MOTIVOS_SAIU.map(([v]) => v) : MOTIVOS).map((m) => (
                     <button key={m} onClick={() => { setMotivo(m); setErro(''); }} style={{
                       border: `1px solid ${motivo === m ? C.accent : C.line}`, background: motivo === m ? C.accent : 'transparent',
-                      color: motivo === m ? '#06101F' : C.muted, borderRadius: 999, padding: '7px 12px', fontSize: 13, fontWeight: 700, cursor: 'pointer',
+                      color: motivo === m ? C.onAccent : C.muted, borderRadius: 999, padding: '7px 12px', fontSize: 13, fontWeight: 700, cursor: 'pointer',
                     }}>{m}</button>
                   ))}
                 </div>
@@ -183,7 +183,7 @@ export default function PerdaGarcom() {
                   {MOTIVOS_PRONTO.map(([v, rot]) => (
                     <button key={v} onClick={() => setMotivoPronto(v)} style={{
                       border: `1px solid ${motivoPronto === v ? C.accent : C.line}`, background: motivoPronto === v ? C.accent : 'transparent',
-                      color: motivoPronto === v ? '#06101F' : C.muted, borderRadius: 999, padding: '7px 12px', fontSize: 13, fontWeight: 700, cursor: 'pointer',
+                      color: motivoPronto === v ? C.onAccent : C.muted, borderRadius: 999, padding: '7px 12px', fontSize: 13, fontWeight: 700, cursor: 'pointer',
                     }}>{rot}</button>
                   ))}
                 </div>
@@ -200,7 +200,7 @@ export default function PerdaGarcom() {
                       return (
                         <button key={nome} onClick={() => setSabor(on ? '' : nome)} style={{
                           border: `1px solid ${on ? C.accent : C.line}`, background: on ? C.accent : 'transparent',
-                          color: on ? '#06101F' : C.muted, borderRadius: 999, padding: '7px 13px', fontSize: 13, fontWeight: 700, cursor: 'pointer',
+                          color: on ? C.onAccent : C.muted, borderRadius: 999, padding: '7px 13px', fontSize: 13, fontWeight: 700, cursor: 'pointer',
                         }}>{nome}</button>
                       );
                     })}

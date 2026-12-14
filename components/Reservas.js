@@ -25,7 +25,7 @@ const diaDaSemana = (iso) => { const [y, m, d] = iso.split('-').map(Number); ret
 const semanaDe = (iso) => { const ini = addDays(iso, -diaDaSemana(iso)); return Array.from({ length: 7 }, (_, i) => addDays(ini, i)); };
 const vazio = (dia) => ({
   id: '', nome: '', data: dia, hora: '20:00', pessoas: '2', obs: '', telefone: '',
-  ocasiao: 'Normal', aniversariante: '', bolo: false, local: 'Tanto faz', restricoes: '',
+  ocasiao: 'Normal', aniversariante: '', bolo: false, local: 'Tanto faz', restricoes: '', mesa: '',
 });
 // Cores das etiquetas: festa chama atenção, aviso é o que pode dar problema se
 // ninguém ler, neutro é só informação.
@@ -75,7 +75,7 @@ function Chips({ opcoes, valor, onEscolher }) {
         <button key={o} type="button" onClick={() => onEscolher(o)} style={{
           border: `1px solid ${valor === o ? C.accent : C.line}`,
           background: valor === o ? C.accent : 'transparent',
-          color: valor === o ? '#06101F' : C.muted,
+          color: valor === o ? C.onAccent : C.muted,
           borderRadius: 999, padding: '7px 13px', fontSize: 13, fontWeight: 700, cursor: 'pointer',
         }}>{o}</button>
       ))}
@@ -363,6 +363,7 @@ export default function Reservas({ embutido = false }) {
                   <div style={{ fontSize: 14.5, fontWeight: 800, color: C.text, lineHeight: 1.35, overflowWrap: 'anywhere' }}>{r.nome}</div>
                   <div style={{ fontSize: 12.5, color: C.muted, marginTop: 2 }}>
                     {Number(r.pessoas) || 1} {(Number(r.pessoas) || 1) === 1 ? 'pessoa' : 'pessoas'}
+                    {r.mesa ? ` · mesa ${r.mesa}` : ''}
                     {r.telefone ? ` · ${r.telefone}` : ''}
                   </div>
                   {/* As etiquetas ficam SEMPRE à vista: aniversário e alergia
@@ -469,6 +470,12 @@ export default function Reservas({ embutido = false }) {
                   </div>
 
                   <label style={{ display: 'block', marginBottom: 12 }}>
+                    <span style={rot}>Mesa guardada (opcional)</span>
+                    <input data-mesa-reserva type="text" inputMode="numeric" value={form.mesa || ''} onChange={(e) => setForm((f) => ({ ...f, mesa: e.target.value.replace(/[^0-9A-Za-z]/g, '').slice(0, 8) }))} placeholder="Ex.: 7" style={{ ...inp, maxWidth: 140 }} />
+                    <span style={{ display: 'block', fontSize: 11.5, color: C.faint, marginTop: 4, lineHeight: 1.4 }}>Com o número, a mesa aparece marcada como reservada no mapa de mesas do dia.</span>
+                  </label>
+
+                  <label style={{ display: 'block', marginBottom: 12 }}>
                     <span style={rot}>Alergia ou restrição (opcional)</span>
                     <input value={form.restricoes || ''} onChange={(e) => setForm((f) => ({ ...f, restricoes: e.target.value }))} placeholder="Ex.: uma pessoa é vegetariana" style={inp} />
                   </label>
@@ -569,11 +576,11 @@ export default function Reservas({ embutido = false }) {
         {aba === 'salao' ? (
           <>
             <PageTitle sub="Mesas e balcão — a mesma tela do atendimento (o caixa é de quem abre o turno)">Central de Operações</PageTitle>
-            <div style={{ display: 'flex', overflowX: 'auto', background: C.panel2, border: `1px solid ${C.line}`, borderRadius: 10, padding: 2, gap: 2, marginBottom: 14 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', background: C.panel2, border: `1px solid ${C.line}`, borderRadius: 10, padding: 2, gap: 2, marginBottom: 14 }}>
               {[['comandas', 'Comandas'], ['clientes', 'Clientes']].map(([v, rotulo]) => (
                 <button key={v} data-sub={v} onClick={() => setSubSalao(v)} style={{
                   flexShrink: 0, border: 'none', cursor: 'pointer', borderRadius: 8, padding: '6px 14px', fontSize: 13, fontWeight: 700,
-                  background: subSalao === v ? C.accent : 'transparent', color: subSalao === v ? '#06101F' : C.muted, whiteSpace: 'nowrap',
+                  background: subSalao === v ? C.accent : 'transparent', color: subSalao === v ? C.onAccent : C.muted, whiteSpace: 'nowrap',
                 }}>{rotulo}</button>
               ))}
             </div>

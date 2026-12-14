@@ -1,6 +1,6 @@
 'use client';
 import React, { useMemo, useState } from 'react';
-import { C, Card, KPI, Empty, PageTitle, TextInput } from './ui';
+import { C, Card, KPI, Empty, PageTitle, TextInput, Icone } from './ui';
 import { brl, num, diaOperacional, todayISO, ymOf, mesLabel } from '../lib/util';
 import { norm } from '../lib/darci';
 import { custoDaFicha, custoDosSabores } from '../lib/estoque';
@@ -200,7 +200,7 @@ export default function Margem({ cardapio = [], fichas = [], estoque = [], venda
             borderRadius: 999, padding: '7px 13px', fontSize: 12, fontWeight: 800, cursor: 'pointer',
             border: `1px solid ${ordem === v ? C.accent : C.line}`,
             background: ordem === v ? C.accent : 'transparent',
-            color: ordem === v ? '#06101F' : C.muted,
+            color: ordem === v ? C.onAccent : C.muted,
           }}>{rot}</button>
         ))}
       </div>
@@ -211,7 +211,7 @@ export default function Margem({ cardapio = [], fichas = [], estoque = [], venda
       </div>
 
       {semFicha > 0 && (
-        <div style={{ fontSize: 12, color: C.amber, marginBottom: 12 }}>⚠️ {semFicha} item(ns) sem ficha técnica — monte a ficha deles pra entrar no cálculo.</div>
+        <div style={{ fontSize: 12, color: C.amber, marginBottom: 12 }}><Icone nome="alerta" style={{ marginRight: 5 }} />{semFicha} item(ns) sem ficha técnica — monte a ficha deles pra entrar no cálculo.</div>
       )}
 
       {/* O mês que está sendo olhado. Mês fechado é o que serve pra avaliar de
@@ -221,7 +221,7 @@ export default function Margem({ cardapio = [], fichas = [], estoque = [], venda
           <button key={m} onClick={() => setMes(m)} style={{
             border: `1px solid ${mes === m ? C.accent : C.line}`,
             background: mes === m ? C.accent : 'transparent',
-            color: mes === m ? '#06101F' : C.muted,
+            color: mes === m ? C.onAccent : C.muted,
             borderRadius: 999, padding: '6px 12px', fontSize: 12, fontWeight: 800, cursor: 'pointer',
           }}>{mesLabel(m)}</button>
         ))}

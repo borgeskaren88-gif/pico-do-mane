@@ -37,7 +37,7 @@ export function TextoRelatorio({ texto }) {
         if (num) {
           return (
             <div key={i} style={{ display: 'flex', gap: 10, margin: '8px 0' }}>
-              <span style={{ flexShrink: 0, width: 22, height: 22, borderRadius: 999, background: C.accent, color: '#06101F', fontSize: 12.5, fontWeight: 900, display: 'flex', alignItems: 'center', justifyContent: 'center', marginTop: 1 }}>{num[1]}</span>
+              <span style={{ flexShrink: 0, width: 22, height: 22, borderRadius: 999, background: C.accent, color: C.onAccent, fontSize: 12.5, fontWeight: 900, display: 'flex', alignItems: 'center', justifyContent: 'center', marginTop: 1 }}>{num[1]}</span>
               <span><Inline t={num[2]} /></span>
             </div>
           );
@@ -153,7 +153,7 @@ export default function RelatorioSemana() {
           {[['passada', 'Semana passada'], ['atual', 'Esta semana']].map(([v, rot]) => (
             <button key={v} data-semana={v} onClick={() => setSemana(v)} style={{
               border: 'none', cursor: 'pointer', borderRadius: 8, padding: '6px 12px', fontSize: 12.5, fontWeight: 700,
-              background: semana === v ? C.accent : 'transparent', color: semana === v ? '#06101F' : C.muted,
+              background: semana === v ? C.accent : 'transparent', color: semana === v ? C.onAccent : C.muted,
             }}>{rot}</button>
           ))}
         </div>

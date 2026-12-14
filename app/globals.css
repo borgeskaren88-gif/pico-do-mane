@@ -12,9 +12,14 @@
   --c-hair: #1C2A40;
   --c-accent: #3B86F5;
   --c-accent2: #6FB0FA;
+  /* A letra que vai EM CIMA do destaque (botão, aba ativa, mesa ocupada). No
+     escuro o destaque é claro e pede letra escura; no claro é o contrário. */
+  --c-on-accent: #06101F;
   --c-text: #E9F0FB;
   --c-muted: #94A8C7;
-  --c-faint: #5E7391;
+  /* O cinza dos rótulos pequenos. Era #5E7391 e ficava abaixo do mínimo de
+     leitura (4,5:1) no painel; este passa. */
+  --c-faint: #7488A6;
   --c-green: #26C767;
   --c-red: #F0524D;
   /* Dourado quente pra atencao (boletos a pagar, avisos nao-criticos). */
@@ -43,9 +48,11 @@
   --c-hair: #EDF2F9;
   --c-accent: #2F6BF0;
   --c-accent2: #6098F7;
+  --c-on-accent: #FFFFFF;
   --c-text: #14233B;
-  --c-muted: #5B6B82;
-  --c-faint: #8A99AD;
+  --c-muted: #4F5F76;
+  /* Era #8A99AD (2,9:1 no branco: some com o celular no sol). Este dá 4,6:1. */
+  --c-faint: #66768C;
   --c-green: #16A34A;
   --c-red: #DC2626;
   --c-amber: #B5820F;
@@ -71,7 +78,7 @@
   --c-accent: #1FB562; --c-accent2: #5FD79A;
   --c-glow-a: rgba(31, 181, 98, 0.26); --c-glow-b: rgba(31, 181, 98, 0);
 }
-:root[data-theme="claro"][data-cor="verde"] { --c-accent: #12924C; --c-accent2: #45BC80; --c-glow-a: rgba(18, 146, 76, 0.07); --c-glow-b: rgba(18, 146, 76, 0); }
+:root[data-theme="claro"][data-cor="verde"] { --c-accent: #0E8043; --c-accent2: #45BC80; --c-glow-a: rgba(18, 146, 76, 0.07); --c-glow-b: rgba(18, 146, 76, 0); }
 
 :root[data-cor="roxo"] {
   --c-accent: #8B5CF6; --c-accent2: #B394FA;
@@ -83,7 +90,7 @@
   --c-accent: #F59331; --c-accent2: #F9B771;
   --c-glow-a: rgba(245, 147, 49, 0.24); --c-glow-b: rgba(245, 147, 49, 0);
 }
-:root[data-theme="claro"][data-cor="laranja"] { --c-accent: #C96C0C; --c-accent2: #E29141; --c-glow-a: rgba(201, 108, 12, 0.07); --c-glow-b: rgba(201, 108, 12, 0); }
+:root[data-theme="claro"][data-cor="laranja"] { --c-accent: #AE5D0A; --c-accent2: #E29141; --c-glow-a: rgba(201, 108, 12, 0.07); --c-glow-b: rgba(201, 108, 12, 0); }
 
 :root[data-cor="rosa"] {
   --c-accent: #EC4899; --c-accent2: #F586BC;
@@ -95,7 +102,7 @@
   --c-accent: #14B8C4; --c-accent2: #5FD8E0;
   --c-glow-a: rgba(20, 184, 196, 0.26); --c-glow-b: rgba(20, 184, 196, 0);
 }
-:root[data-theme="claro"][data-cor="turquesa"] { --c-accent: #0B8E99; --c-accent2: #3FB4BE; --c-glow-a: rgba(11, 142, 153, 0.07); --c-glow-b: rgba(11, 142, 153, 0); }
+:root[data-theme="claro"][data-cor="turquesa"] { --c-accent: #087C86; --c-accent2: #3FB4BE; --c-glow-a: rgba(11, 142, 153, 0.07); --c-glow-b: rgba(11, 142, 153, 0); }
 
 html, body {
   background: var(--c-bg-bottom);
@@ -120,7 +127,7 @@ html, body {
 .picker-cats::-webkit-scrollbar-thumb { background: var(--c-line); border-radius: 999px; }
 .picker-produtos { min-width: 0; }
 .picker-cat-chip { flex: 0 0 auto; white-space: nowrap; cursor: pointer; border-radius: 999px; padding: 9px 15px; font-size: 13px; font-weight: 700; border: 1px solid var(--c-line); background: transparent; color: var(--c-muted); }
-.picker-cat-chip.on { background: var(--c-accent); color: #06101F; border-color: var(--c-accent); }
+.picker-cat-chip.on { background: var(--c-accent); color: var(--c-on-accent); border-color: var(--c-accent); }
 @media (min-width: 620px) {
   .picker-layout { flex-direction: row; align-items: flex-start; }
   .picker-cats { flex-direction: column; overflow-x: visible; flex: 0 0 176px; gap: 4px; padding-bottom: 0; position: sticky; top: 72px; }

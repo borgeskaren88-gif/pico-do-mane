@@ -14,7 +14,7 @@ const PERIODOS = [
 const pill = (on) => ({
   border: `1px solid ${on ? C.accent : C.line}`,
   background: on ? C.accent : 'transparent',
-  color: on ? '#06101F' : C.muted,
+  color: on ? C.onAccent : C.muted,
   borderRadius: 999, padding: '7px 14px', fontSize: 13, fontWeight: 800, cursor: 'pointer',
 });
 

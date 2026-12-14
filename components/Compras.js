@@ -1,6 +1,6 @@
 'use client';
 import React, { useState, useMemo, useEffect, useRef } from 'react';
-import { C, Card, Btn, KPI, Field, TextInput, NumInput, QtdInput, Select, Empty, Resumo, SecTitle, PageTitle, Sugestoes } from './ui';
+import { C, Card, Btn, KPI, Field, TextInput, NumInput, QtdInput, Select, Empty, Resumo, SecTitle, PageTitle, Sugestoes, Icone } from './ui';
 import { brl, num, numQtd, totalCompra, todayISO, ymOf, fmtDate, addDays, uid, limparNome, montarParcelas, ratearParcelas, CATEGORIAS_PRODUTO, CATEGORIAS_DESPESA, paraCampo } from '../lib/util';
 import { resolverCompraNoEstoque, entradaDaCompra, comprasPendentesDeEstoque, fatorEntre, UNIDADES, embalagemQueFalta } from '../lib/estoque';
 import { efeitoDaEdicaoNaDespesa } from '../lib/despesaDaCompra';
@@ -52,7 +52,7 @@ function DestinoEstoque({ item: linha, estoque, onLigar, compacto }) {
     return (
       <div style={base}>
         {alvo ? `→ estoque: ${alvo.item.nome}${somaria}`
-          : desligado ? '→ fora do estoque' : '⚠️ não vai entrar no estoque'}
+          : desligado ? '→ fora do estoque' : <><Icone nome="alerta" style={{ marginRight: 4 }} />não vai entrar no estoque</>}
       </div>
     );
   }
@@ -67,7 +67,7 @@ function DestinoEstoque({ item: linha, estoque, onLigar, compacto }) {
               <span style={{ color: C.muted }}> · custo {brl(entrada.custo)} por {alvo.item.unidade || 'un'}</span>
             )}
             {alvo.como === 'parecido' && <span style={{ color: C.muted }}> (casou pelo nome parecido — confere)</span>}
-            {entrada && entrada.erro && <div style={{ color: C.amber, marginTop: 4 }}>⚠️ {entrada.erro} — vai entrar como {q} {alvo.item.unidade || 'un'}.</div>}
+            {entrada && entrada.erro && <div style={{ color: C.amber, marginTop: 4 }}><Icone nome="alerta" style={{ marginRight: 5 }} />{entrada.erro} — vai entrar como {q} {alvo.item.unidade || 'un'}.</div>}
           </>
         ) : desligado ? (
           'Este produto não entra no estoque. Vai só pra despesa e pras contas.'
@@ -1032,17 +1032,17 @@ export default function Compras({ dados, cotacoes, despesas = [], estoque = [], 
                   {pendentePorId.get(d.id) && !pendentePorId.get(d.id).semItem ? (
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4, flexWrap: 'wrap' }}>
                       <span style={{ fontSize: 11.5, color: C.amber, lineHeight: 1.4 }}>
-                        ⚠️ Não somou saldo — vira <b>+{pendentePorId.get(d.id).entrada.qtd} {pendentePorId.get(d.id).item.unidade || 'un'}</b> em {pendentePorId.get(d.id).item.nome}
+                        <Icone nome="alerta" style={{ marginRight: 5 }} />Não somou saldo — vira <b>+{pendentePorId.get(d.id).entrada.qtd} {pendentePorId.get(d.id).item.unidade || 'un'}</b> em {pendentePorId.get(d.id).item.nome}
                       </span>
                       <Btn small kind="ghost" onClick={() => lancarNoEstoque([d.id])}>Entrar no estoque</Btn>
                     </div>
                   ) : pendentePorId.get(d.id) ? (
                     <div style={{ fontSize: 11.5, color: C.amber, marginTop: 3, lineHeight: 1.4 }}>
-                      ⚠️ Não achei esse produto no estoque — liga ele a um item no aviso lá em cima.
+                      <Icone nome="alerta" style={{ marginRight: 5 }} />Não achei esse produto no estoque — liga ele a um item no aviso lá em cima.
                     </div>
                   ) : estoque.length > 0 && d.estoqueId !== 'nenhum' && !resolverCompraNoEstoque(d, estoque) && (
                     <div style={{ fontSize: 11.5, color: C.amber, marginTop: 3, lineHeight: 1.4 }}>
-                      ⚠️ Sem item no estoque com esse nome — esta compra não somou saldo.
+                      <Icone nome="alerta" style={{ marginRight: 5 }} />Sem item no estoque com esse nome — esta compra não somou saldo.
                     </div>
                   )}
                 </div>

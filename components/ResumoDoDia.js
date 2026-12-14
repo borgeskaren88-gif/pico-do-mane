@@ -1,6 +1,6 @@
 'use client';
 import React, { useState, useEffect, useMemo } from 'react';
-import { C, Card } from './ui';
+import { C, Card, Icone } from './ui';
 import { alertas, analisarBar, faz, lerVisto, marcarVisto } from '../lib/darci';
 import { todayISO, addDays } from '../lib/util';
 import useReservas from '../lib/useReservas';
@@ -67,7 +67,9 @@ export default function ResumoDoDia({ onPerguntar, onIrPara, onAbrir, onAnotar, 
 
   const mostrados = tudo ? avisos : avisos.slice(0, QUANTAS);
   const sobram = avisos.length - mostrados.length;
-  const corDe = (nivel) => (nivel === 'urgente' ? C.red : nivel === 'atencao' ? C.amber : C.accent2);
+  // Azul é cor de botão. Aviso só informativo fica cinza (a bolinha) e o valor
+  // vem na cor do texto — vermelho e âmbar continuam querendo dizer alguma coisa.
+  const corDe = (nivel) => (nivel === 'urgente' ? C.red : nivel === 'atencao' ? C.amber : C.faint);
   const urgentes = avisos.filter((a) => a.nivel === 'urgente').length;
   const quando = (r) => (r.data === hoje ? 'Hoje' : r.data === addDays(hoje, 1) ? 'Amanhã' : `${r.data.slice(8, 10)}/${r.data.slice(5, 7)}`);
 
@@ -118,7 +120,7 @@ export default function ResumoDoDia({ onPerguntar, onIrPara, onAbrir, onAnotar, 
                     {av.titulo}
                   </span>
                   {av.valor ? (
-                    <span style={{ flexShrink: 0, fontSize: 13.5, fontWeight: 800, color: cor, fontVariantNumeric: 'tabular-nums' }}>{valorDe(av)}</span>
+                    <span style={{ flexShrink: 0, fontSize: 13.5, fontWeight: 800, color: av.nivel === 'urgente' || av.nivel === 'atencao' ? cor : C.text, fontVariantNumeric: 'tabular-nums' }}>{valorDe(av)}</span>
                   ) : null}
                   {leva ? <span aria-hidden="true" style={{ flexShrink: 0, color: C.faint, fontSize: 16, fontWeight: 800, lineHeight: 1 }}>›</span> : null}
                 </button>
@@ -160,7 +162,7 @@ export default function ResumoDoDia({ onPerguntar, onIrPara, onAbrir, onAnotar, 
       {/* ---- mesa reservada ---- */}
       {proximas.length > 0 && (
         <div style={{ padding: '10px 14px', borderTop: `1px solid ${C.hair}`, display: 'flex', alignItems: 'center', gap: 10 }}>
-          <span style={{ fontSize: 13, flexShrink: 0 }} aria-hidden="true">📅</span>
+          <span style={{ flexShrink: 0, color: C.muted, display: 'flex' }}><Icone nome="calendario" tam={15} /></span>
           <span style={{ flex: 1, minWidth: 0, fontSize: 13, color: C.muted, lineHeight: 1.4, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             <b style={{ color: C.text }}>{quando(proximas[0])}{proximas[0].hora ? ` ${proximas[0].hora}` : ''}</b>
             {' · '}{proximas[0].nome} · {Number(proximas[0].pessoas) || 1} {(Number(proximas[0].pessoas) || 1) === 1 ? 'pessoa' : 'pessoas'}

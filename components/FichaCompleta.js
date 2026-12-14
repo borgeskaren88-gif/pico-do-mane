@@ -1,6 +1,6 @@
 'use client';
 import React, { useState, useEffect } from 'react';
-import { C } from './ui';
+import { C, Icone } from './ui';
 import { brl, numQtd } from '../lib/util';
 import { PREPARO_MAX } from '../lib/fichaCompleta';
 
@@ -52,7 +52,7 @@ export default function FichaCompleta({ fc, temParams, onSalvarPreparo }) {
         <div data-alertas-ficha style={{ marginBottom: 10 }}>
           {fc.alertas.map((a, i) => (
             <div key={i} data-alerta={a.tipo} style={{ fontSize: 12.5, lineHeight: 1.45, color: a.tipo === 'absurdo' || a.tipo === 'removido' ? C.red : C.amber, fontWeight: 600, marginBottom: 4 }}>
-              ⚠️ {a.texto}
+              <Icone nome="alerta" style={{ marginRight: 5 }} />{a.texto}
             </div>
           ))}
         </div>
@@ -134,7 +134,7 @@ export default function FichaCompleta({ fc, temParams, onSalvarPreparo }) {
           style={{ width: '100%', boxSizing: 'border-box', background: C.panel2, border: `1px solid ${C.line}`, color: C.text, borderRadius: 10, padding: '10px 12px', fontSize: 14, lineHeight: 1.45, resize: 'vertical', fontFamily: 'inherit' }} />
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 6 }}>
           <button data-salvar-preparo onClick={salvar} disabled={!mudou || salvando}
-            style={{ background: mudou ? C.accent : 'transparent', color: mudou ? '#06101F' : C.faint, border: mudou ? 'none' : `1px solid ${C.line}`, borderRadius: 10, padding: '8px 14px', fontSize: 13, fontWeight: 800, cursor: mudou ? 'pointer' : 'default' }}>
+            style={{ background: mudou ? C.accent : 'transparent', color: mudou ? C.onAccent : C.faint, border: mudou ? 'none' : `1px solid ${C.line}`, borderRadius: 10, padding: '8px 14px', fontSize: 13, fontWeight: 800, cursor: mudou ? 'pointer' : 'default' }}>
             {salvando ? 'Salvando…' : 'Salvar modo de preparo'}
           </button>
           {salvo && !mudou && <span style={{ fontSize: 12.5, color: C.green, fontWeight: 700 }}>✓ Salvo</span>}
