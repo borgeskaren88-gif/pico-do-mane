@@ -116,6 +116,9 @@ cobra('e a senha da Sarah não abre o atendimento', (await tentar(rua, 'garcom',
 // ---------------------------------------------------------------------------
 console.log('\n### A DONA PÕE UMA TAREFA NO CALENDÁRIO DO BRAIN');
 cobra('abriu o Brain', await tocar(dona, 'Brain'));
+await dona.waitForTimeout(1200);
+// O calendário da gerente mora na aba "Agenda" do Brain.
+await dona.locator('[data-aba-item="agenda"]').click();
 await dona.waitForTimeout(1800);
 cobra('o calendário "Tarefas da gerente" está lá', (await dona.locator('[data-calendario="dona"]').count()) === 1);
 await dona.locator(`[data-calendario="dona"] button[data-dia="${HOJE}"]`).click();

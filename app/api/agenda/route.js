@@ -3,6 +3,8 @@ import { NextResponse } from 'next/server';
 import { nomeCookie, papelDaSessao } from '../../../lib/auth';
 import { bancoDaSessao } from '../../../lib/negocioAtual';
 import { criarEvento, atualizarEvento, apagarEvento } from '../../../lib/google';
+import { normalizarRepete, avancar } from '../../../lib/entendeData';
+import { todayISO } from '../../../lib/util';
 
 export const dynamic = 'force-dynamic';
 
@@ -64,13 +66,30 @@ export async function POST(request) {
       if (!id) return NextResponse.json({ ok: false, erro: 'Compromisso não informado.' }, { status: 400 });
       const { data: atual } = await sb.from('pdm_dados').select('valor').eq('chave', PREFIXO + id).maybeSingle();
       if (!atual?.valor) return NextResponse.json({ ok: false, erro: 'Compromisso não encontrado.' }, { status: 404 });
-      const compromisso = { ...atual.valor, concluida: body?.concluida !== false, atualizadoEm: new Date().toISOString() };
+      const marcar = body?.concluida !== false;
+      let compromisso = { ...atual.valor, concluida: marcar, atualizadoEm: new Date().toISOString() };
+      // O QUE REPETE NÃO FICA RISCADO: pula pra próxima vez. "Pedido de chopp
+      // toda terça" riscado hoje volta a aparecer na terça que vem — é o que
+      // ela espera de um lembrete que se repete (Todoist faz igual).
+      const repete = normalizarRepete(atual.valor.repete);
+      let pulouPara = '';
+      if (marcar && repete) {
+        const hoje = todayISO();
+        const proxima = avancar(repete, atual.valor.data, hoje);
+        if (proxima) {
+          pulouPara = proxima;
+          compromisso = { ...compromisso, data: proxima, concluida: false, ultimaVez: hoje };
+          if (compromisso.googleId) {
+            try { await atualizarEvento(compromisso.googleId, { titulo: compromisso.titulo, data: proxima, hora: compromisso.hora || '', diaTodo: !compromisso.hora, ate: '' }); } catch { /* sem Google: segue aqui */ }
+          }
+        }
+      }
       const { error } = await sb.from('pdm_dados').upsert(
         { chave: PREFIXO + id, valor: compromisso, atualizado_em: new Date().toISOString() },
         { onConflict: 'chave' },
       );
       if (error) throw error;
-      return NextResponse.json({ ok: true, compromisso });
+      return NextResponse.json({ ok: true, compromisso, ...(pulouPara ? { pulouPara } : {}) });
     }
 
     const id = txt(body?.id, 40) || `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -84,15 +103,21 @@ export async function POST(request) {
     const ateBruto = txt(body?.ate, 10);
     if (ateBruto && !ehData(ateBruto)) return NextResponse.json({ ok: false, erro: 'Dia final inválido.' }, { status: 400 });
     if (ateBruto && ateBruto < data) return NextResponse.json({ ok: false, erro: 'O último dia não pode vir antes do primeiro.' }, { status: 400 });
-    const ate = ateBruto && ateBruto > data ? ateBruto : '';
+    // REPETE (opcional): todo dia, toda semana num dia, todo mês num dia.
+    // Quem não manda o campo (tela antiga) não apaga a repetição que já existia.
+    const { data: antes } = await sb.from('pdm_dados').select('valor').eq('chave', PREFIXO + id).maybeSingle();
+    const repete = body && 'repete' in body ? normalizarRepete(body.repete) : normalizarRepete(antes?.valor?.repete);
+    // O que repete é de um dia só a cada vez — período de vários dias não
+    // combina com "toda terça".
+    const ate = !repete && ateBruto && ateBruto > data ? ateBruto : '';
     const diaTodo = !!body?.diaTodo || !!ate;
     const hora = diaTodo ? '' : txt(body?.hora, 5);
     if (hora && !ehHora(hora)) return NextResponse.json({ ok: false, erro: 'Hora inválida.' }, { status: 400 });
 
-    const { data: antes } = await sb.from('pdm_dados').select('valor').eq('chave', PREFIXO + id).maybeSingle();
     const compromisso = {
       id, titulo, data, hora, diaTodo,
       ...(ate ? { ate } : {}),
+      ...(repete ? { repete } : {}),
       googleId: antes?.valor?.googleId || '',
       concluida: !!antes?.valor?.concluida,
       criadoEm: antes?.valor?.criadoEm || new Date().toISOString(),

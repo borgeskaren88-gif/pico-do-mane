@@ -74,6 +74,9 @@ const achouBrain = await pg.evaluate(() => {
   return false;
 });
 cobra('achou a tela do Brain', achouBrain);
+await pg.waitForTimeout(1200);
+// O caderno mora na aba "Caderno" do Brain (a primeira aba agora é "Hoje").
+await pg.locator('[data-aba-item="caderno"]').click();
 await pg.waitForTimeout(1800);
 
 // COMO ACHAR O CARTÃO.
