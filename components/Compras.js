@@ -1,7 +1,7 @@
 'use client';
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { C, Card, Btn, KPI, Field, TextInput, NumInput, QtdInput, Select, Empty, Resumo, SecTitle, PageTitle, Sugestoes } from './ui';
-import { brl, num, numQtd, totalCompra, todayISO, ymOf, fmtDate, addDays, uid, limparNome, montarParcelas, ratearParcelas, CATEGORIAS_PRODUTO, CATEGORIAS_DESPESA } from '../lib/util';
+import { brl, num, numQtd, totalCompra, todayISO, ymOf, fmtDate, addDays, uid, limparNome, montarParcelas, ratearParcelas, CATEGORIAS_PRODUTO, CATEGORIAS_DESPESA, paraCampo } from '../lib/util';
 import { resolverCompraNoEstoque, entradaDaCompra, comprasPendentesDeEstoque, fatorEntre, UNIDADES, embalagemQueFalta } from '../lib/estoque';
 import { efeitoDaEdicaoNaDespesa } from '../lib/despesaDaCompra';
 import { precoNaUnidadeDoItem } from '../lib/cotacao';
@@ -340,7 +340,7 @@ export default function Compras({ dados, cotacoes, despesas = [], estoque = [], 
   // sozinhos, pelo mesmo caminho de sempre.
   const totalImposto = num(compra.imposto?.icmsST) + num(compra.imposto?.ipi) + num(compra.imposto?.outros);
   const linhaImposto = () => ({
-    produto: 'Impostos da nota', categoria: '', quantidade: '1', valorUnit: String(totalImposto),
+    produto: 'Impostos da nota', categoria: '', quantidade: '1', valorUnit: paraCampo(totalImposto),
     estoqueId: 'nenhum', conteudo: '', conteudoUnid: '',
     obs: ['ICMS ST ' + brl(num(compra.imposto?.icmsST)), 'IPI ' + brl(num(compra.imposto?.ipi)), 'outros ' + brl(num(compra.imposto?.outros))].join(' · '),
   });
@@ -454,7 +454,7 @@ export default function Compras({ dados, cotacoes, despesas = [], estoque = [], 
     // a entrada no estoque e o conteúdo da embalagem. E o preço inteiro do
     // produto vai em `precoCheio`, porque o CUSTO do ingrediente é o preço
     // cheio — não um terço dele.
-    const plano = parcelado ? parcelas : [{ vencimento: venc, valor: String(totalCarrinho) }];
+    const plano = parcelado ? parcelas : [{ vencimento: venc, valor: paraCampo(totalCarrinho) }];
     const nP = plano.length;
     // A linha do imposto entra aqui, no fim, junto com os itens — pra o rateio
     // das parcelas e todas as somas tratarem ela como qualquer outra linha.
@@ -868,7 +868,7 @@ export default function Compras({ dados, cotacoes, despesas = [], estoque = [], 
                 que cada {f.unidade} custa {brl(f.naNota)}, e o Preço Certo vai mandar tu cobrar caro demais.
               </div>
               <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
-                <Btn small onClick={() => setItem((x) => ({ ...x, conteudo: String(f.sugerido), conteudoUnid: f.unidade }))}>
+                <Btn small onClick={() => setItem((x) => ({ ...x, conteudo: paraCampo(f.sugerido), conteudoUnid: f.unidade }))}>
                   Vêm {f.sugerido} {f.unidade} ({brl(f.cadaUm)} cada)
                 </Btn>
                 <Btn kind="ghost" small onClick={() => setItem((x) => ({ ...x, conteudo: '', conteudoUnid: '' }))}>É de um só mesmo</Btn>

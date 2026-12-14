@@ -1,7 +1,7 @@
 'use client';
 import React, { useState, useMemo } from 'react';
 import { C, Card, Btn, KPI, Field, TextInput, NumInput, QtdInput, Select, Area, Empty, Resumo, SecTitle, PageTitle, inputStyle, Sugestoes } from './ui';
-import { brl, num, todayISO, ymOf, weekday, fmtDate, mesLabel, addDays, uid, limparNome, FONTES_RECEITA, CUSTO_VARIAVEL, DESPESA_OPERACIONAL, CATEGORIAS_DESPESA, CATEGORIAS_PRODUTO, DIAS, MESES } from '../lib/util';
+import { brl, num, todayISO, ymOf, weekday, fmtDate, mesLabel, addDays, uid, limparNome, FONTES_RECEITA, CUSTO_VARIAVEL, DESPESA_OPERACIONAL, CATEGORIAS_DESPESA, CATEGORIAS_PRODUTO, DIAS, MESES, paraCampo } from '../lib/util';
 import MicBtn from './MicBtn';
 import { EMBALAGENS, melhorCompra, precoUnitario, descreveEmbalagem } from '../lib/cotacao';
 import CompradorEsperto from './CompradorEsperto';
@@ -33,7 +33,7 @@ export default function Cotacoes({ dados, onChange, estoque = [], compras = [], 
   const editar = (d) => {
     setForm({
       data: d.data || todayISO(), produto: d.produto || '', fornecedor: d.fornecedor || '', preco: d.preco || '',
-      categoria: d.categoria || '', embalagem: d.embalagem || 'un', conteudo: String(d.conteudo ?? ''),
+      categoria: d.categoria || '', embalagem: d.embalagem || 'un', conteudo: paraCampo(d.conteudo ?? ''),
       prazoPag: String(d.prazoPag ?? ''), minPedido: String(d.minPedido ?? ''), prazoEntrega: String(d.prazoEntrega ?? ''),
     });
     setEditId(d.id);

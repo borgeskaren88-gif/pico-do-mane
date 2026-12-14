@@ -2,7 +2,7 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { C, Btn, LogoMark, pageBg, PageTitle } from './ui';
-import { ymOf, todayISO, limparNome, fiadoDaVenda, uid, num, brl } from '../lib/util';
+import { ymOf, todayISO, limparNome, fiadoDaVenda, uid, num, brl, paraCampo } from '../lib/util';
 import { comprasPendentesDeEstoque } from '../lib/estoque';
 import { limparCopiaGuardada } from '../lib/versao';
 import { lerNegocio } from '../lib/negocio';
@@ -907,7 +907,7 @@ export default function Dashboard() {
         const nova = {
           id: uid(), data: todayISO(), produto: d.produto || d.fornecedor || 'Conta',
           fornecedor: d.fornecedor || '', categoria: '', quantidade: '1',
-          valorUnit: String(num(d.valor)), vencimento: d.vencimento || '',
+          valorUnit: paraCampo(num(d.valor)), vencimento: d.vencimento || '',
           formaPagto: 'A prazo', pago: 'Não', nota: '', obs: 'Anotado pelo Darci',
         };
         upd.compras([nova, ...compras]);

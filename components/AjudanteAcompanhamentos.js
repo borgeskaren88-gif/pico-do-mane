@@ -1,7 +1,7 @@
 'use client';
 import React, { useMemo, useState } from 'react';
 import { C, Card, Btn, Label, NumInput, Select } from './ui';
-import { brl, num, numQtd } from '../lib/util';
+import { brl, num, numQtd, paraCampo } from '../lib/util';
 import { UNIDADES, UNIDADES_CONTEUDO } from '../lib/estoque';
 import { porPorcao, porNasFichas } from '../lib/acompanhamentos';
 import { porcoesFritasPorDia } from '../lib/fritadeira';
@@ -71,7 +71,7 @@ export default function AjudanteAcompanhamentos({ cardapio = [], estoque = [], f
     const q = numQtd(qtd);
     if (!(q > 0)) return null;
     const u = unidade || item.unidade || 'un';
-    return { qtd: String(qtd), unidade: u, legivel: `${qtd} ${u}` };
+    return { qtd: paraCampo(qtd), unidade: u, legivel: `${qtd} ${u}` };
   }, [item, modo, qtd, unidade, rendimento, rende, conteudoVale]);
 
   // Quanto isso custa por porção — é o que transforma "é só um limãozinho" em

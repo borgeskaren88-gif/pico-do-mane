@@ -1,7 +1,7 @@
 'use client';
 import React, { useState, useMemo, useEffect } from 'react';
 import { C, Card, Btn, Field, Label, TextInput, NumInput, Select, Empty, SecTitle, PageTitle, inputStyle } from './ui';
-import { brl, num, uid, limparNome } from '../lib/util';
+import { brl, num, uid, limparNome, paraCampo } from '../lib/util';
 import { promoVazia, limparPromo, erroDaPromo, estadoDaPromo, diasEmTexto } from '../lib/promocao';
 import { UNIDADES, qtdNaUnidadeDoItem, conversaoDaReceita } from '../lib/estoque';
 
@@ -107,8 +107,8 @@ export default function Cardapio({ dados = [], onChange, estoque = [], categoria
     }
     const saboresLimpos = (novo.sabores || [])
       .map((s) => {
-        const base = { nome: limparNome(s.nome), estoqueId: String(s.estoqueId || ''), qtd: String(s.qtd || ''), unidade: String(s.unidade || '') };
-        const mais = (s.mais || []).map((m) => ({ estoqueId: String(m.estoqueId || ''), qtd: String(m.qtd || ''), unidade: String(m.unidade || '') })).filter((m) => m.estoqueId && num(m.qtd) > 0);
+        const base = { nome: limparNome(s.nome), estoqueId: String(s.estoqueId || ''), qtd: paraCampo(s.qtd || ''), unidade: String(s.unidade || '') };
+        const mais = (s.mais || []).map((m) => ({ estoqueId: String(m.estoqueId || ''), qtd: paraCampo(m.qtd || ''), unidade: String(m.unidade || '') })).filter((m) => m.estoqueId && num(m.qtd) > 0);
         return mais.length ? { ...base, mais } : base;
       })
       .filter((s) => s.nome && s.estoqueId && num(s.qtd) > 0);
@@ -117,7 +117,7 @@ export default function Cardapio({ dados = [], onChange, estoque = [], categoria
     // escolhe 1 sabor só (ex.: caipirinha).
     const total = Math.max(0, Math.floor(num(novo.saboresTotal)));
     const adicionaisLimpos = (novo.adicionais || [])
-      .map((a) => ({ nome: limparNome(a.nome), preco: String(a.preco || '0'), estoqueId: String(a.estoqueId || ''), qtd: String(a.qtd || ''), unidade: String(a.unidade || '') }))
+      .map((a) => ({ nome: limparNome(a.nome), preco: paraCampo(a.preco || '0'), estoqueId: String(a.estoqueId || ''), qtd: paraCampo(a.qtd || ''), unidade: String(a.unidade || '') }))
       .filter((a) => a.nome);
     // A promoção só entra se estiver inteira (preço + as duas horas). Pela
     // metade, limparPromo devolve null e o item fica sem promoção nenhuma —
