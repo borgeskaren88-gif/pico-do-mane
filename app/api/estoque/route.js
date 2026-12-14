@@ -8,6 +8,7 @@ import { limparNome, num, numQtd, todayISO } from '../../../lib/util';
 import { notificarEstoqueCritico, notificarSaidaSemVenda } from '../../../lib/push';
 import { lerNegocio, nomeDoPapel } from '../../../lib/negocio';
 import { desfazerContagensDoDia } from '../../../lib/controleDoses';
+import { mesclarFichas } from '../../../lib/fichaCompleta';
 
 export const dynamic = 'force-dynamic';
 
@@ -490,8 +491,9 @@ export async function POST(request) {
     }
 
     if (acao === 'fichas') {
-      const fichas = arr(body?.fichas).filter((f) => f && f.cardapioId).map((f) => ({ cardapioId: String(f.cardapioId), itens: arr(f.itens).map((x) => ({ estoqueId: String(x.estoqueId), qtd: String(x.qtd), unidade: String(x.unidade || '') })) }));
-      const novo = await gravarEstoque(sb, blob, { fichas });
+      // Mescla sobre o blob FRESCO: ficha que chega sem `preparo` (tela antiga,
+      // ajudantes) mantém o modo de preparo que já estava guardado.
+      const novo = await gravarEstoque(sb, blob, (base) => ({ fichas: mesclarFichas(body?.fichas, arr(base.fichas)) }));
       return NextResponse.json({ ok: true, fichas: arr(novo.fichas) });
     }
 
@@ -534,7 +536,8 @@ export async function POST(request) {
           .map((x) => ({ estoqueId: idPorNome.get(norm(x.ingrediente)), qtd: String(x.qtd), unidade: String(x.unidade || '') }))
           .filter((x) => x.estoqueId);
         if (!itensFicha.length) { naoEncontrados.push((fm?.prato || '?') + ' (sem ingredientes)'); continue; }
-        fichas = [...fichas.filter((f) => f.cardapioId !== cid), { cardapioId: cid, itens: itensFicha }];
+        const antiga = fichas.find((f) => f.cardapioId === cid);
+        fichas = [...fichas.filter((f) => f.cardapioId !== cid), { ...(antiga && antiga.preparo ? { preparo: antiga.preparo } : {}), cardapioId: cid, itens: itensFicha }];
         fichasCriadas += 1;
       }
 

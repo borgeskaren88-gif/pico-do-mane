@@ -1,8 +1,11 @@
 'use client';
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { C, Card, Btn, Field, Select, NumInput, Empty, SecTitle, PageTitle, inputStyle } from './ui';
-import { num, uid, paraCampo } from '../lib/util';
+import { num, uid, paraCampo, brl, todayISO, ymOf } from '../lib/util';
 import { UNIDADES, detalheProducao } from '../lib/estoque';
+import { estoqueNoMes } from '../lib/cmv';
+import { fichaCompleta } from '../lib/fichaCompleta';
+import FichaCompleta from './FichaCompleta';
 import { CATEGORIAS_CARDAPIO } from './Cardapio';
 import AjudanteFritadeira from './AjudanteFritadeira';
 import AjudanteAcompanhamentos from './AjudanteAcompanhamentos';
@@ -63,6 +66,32 @@ export default function FichasTecnicas({ cardapio = [], estoque = [], fichas = [
   const [ing, setIng] = useState({ estoqueId: '', qtd: '', unidade: '' });
 
   const fichaDe = (cardapioId) => (fichas.find((f) => f.cardapioId === cardapioId)?.itens) || [];
+  const preparoDe = (cardapioId) => String(fichas.find((f) => f.cardapioId === cardapioId)?.preparo || '');
+
+  // OS PARÂMETROS DA PRECIFICAÇÃO (imposto, cartão, custos fixos, metas de
+  // cada categoria). Sem eles a ficha mostra custo, CMV e lucro bruto; com
+  // eles, também a sobra de verdade e o preço sugerido.
+  const [params, setParams] = useState(null);
+  useEffect(() => {
+    let vivo = true;
+    fetch('/api/precificacao', { cache: 'no-store' }).then((r) => r.json()).then((j) => { if (vivo && j && j.ok && j.params) setParams(j.params); }).catch(() => {});
+    return () => { vivo = false; };
+  }, []);
+  // O custo de cada insumo é o das notas de compra do mês — o mesmo da
+  // Precificação e da Margem.
+  const estoqueCusteado = useMemo(() => estoqueNoMes(estoque, compras, ymOf(todayISO())).estoque, [estoque, compras]);
+  const completas = useMemo(() => {
+    const m = new Map();
+    for (const f of fichas || []) {
+      if (!f || !f.cardapioId) continue;
+      const item = cardapio.find((c) => c.id === f.cardapioId);
+      if (!item) continue;
+      if (!((f.itens || []).length || (f.preparo || '').trim())) continue;
+      m.set(item.id, fichaCompleta({ item, ficha: f, estoque: estoqueCusteado, params }));
+    }
+    return m;
+  }, [fichas, cardapio, estoqueCusteado, params]);
+  const [completaId, setCompletaId] = useState(null);
   const estoqueById = useMemo(() => new Map(estoque.map((e) => [e.id, e])), [estoque]);
   // Lista de ingredientes em ordem alfabética, pra achar fácil no seletor da ficha.
   const estoqueOrdenado = useMemo(
@@ -70,11 +99,49 @@ export default function FichasTecnicas({ cardapio = [], estoque = [], fichas = [
     [estoque],
   );
 
-  // Salva a lista de ingredientes de um item do cardápio.
-  const setFicha = (cardapioId, itens) => {
+  // Salva a lista de ingredientes de um item do cardápio. Leva junto o que a
+  // ficha já tinha (o modo de preparo): ficha sem ingrediente mas com modo de
+  // preparo escrito continua existindo.
+  const setFicha = (cardapioId, itens, extra = {}) => {
+    const atual = fichas.find((f) => f.cardapioId === cardapioId) || {};
     const outras = fichas.filter((f) => f.cardapioId !== cardapioId);
-    const nova = itens.length ? [...outras, { cardapioId, itens }] : outras;
-    onAcao({ acao: 'fichas', fichas: nova });
+    const ficha = { ...atual, ...extra, cardapioId, itens };
+    const manter = itens.length > 0 || String(ficha.preparo || '').trim();
+    return onAcao({ acao: 'fichas', fichas: manter ? [...outras, ficha] : outras });
+  };
+  const salvarPreparo = (cardapioId, texto) => setFicha(cardapioId, fichaDe(cardapioId), { preparo: texto });
+
+  // A PLANILHA (Excel) com todas as fichas: resumo, ingredientes e preparo.
+  const [planilha, setPlanilha] = useState({ busy: false, msg: '', ok: true });
+  const baixarPlanilha = async () => {
+    if (planilha.busy) return;
+    setPlanilha({ busy: true, msg: '', ok: true });
+    try {
+      const r = await fetch('/api/fichas-planilha', { cache: 'no-store' });
+      if (!r.ok) {
+        let erro = 'Não consegui montar a planilha.';
+        try { const j = await r.json(); if (j && j.erro) erro = j.erro; } catch { /* ignora */ }
+        throw new Error(erro);
+      }
+      const disp = r.headers.get('content-disposition') || '';
+      const nome = (/filename="([^"]+)"/.exec(disp) || [])[1] || 'fichas-tecnicas.xlsx';
+      const blob = await r.blob();
+      const arquivo = new File([blob], nome, { type: blob.type });
+      const ua = navigator.userAgent || '';
+      const celular = /Android|iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      if (celular && navigator.canShare && navigator.canShare({ files: [arquivo] })) {
+        try { await navigator.share({ files: [arquivo], title: 'Fichas técnicas' }); setPlanilha({ busy: false, msg: 'Pronto.', ok: true }); return; } catch (e) {
+          if (e && e.name === 'AbortError') { setPlanilha({ busy: false, msg: '', ok: true }); return; }
+        }
+      }
+      const u = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = u; a.download = nome; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(u), 4000);
+      setPlanilha({ busy: false, msg: 'Pronto: a planilha foi baixada.', ok: true });
+    } catch (e) {
+      setPlanilha({ busy: false, msg: (e && e.message) || 'Não deu certo.', ok: false });
+    }
   };
 
   const addIngrediente = (cardapioId) => {
@@ -163,6 +230,18 @@ export default function FichasTecnicas({ cardapio = [], estoque = [], fichas = [
         </Card>
       )}
 
+      <Card data-planilha-fichas style={{ marginBottom: 14, borderColor: C.accent }}>
+        <div style={{ fontSize: 15, fontWeight: 800, marginBottom: 4 }}>Ficha técnica completa</div>
+        <div style={{ fontSize: 13, color: C.muted, lineHeight: 1.5, marginBottom: 10 }}>
+          Em cada prato, toca em <b style={{ color: C.text }}>Ficha completa</b>: custo de cada ingrediente (R$/kg e quanto vai na receita), o custo do prato, o preço, o <b style={{ color: C.text }}>CMV</b> contra a meta da categoria, o lucro e o modo de preparo. O custo é o das tuas notas de compra do mês.
+        </div>
+        <button data-baixar-fichas onClick={baixarPlanilha} disabled={planilha.busy}
+          style={{ background: C.accent, color: '#06101F', border: 'none', borderRadius: 10, padding: '9px 14px', fontSize: 13, fontWeight: 800, cursor: 'pointer' }}>
+          {planilha.busy ? 'Montando a planilha…' : 'Baixar todas em Excel'}
+        </button>
+        {planilha.msg && <div style={{ marginTop: 8, fontSize: 13, color: planilha.ok ? C.green : C.red, fontWeight: 700 }}>{planilha.msg}</div>}
+      </Card>
+
       <SecTitle>Itens do cardápio ({comFicha}/{cardapio.length} com ficha)</SecTitle>
       {cardapio.length === 0 ? (
         <Empty>Seu cardápio está vazio.<br />Cadastre os itens em Central de Operações → Cardápio primeiro.</Empty>
@@ -183,6 +262,9 @@ export default function FichasTecnicas({ cardapio = [], estoque = [], fichas = [
             const prod = itens.length ? detalheProducao(itens, estoque) : null;
             const rende = prod ? prod.rende : null;
             const possivelPorId = new Map((prod ? prod.linhas : []).map((l) => [l.estoqueId, l]));
+            const fc = completas.get(c.id);
+            const vendoCompleta = completaId === c.id && fc;
+            const corCmv = fc && fc.cmvSituacao === 'alto' ? C.red : fc && fc.cmvSituacao === 'atencao' ? C.amber : fc && fc.cmvSituacao === 'ok' ? C.green : C.muted;
             return (
           <Card key={c.id} style={{ marginBottom: 8, padding: 14 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
@@ -192,6 +274,14 @@ export default function FichasTecnicas({ cardapio = [], estoque = [], fichas = [
                   {itens.length === 0 ? 'Sem ficha ainda' : `${itens.length} ingrediente(s)`}
                   {rende != null && itens.length > 0 && <span style={{ color: rende > 0 ? C.green : C.red }}> · rende ~{rende}</span>}
                 </div>
+                {fc && fc.linhas.length > 0 && (
+                  <div data-resumo-custo={c.id} style={{ fontSize: 12.5, color: C.muted, marginTop: 3, fontVariantNumeric: 'tabular-nums' }}>
+                    {fc.custo != null ? <>Custo <b style={{ color: C.text }}>{brl(fc.custo)}</b></> : <span style={{ color: C.amber, fontWeight: 600 }}>Custo incompleto</span>}
+                    {fc.preco > 0 && <> · Preço {brl(fc.preco)}</>}
+                    {fc.cmvPct != null && <> · CMV <b style={{ color: corCmv }}>{(fc.cmvPct * 100).toFixed(0)}%</b></>}
+                    {fc.alertas.some((a) => a.tipo === 'absurdo') && <span style={{ color: C.red, fontWeight: 700 }}> · ⚠️ custo estranho</span>}
+                  </div>
+                )}
                 {prod && prod.gargalo && itens.length > 1 && (
                   <div style={{ fontSize: 12, color: rende > 0 ? C.amber : C.red, marginTop: 3, fontWeight: 600 }}>
                     {rende > 0 ? '⚠️ trava no ' : '✗ falta '}<b>{prod.gargalo.nome}</b>
@@ -201,7 +291,15 @@ export default function FichasTecnicas({ cardapio = [], estoque = [], fichas = [
                   </div>
                 )}
               </div>
-              <Btn kind="ghost" small onClick={() => abrir(c.id)}>{aberto ? 'Fechar' : itens.length ? 'Editar' : 'Criar ficha'}</Btn>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'stretch', flexShrink: 0 }}>
+                <Btn kind="ghost" small onClick={() => abrir(c.id)}>{aberto ? 'Fechar' : itens.length ? 'Editar' : 'Criar ficha'}</Btn>
+                {fc && (
+                  <button data-ver-ficha-completa={c.id} onClick={() => setCompletaId(vendoCompleta ? null : c.id)}
+                    style={{ background: vendoCompleta ? C.accent : 'transparent', color: vendoCompleta ? '#06101F' : C.accent, border: `1px solid ${C.accent}`, borderRadius: 10, padding: '6px 10px', fontSize: 12.5, fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap' }}>
+                    {vendoCompleta ? 'Fechar ficha' : 'Ficha completa'}
+                  </button>
+                )}
+              </div>
             </div>
 
             {/* Ingredientes já na ficha */}
@@ -231,6 +329,10 @@ export default function FichasTecnicas({ cardapio = [], estoque = [], fichas = [
                   );
                 })}
               </div>
+            )}
+
+            {vendoCompleta && (
+              <FichaCompleta fc={fc} temParams={!!params} onSalvarPreparo={(texto) => salvarPreparo(c.id, texto)} />
             )}
 
             {/* Adicionar ingrediente */}
