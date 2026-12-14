@@ -1,9 +1,10 @@
 'use client';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { C, Card, Btn, TextInput, inputStyle } from './ui';
+import { C, Card, Btn, TextInput, inputStyle, Icone } from './ui';
 import { todayISO, addDays, weekday, fmtDate, ymOf } from '../lib/util';
 import { SEM_ABREV, semanaSegunda, posNaSemana, LETRAS_SEMANA_SEG, diasDoEvento, agruparSemana, bolinhas, faixasDaSemana, iconeDoEvento } from '../lib/agendaSemana';
 import IconeAgenda from './IconeAgenda';
+import { textoRepete, NOMES_DIA } from '../lib/entendeData';
 
 const MESES_LONGOS = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
 const LETRAS_SEMANA = LETRAS_SEMANA_SEG; // a semana começa na segunda
@@ -19,12 +20,12 @@ const semanaDe = semanaSegunda;
 // O que ela marca aqui fica guardado no PicoOS. O Google Agenda é só um extra
 // em cima disso: quando está conectado, o mesmo compromisso também aparece no
 // celular. Se não estiver, marcar continua funcionando igual — antes não ia.
-export default function AgendaMes() {
+export default function AgendaMes({ diaInicial = '', onMudou } = {}) {
   const hoje = todayISO();
   const [agenda, setAgenda] = useState(null); // null = Google não conectado
   const [compromissos, setCompromissos] = useState([]); // o que ela marca aqui
   const [reservas, setReservas] = useState([]); // mesas reservadas (da Mari)
-  const [diaSel, setDiaSel] = useState(hoje);
+  const [diaSel, setDiaSel] = useState(/^\d{4}-\d{2}-\d{2}$/.test(diaInicial) ? diaInicial : hoje);
   const [mesAberto, setMesAberto] = useState(false); // o quadradão do mês inteiro
   const [novoAberto, setNovoAberto] = useState(false);
   // Qual compromisso está sendo editado (null = estou criando um novo). O
@@ -54,6 +55,8 @@ export default function AgendaMes() {
   const alternarDia = () => setDiaAberto((v) => { try { localStorage.setItem('picoos-agenda-dia-aberto', v ? '0' : '1'); } catch { /* ignora */ } return !v; });
   const escolherVisao = (v) => { setVisao(v); try { localStorage.setItem('picoos-agenda-visao', v); } catch { /* ignora */ } };
   const [evDiaTodo, setEvDiaTodo] = useState(false);
+  // Repete: '' (não), 'diario', 'semanal' (no dia da semana da data), 'mensal' (no dia do mês).
+  const [evRepete, setEvRepete] = useState('');
   const [salvandoEv, setSalvandoEv] = useState(false);
   const [evErro, setEvErro] = useState('');
 
@@ -98,7 +101,8 @@ export default function AgendaMes() {
       if (ev.proprio) {
         const r = await fetch('/api/agenda', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ acao: 'concluir', id: ev.compId, concluida: novo }) });
         const j = await r.json();
-        if (j.ok) setCompromissos((cs) => cs.map((c) => (c.id === ev.compId ? { ...c, concluida: novo } : c)));
+        // O que repete volta do servidor já na próxima data (e sem risco).
+        if (j.ok) { setCompromissos((cs) => cs.map((c) => (c.id === ev.compId ? (j.compromisso || { ...c, concluida: novo }) : c))); if (onMudou) onMudou(); }
       } else {
         const r = await fetch('/api/google/concluir-tarefa', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: ev.id, concluida: novo }) });
         const j = await r.json();
@@ -115,7 +119,7 @@ export default function AgendaMes() {
     try {
       const r = await fetch('/api/agenda', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ acao: 'excluir', id: ev.compId }) });
       const j = await r.json();
-      if (j.ok) setCompromissos((cs) => cs.filter((c) => c.id !== ev.compId));
+      if (j.ok) { setCompromissos((cs) => cs.filter((c) => c.id !== ev.compId)); if (onMudou) onMudou(); }
     } catch { /* ignora */ }
     setApagando('');
   };
@@ -149,6 +153,7 @@ export default function AgendaMes() {
         tarefa: false,
         proprio: true,
         concluida: !!c.concluida,
+        repete: c.repete || null,
       });
     }
     for (const r of reservas) {
@@ -241,6 +246,7 @@ export default function AgendaMes() {
                 <div style={{ fontSize: 11.5, fontWeight: 700, color: cor, fontVariantNumeric: 'tabular-nums', display: 'flex', alignItems: 'center', gap: 6 }}>
                   <IconeAgenda nome={iconeDoEvento(ev)} size={13} />
                   {hora || etiqueta}{hora && etiqueta && etiqueta !== hora ? <span style={{ opacity: 0.8 }}> · {etiqueta}</span> : null}
+                  {ev.repete && <span data-repete style={{ display: 'inline-flex', alignItems: 'center', gap: 3, opacity: 0.9 }}> · <Icone nome="repetir" tam={12} />{textoRepete(ev.repete)}</span>}
                 </div>
                 <div style={{ fontSize: 14.5, fontWeight: 800, color: C.text, lineHeight: 1.3, marginTop: 1, textDecoration: ev.concluida ? 'line-through' : 'none', overflowWrap: 'anywhere' }}>
                   {ev.titulo}
@@ -274,7 +280,7 @@ export default function AgendaMes() {
   };
 
   const abrirNovo = () => {
-    setEditId(null); setEvTitulo(''); setEvData(diaSel); setEvAte(''); setEvHora('19:00'); setEvDiaTodo(false);
+    setEditId(null); setEvTitulo(''); setEvData(diaSel); setEvAte(''); setEvHora('19:00'); setEvDiaTodo(false); setEvRepete('');
     setEvErro(''); setNovoAberto(true); irAoFormulario();
   };
 
@@ -289,6 +295,7 @@ export default function AgendaMes() {
     setEvAte(c.ate || '');
     setEvHora(c.hora || '19:00');
     setEvDiaTodo(!c.hora);
+    setEvRepete(c.repete && c.repete.tipo ? c.repete.tipo : '');
     setEvErro(''); setNovoAberto(true); irAoFormulario();
   };
 
@@ -300,7 +307,10 @@ export default function AgendaMes() {
     try {
       // Com `id`, o servidor ATUALIZA o que já existe (e atualiza junto no
       // Google Agenda, quando está conectado) em vez de criar outro.
-      const corpo = { titulo: evTitulo.trim(), data: evData, hora: evHora, diaTodo: evDiaTodo, ate: evAte && evAte > evData ? evAte : '' };
+      const repete = evRepete === 'diario' ? { tipo: 'diario' }
+        : evRepete === 'semanal' ? { tipo: 'semanal', dia: new Date(`${evData}T12:00:00Z`).getUTCDay() }
+          : evRepete === 'mensal' ? { tipo: 'mensal', dia: Number(evData.slice(8)) } : null;
+      const corpo = { titulo: evTitulo.trim(), data: evData, hora: evHora, diaTodo: evDiaTodo, ate: !repete && evAte && evAte > evData ? evAte : '', repete };
       if (editId) corpo.id = editId;
       const r = await fetch('/api/agenda', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
       const j = await r.json();
@@ -310,6 +320,7 @@ export default function AgendaMes() {
         // que ele está agora, e ficar no dia velho pareceria que sumiu.
         setDiaSel(evData);
         await carregarCompromissos(); await carregarAgenda();
+        if (onMudou) onMudou();
       } else setEvErro(j.erro || 'Não consegui salvar o compromisso.');
     } catch { setEvErro('Não consegui marcar — parece que está sem internet.'); }
     setSalvandoEv(false);
@@ -538,8 +549,20 @@ export default function AgendaMes() {
               <input type="date" value={evData} onChange={(e) => setEvData(e.target.value)} style={inputStyle} />
               {!evDiaTodo && !temPeriodo && <input type="time" value={evHora} onChange={(e) => setEvHora(e.target.value)} style={inputStyle} />}
             </div>
-            {/* COMPROMISSO DE VÁRIOS DIAS: do primeiro dia até este. Vazio = um dia só. */}
+            {/* SE REPETE: todo dia, toda semana (no dia da semana da data), todo
+                mês (no dia do mês). Riscou, ele pula pra próxima vez. */}
             <div style={{ marginBottom: 10 }}>
+              <div style={{ fontSize: 12, color: C.muted, marginBottom: 4 }}>Repete?</div>
+              <select data-campo-repete value={evRepete} onChange={(e) => setEvRepete(e.target.value)} style={inputStyle}>
+                <option value="">Não repete</option>
+                <option value="diario">Todo dia</option>
+                <option value="semanal">{`Toda semana (${NOMES_DIA[new Date(`${evData}T12:00:00Z`).getUTCDay()] || ''})`}</option>
+                <option value="mensal">{`Todo mês (dia ${Number(String(evData).slice(8)) || ''})`}</option>
+              </select>
+              {evRepete && <div style={{ fontSize: 11.5, color: C.faint, marginTop: 4, lineHeight: 1.45 }}>Quando tu riscar, ele pula pra próxima vez.</div>}
+            </div>
+            {/* COMPROMISSO DE VÁRIOS DIAS: do primeiro dia até este. Vazio = um dia só. */}
+            <div style={{ marginBottom: 10, display: evRepete ? 'none' : 'block' }}>
               <div style={{ fontSize: 12, color: C.muted, marginBottom: 4 }}>Dura vários dias? Até que dia (opcional)</div>
               <input data-campo-ate type="date" value={evAte} min={evData} onChange={(e) => setEvAte(e.target.value)} style={inputStyle} />
               {temPeriodo && <div style={{ fontSize: 11.5, color: C.faint, marginTop: 4, lineHeight: 1.45 }}>Vai aparecer em todos os dias, do primeiro ao último, como “dia todo”.</div>}

@@ -68,6 +68,14 @@ const ICONES = {
   ficha: ['M14 3H6.5a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V7.5z', 'M14 3v4.5h4.5', 'M8.8 12.5h6.4', 'M8.8 16.5h6.4'],
   garrafa: ['M10 2.8h4v3.4l1.6 2.6V20a1.4 1.4 0 0 1-1.4 1.4H9.8A1.4 1.4 0 0 1 8.4 20V8.8L10 6.2z', 'M8.4 12.4h7.2'],
   panela: ['M3.5 10h17', 'M5 10v7.5a2.5 2.5 0 0 0 2.5 2.5h9a2.5 2.5 0 0 0 2.5-2.5V10', 'M1.8 10h1.7', 'M20.5 10h1.7', 'M9 6.8c0-1.6 1.3-2.2 3-2.2s3 .6 3 2.2'],
+  pino: ['M9 3.5h6', 'M10 3.5v5.2L7 12.5h10l-3-3.8V3.5', 'M12 12.5v8'],
+  repetir: ['M4 11.5V10a3.5 3.5 0 0 1 3.5-3.5H19', 'M16 3.5l3 3-3 3', 'M20 12.5V14a3.5 3.5 0 0 1-3.5 3.5H5', 'M8 20.5l-3-3 3-3'],
+  busca: [{ c: [10.8, 10.8, 6.3] }, 'M15.5 15.5l5 5'],
+  check: ['M5 12.5l4.5 4.5L19 7'],
+  seta: ['M9.5 5.5l6.5 6.5-6.5 6.5'],
+  pessoa: [{ c: [12, 8, 3.6] }, 'M4.8 20.5a7.2 7.2 0 0 1 14.4 0'],
+  nota: ['M5 3.5h10l4 4v13H5z', 'M15 3.5v4h4', 'M8.5 12h7', 'M8.5 16h5'],
+  lista: ['M9 6.5h11', 'M9 12h11', 'M9 17.5h11', 'M4.5 6.5v.01', 'M4.5 12v.01', 'M4.5 17.5v.01'],
 };
 export function Icone({ nome, tam = '1.05em', style, ...resto }) {
   const partes = ICONES[nome];
@@ -96,7 +104,7 @@ export function Abas({ itens, valor, onEscolher, nivel = 1, style }) {
         {itens.map(([v, rot]) => {
           const on = valor === v;
           return (
-            <button key={v} onClick={() => onEscolher(v)} aria-pressed={on}
+            <button key={v} data-aba-item={v} onClick={() => onEscolher(v)} aria-pressed={on}
               style={{ border: `1px solid ${on ? C.accent : C.line}`, background: on ? `color-mix(in srgb, ${C.accent} 12%, ${C.panel})` : 'transparent', color: on ? C.accent : C.muted, borderRadius: 999, padding: '6px 13px', fontSize: 13, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}>
               {rot}
             </button>
@@ -110,7 +118,7 @@ export function Abas({ itens, valor, onEscolher, nivel = 1, style }) {
       {itens.map(([v, rot]) => {
         const on = valor === v;
         return (
-          <button key={v} onClick={() => onEscolher(v)} aria-pressed={on}
+          <button key={v} data-aba-item={v} onClick={() => onEscolher(v)} aria-pressed={on}
             style={{ flex: '1 1 78px', border: 'none', cursor: 'pointer', borderRadius: 8, padding: '7px 8px', fontSize: 13, fontWeight: 700, lineHeight: 1.2, textAlign: 'center', background: on ? C.accent : 'transparent', color: on ? C.onAccent : C.muted }}>
             {rot}
           </button>

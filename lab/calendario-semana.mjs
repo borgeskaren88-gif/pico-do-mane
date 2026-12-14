@@ -51,6 +51,9 @@ console.log('\n### a faixa da semana (no Brain)');
 await pg.reload({ waitUntil: 'domcontentloaded' });
 await pg.waitForTimeout(3800);
 await pg.evaluate(() => { const x = [...document.querySelectorAll('button')].find((e) => (e.innerText || '').trim() === 'Brain'); if (x) x.click(); });
+await pg.waitForTimeout(1200);
+// O calendário mora na aba "Agenda" do Brain (a primeira aba agora é "Hoje").
+await pg.locator('[data-aba-item="agenda"]').click();
 await pg.waitForTimeout(2200);
 await pg.evaluate((d) => { const x = document.querySelector(`[data-dia="${d}"]`); if (x) x.click(); }, SEG);
 await pg.waitForTimeout(800);
@@ -115,6 +118,9 @@ cobra('dia sem nada diz "livre"', /livre/.test((semFeira.find((x) => x.d === SEX
 await pg.reload({ waitUntil: 'domcontentloaded' });
 await pg.waitForTimeout(3800);
 await pg.evaluate(() => { const x = [...document.querySelectorAll('button')].find((e) => (e.innerText || '').trim() === 'Brain'); if (x) x.click(); });
+await pg.waitForTimeout(1200);
+// O calendário mora na aba "Agenda" do Brain (a primeira aba agora é "Hoje").
+await pg.locator('[data-aba-item="agenda"]').click();
 await pg.waitForTimeout(2200);
 cobra('o aparelho lembra a escolha (continua em lista)', (await pg.locator('[data-semana-grupos]').getAttribute('data-semana-grupos')) === 'lista');
 await pg.locator('[data-visao="grupos"]').click();
@@ -146,6 +152,9 @@ cobra('e o "+ Novo compromisso" continua ali', (await pg.locator('button:has-tex
 await pg.reload({ waitUntil: 'domcontentloaded' });
 await pg.waitForTimeout(3800);
 await pg.evaluate(() => { const x = [...document.querySelectorAll('button')].find((e) => (e.innerText || '').trim() === 'Brain'); if (x) x.click(); });
+await pg.waitForTimeout(1200);
+// O calendário mora na aba "Agenda" do Brain (a primeira aba agora é "Hoje").
+await pg.locator('[data-aba-item="agenda"]').click();
 await pg.waitForTimeout(2200);
 cobra('o aparelho lembra: semana e dia continuam escondidos', (await pg.locator('[data-rolagem]').count()) === 0);
 await pg.locator('[data-colapsar="semana"]').click();

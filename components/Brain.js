@@ -1,96 +1,160 @@
 'use client';
-import React, { useState } from 'react';
-import { C, Card, Btn, PageTitle, inputStyle } from './ui';
-import { uid, todayISO, fmtDate } from '../lib/util';
+import React, { useCallback, useEffect, useState } from 'react';
+import { C, PageTitle, Abas } from './ui';
+import { uid, todayISO } from '../lib/util';
+import { nomeDoDia, textoRepete } from '../lib/entendeData';
 import AgendaCalendario from './AgendaCalendario';
 import AgendaMes from './AgendaMes';
 import CalendarioTarefas from './CalendarioTarefas';
+import BrainCaptura from './BrainCaptura';
+import BrainHoje from './BrainHoje';
+import BrainCaderno from './BrainCaderno';
 
-// O caderno: cada anotação tem um estado, e o estado é só uma bolinha colorida.
-// Tocar na bolinha empurra a nota pro próximo estado — sem arrastar, sem menu.
-const COLS = [
-  ['ideia', 'Ideia', C.accent2],
-  ['executando', 'Fazendo', C.accent],
-  ['delegado', 'Passei pra alguém', C.amber],
-  ['feito', 'Feito', C.green],
-];
-const ORDEM = COLS.map((c) => c[0]);
-const infoCol = (status) => COLS.find(([k]) => k === status) || COLS[0];
+// O BRAIN — a agenda, o que fazer e as ideias dela.
+//
+// "Gostaria de usar mais ele mas não tem sido muito funcional." Olhando o que
+// ela de fato usava: a agenda virou a lista de tarefas (quase tudo com hora, e
+// ela risca), o caderno guarda anotação com texto por dentro, e o Checklist
+// morreu fechado. E o que não era riscado no dia sumia da tela.
+//
+// O desenho novo, tirado do Todoist, do Things, do Google Agenda, do Keep e do
+// Sunsama:
+//   - UMA linha pra anotar, no topo, que entende "amanhã 10h" e "todo dia 10";
+//   - a aba HOJE junta tudo do dia e traz de volta o que ficou pra trás;
+//   - a AGENDA continua o calendário de sempre (semana, mês, editar);
+//   - o CADERNO ganha busca e "fixar".
+const ABAS = [['hoje', 'Hoje'], ['agenda', 'Agenda'], ['caderno', 'Caderno']];
+const CHAVE_ABA = 'picoos-brain-aba';
+const agoraBR = () => new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date());
+
+const postar = async (url, corpo) => {
+  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
+  let j = null; try { j = await r.json(); } catch { /* sem json */ }
+  return j || { ok: false };
+};
 
 export default function Brain({ tarefas = [], onTarefas, ideias = [], onIdeias, tarefasGerente = null, onTarefasGerente }) {
-  // ---- Caderno de notas ----
-  const [nova, setNova] = useState('');
-  const [filtro, setFiltro] = useState('todos');
-  const addIdeia = () => {
-    const t = nova.trim();
-    if (!t || !onIdeias) return;
-    onIdeias([{ id: uid(), texto: t, status: 'ideia', criadoEm: Date.now() }, ...ideias]);
-    setNova('');
-  };
-  const moverIdeia = (id, status) => onIdeias(ideias.map((i) => (i.id === id ? { ...i, status } : i)));
-  // Toca na bolinha e a nota anda um passo (e do Feito volta pro começo).
-  const avancar = (i) => { const idx = ORDEM.indexOf(i.status); moverIdeia(i.id, ORDEM[(idx + 1) % ORDEM.length]); };
-  const excluirIdeia = (id) => onIdeias(ideias.filter((i) => i.id !== id));
-  const limparFeitos = () => { if (typeof window !== 'undefined' && !window.confirm('Apagar todas as anotações já marcadas como feitas?')) return; onIdeias(ideias.filter((i) => i.status !== 'feito')); };
-  // Edição da nota (título + o texto de dentro).
-  const [editId, setEditId] = useState(null);
-  const [editTexto, setEditTexto] = useState('');
-  const [editNota, setEditNota] = useState('');
-  // Privacidade: o texto de dentro fica ESCONDIDO; só aparece quando a dona toca
-  // na linha. Assim, com a tela aberta no bar, ninguém lê o conteúdo.
-  const [notaAberta, setNotaAberta] = useState({});
-  const abrirEdit = (i) => { setEditId(i.id); setEditTexto(i.texto || ''); setEditNota(i.nota || ''); setNotaAberta((m) => ({ ...m, [i.id]: true })); };
-  const salvarEdit = () => { onIdeias(ideias.map((x) => (x.id === editId ? { ...x, texto: editTexto.trim() || x.texto, nota: editNota.trim() } : x))); setEditId(null); };
-  const cancelarEdit = () => setEditId(null);
+  const hoje = todayISO();
+  // A hora só no navegador (a do servidor pode estar um minuto atrás e a tela
+  // reclamar que o desenho não bate).
+  const [agora, setAgora] = useState('');
+  useEffect(() => { setAgora(agoraBR()); const t = setInterval(() => setAgora(agoraBR()), 60000); return () => clearInterval(t); }, []);
 
-  const contaDe = (status) => ideias.filter((i) => i.status === status).length;
-  const visiveis = (filtro === 'todos' ? ideias : ideias.filter((i) => i.status === filtro))
-    .slice()
-    .sort((a, b) => (b.criadoEm || 0) - (a.criadoEm || 0));
+  const [aba, setAbaState] = useState('hoje');
+  const [diaAgenda, setDiaAgenda] = useState('');
+  useEffect(() => { try { const v = localStorage.getItem(CHAVE_ABA); if (ABAS.some(([k]) => k === v)) setAbaState(v); } catch { /* ignora */ } }, []);
+  const setAba = (v) => { setAbaState(v); try { localStorage.setItem(CHAVE_ABA, v); } catch { /* ignora */ } };
+  const irAgenda = (dia) => { setDiaAgenda(dia || ''); setAba('agenda'); if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' }); };
 
-  // ---- Checklist ----
-  const [novaTarefa, setNovaTarefa] = useState('');
-  const [novaTarefaData, setNovaTarefaData] = useState('');
-  const [verConcluidas, setVerConcluidas] = useState(false);
-  const [chkAberto, setChkAberto] = useState(false); // fechada por padrão: só o resumo
-  const tarefasAbertas = tarefas.filter((t) => !t.feito).sort((a, b) => {
-    if (a.data && b.data) return a.data.localeCompare(b.data);
-    if (a.data) return -1;
-    if (b.data) return 1;
-    return (b.criadoEm || 0) - (a.criadoEm || 0);
-  });
-  const tarefasFeitas = tarefas.filter((t) => t.feito);
-  const addTarefa = () => {
-    const txt = novaTarefa.trim();
-    if (!txt || !onTarefas) return;
-    onTarefas([{ id: uid(), texto: txt, data: novaTarefaData || '', feito: false, criadoEm: Date.now() }, ...tarefas]);
-    setNovaTarefa(''); setNovaTarefaData('');
+  const temGerente = Array.isArray(tarefasGerente) && !!onTarefasGerente;
+
+  // O que a aba Hoje precisa: os compromissos dela, as mesas reservadas e,
+  // quando está conectado, o Google Agenda.
+  const [comps, setComps] = useState([]);
+  const [reservas, setReservas] = useState([]);
+  const [google, setGoogle] = useState(null);
+  const [carregado, setCarregado] = useState(false);
+  const carregar = useCallback(async () => {
+    const ler = async (url) => { try { const r = await fetch(url, { cache: 'no-store' }); return await r.json(); } catch { return null; } };
+    const [a, r, g] = await Promise.all([ler('/api/agenda'), ler('/api/reservas'), ler('/api/google/eventos')]);
+    if (a && a.ok) setComps(Array.isArray(a.compromissos) ? a.compromissos : []);
+    if (r && r.ok) setReservas(Array.isArray(r.reservas) ? r.reservas : []);
+    setGoogle(g && g.ok && g.conectado ? (g.eventos || []) : null);
+    setCarregado(true);
+  }, []);
+  // Volta pra aba Hoje = lê de novo (ela pode ter mexido na Agenda).
+  useEffect(() => { if (aba === 'hoje') carregar(); }, [aba, carregar]);
+
+  const [aviso, setAviso] = useState('');
+  useEffect(() => { if (!aviso) return undefined; const t = setTimeout(() => setAviso(''), 4500); return () => clearTimeout(t); }, [aviso]);
+
+  const trocarComp = (c) => setComps((cs) => (cs.some((x) => x.id === c.id) ? cs.map((x) => (x.id === c.id ? c : x)) : [...cs, c]));
+
+  const salvarComp = async ({ titulo, data, hora, repete, id }) => {
+    const corpo = { titulo, data, hora: hora || '', diaTodo: !hora, ate: '', repete: repete || null };
+    if (id) corpo.id = id;
+    const j = await postar('/api/agenda', corpo);
+    if (j.ok && j.compromisso) trocarComp(j.compromisso);
+    return j;
   };
-  const toggleTarefa = (id) => onTarefas(tarefas.map((t) => (t.id === id ? { ...t, feito: !t.feito, feitoEm: !t.feito ? Date.now() : null } : t)));
-  const removerTarefa = (id) => onTarefas(tarefas.filter((t) => t.id !== id));
-  const limparConcluidas = () => onTarefas(tarefas.filter((t) => !t.feito));
-  // Resumo pra tela fechada: o quanto já foi feito, a próxima e a cor do aviso
-  // (vermelho se tem coisa atrasada, amarelo se vence hoje).
-  const totalChk = tarefas.length;
-  const pctChk = totalChk ? tarefasFeitas.length / totalChk : 0;
-  const proxima = tarefasAbertas[0] || null;
-  const temAtrasada = tarefasAbertas.some((t) => t.data && t.data < todayISO());
-  const temHoje = tarefasAbertas.some((t) => t.data === todayISO());
-  const corChk = temAtrasada ? C.red : temHoje ? C.amber : C.accent;
+
+  // A linha de anotar manda pra cá; cada destino grava no lugar de sempre.
+  const salvarCaptura = async ({ destino, titulo, data, hora, repete }) => {
+    if (destino === 'agenda') {
+      const j = await salvarComp({ titulo, data: data || hoje, hora, repete });
+      if (!j.ok) return { ok: false, erro: j.erro };
+      const quando = `${nomeDoDia(data || hoje, hoje)}${hora ? ` ${hora}` : ''}${repete ? ` · ${textoRepete(repete)}` : ''}`;
+      return { ok: true, texto: `Na agenda: ${quando}` };
+    }
+    if (destino === 'afazer') {
+      onTarefas([{ id: uid(), texto: titulo, data: data || '', feito: false, criadoEm: Date.now() }, ...tarefas]);
+      return { ok: true, texto: 'Anotado em A fazer' };
+    }
+    if (destino === 'gerente' && temGerente) {
+      onTarefasGerente([{ id: uid(), texto: titulo, data: data || hoje, feito: false, criadoEm: Date.now() }, ...tarefasGerente]);
+      return { ok: true, texto: `Passado pra gerente: ${nomeDoDia(data || hoje, hoje)}` };
+    }
+    onIdeias([{ id: uid(), texto: titulo, status: 'ideia', criadoEm: Date.now() }, ...ideias]);
+    return { ok: true, texto: 'Anotado no caderno' };
+  };
+
+  const concluir = async (c, feito) => {
+    // Some da lista na hora; se o servidor disser não, volta.
+    trocarComp({ ...c, concluida: feito });
+    const j = await postar('/api/agenda', { acao: 'concluir', id: c.id, concluida: feito });
+    if (!j.ok) { trocarComp(c); setAviso('Não consegui marcar — sem internet?'); return; }
+    if (j.compromisso) trocarComp(j.compromisso);
+    if (j.pulouPara) setAviso(`Feito! Volta ${nomeDoDia(j.pulouPara, hoje).toLowerCase()}.`);
+  };
+  const mover = async (c, novaData) => {
+    const j = await salvarComp({ id: c.id, titulo: c.titulo, data: novaData, hora: c.hora || '', repete: c.repete || null });
+    setAviso(j.ok ? `Passou pra ${nomeDoDia(novaData, hoje).toLowerCase()}.` : 'Não consegui mudar o dia.');
+  };
+  const apagar = async (c) => {
+    if (typeof window !== 'undefined' && !window.confirm(`Apagar “${c.titulo}” da agenda?`)) return;
+    const j = await postar('/api/agenda', { acao: 'excluir', id: c.id });
+    if (j.ok) setComps((cs) => cs.filter((x) => x.id !== c.id)); else setAviso('Não consegui apagar.');
+  };
+  // Tarefa sem dia → compromisso de hoje (sai do A fazer só depois que a
+  // agenda confirmou, pra não sumir com ela se a internet cair no meio).
+  const tarefaPraHoje = async (t) => {
+    const j = await salvarComp({ titulo: t.texto, data: hoje, hora: '' });
+    if (j.ok) { onTarefas(tarefas.filter((x) => x.id !== t.id)); setAviso('Foi pra agenda de hoje.'); } else setAviso('Não consegui pôr na agenda.');
+  };
+  const agendarNota = async ({ titulo, data, hora }) => {
+    const j = await salvarComp({ titulo, data, hora });
+    setAviso(j.ok ? `Na agenda: ${nomeDoDia(data, hoje)}${hora ? ` ${hora}` : ''}.` : 'Não consegui pôr na agenda.');
+    return !!j.ok;
+  };
 
   return (
     <div>
-      <PageTitle sub="Calendário, checklist e o caderno de anotações — tudo num lugar só">Brain</PageTitle>
+      <PageTitle sub="Agenda, o que fazer e as ideias — escreve do jeito que fala">Brain</PageTitle>
 
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'flex-start' }}>
-        {/* Coluna esquerda: calendário + checklist */}
-        <div style={{ flex: '1 1 300px', minWidth: 0, maxWidth: 440, display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <AgendaMes />
+      <BrainCaptura hoje={hoje} agora={agora} temGerente={temGerente} onSalvar={salvarCaptura} abaAtual={aba} />
 
-          {/* AS TAREFAS DA GERENTE. "Quero que na tela inicial dela tenha um
-              calendário no qual eu possa pôr tarefas e aparece pra ela."
-              Ela marca como feita lá; aqui aparece o ✓. */}
-          {Array.isArray(tarefasGerente) && onTarefasGerente && (
+      <Abas itens={ABAS} valor={aba} onEscolher={setAba} />
+
+      {aviso && (
+        <div data-brain-aviso role="status" style={{ margin: '-4px 0 12px', fontSize: 13, fontWeight: 700, color: C.muted }}>{aviso}</div>
+      )}
+
+      {aba === 'hoje' && (
+        <BrainHoje
+          hoje={hoje} agora={agora} carregado={carregado} comps={comps} reservas={reservas} google={google}
+          tarefas={tarefas} onTarefas={onTarefas} tarefasGerente={tarefasGerente || []} temGerente={temGerente}
+          onConcluir={concluir} onMover={mover} onApagar={apagar} onIrAgenda={irAgenda} onTarefaPraHoje={tarefaPraHoje}
+        />
+      )}
+
+      {aba === 'agenda' && (
+        <div className="brain-agenda">
+          <style>{`
+.brain-agenda{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start}
+@media (min-width:1000px){.brain-agenda{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)}}
+`}</style>
+          <AgendaMes diaInicial={diaAgenda} onMudou={carregar} />
+          {temGerente && (
             <CalendarioTarefas
               modo="dona"
               titulo="Tarefas da gerente"
@@ -99,245 +163,16 @@ export default function Brain({ tarefas = [], onTarefas, ideias = [], onIdeias, 
               onRemover={(id) => onTarefasGerente(tarefasGerente.filter((t) => t.id !== id))}
             />
           )}
-
-          {/* Checklist minimalista: fechado mostra só o essencial (quantas
-              faltam, a barrinha e a próxima). Toca e amplia pra mexer. */}
-          <Card style={{ padding: 0, overflow: 'hidden' }}>
-            <button onClick={() => setChkAberto((v) => !v)} style={{ width: '100%', background: 'none', border: 'none', padding: '13px 14px', cursor: 'pointer', textAlign: 'left', display: 'block' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
-                <span style={{ width: 9, height: 9, borderRadius: 999, background: corChk, flexShrink: 0 }} />
-                <span style={{ fontSize: 15, fontWeight: 900, color: C.text, letterSpacing: '-.01em' }}>Checklist</span>
-                <span style={{ fontSize: 12, fontWeight: 800, color: C.faint }}>
-                  {tarefasAbertas.length > 0 ? `${tarefasAbertas.length} pra fazer` : totalChk > 0 ? 'tudo feito' : 'vazia'}
-                </span>
-                <span style={{ marginLeft: 'auto', color: C.faint, fontSize: 12, fontWeight: 900, flexShrink: 0 }}>{chkAberto ? '▾' : '▸'}</span>
-              </div>
-              {totalChk > 0 && (
-                <div style={{ height: 5, background: C.panel2, borderRadius: 999, overflow: 'hidden', marginTop: 10 }}>
-                  <div style={{ width: `${Math.round(pctChk * 100)}%`, height: '100%', background: tarefasAbertas.length === 0 ? C.green : corChk, borderRadius: 999 }} />
-                </div>
-              )}
-              {!chkAberto && proxima && (
-                <div style={{ fontSize: 12.5, color: C.muted, marginTop: 9, display: 'flex', gap: 7, alignItems: 'baseline' }}>
-                  <span style={{ color: C.faint, fontWeight: 800, flexShrink: 0 }}>próxima</span>
-                  <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{proxima.texto}</span>
-                  {proxima.data && (
-                    <span style={{ flexShrink: 0, fontSize: 11, fontWeight: 800, color: corChk }}>
-                      {proxima.data < todayISO() ? 'atrasada' : proxima.data === todayISO() ? 'hoje' : fmtDate(proxima.data)}
-                    </span>
-                  )}
-                </div>
-              )}
-            </button>
-
-            {chkAberto && (
-              <div style={{ padding: '0 14px 14px' }}>
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12, borderTop: `1px solid ${C.hair}`, paddingTop: 12 }}>
-                  <input value={novaTarefa} onChange={(e) => setNovaTarefa(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') addTarefa(); }}
-                    placeholder="O que precisa fazer…" style={{ ...inputStyle, flex: '1 1 100%' }} />
-                  <input type="date" value={novaTarefaData} onChange={(e) => setNovaTarefaData(e.target.value)}
-                    title="Data (opcional) — pra receber aviso no dia" style={{ ...inputStyle, flex: '1 1 120px' }} />
-                  <Btn small onClick={addTarefa}>Add</Btn>
-                </div>
-
-                {tarefasAbertas.length === 0 && tarefasFeitas.length === 0 && (
-                  <div style={{ fontSize: 13, color: C.faint, textAlign: 'center', padding: '6px 0 2px', lineHeight: 1.5 }}>
-                    Nada na lista.<br /><span style={{ fontSize: 12 }}>Escreve aí em cima o que não pode esquecer.</span>
-                  </div>
-                )}
-
-                {tarefasAbertas.map((t) => {
-                  const atrasada = t.data && t.data < todayISO();
-                  const venceHoje = t.data === todayISO();
-                  const cor = atrasada ? C.red : venceHoje ? C.amber : C.faint;
-                  return (
-                    <div key={t.id} style={{ display: 'flex', alignItems: 'flex-start', gap: 11, padding: '10px 0', borderTop: `1px solid ${C.hair}` }}>
-                      <button onClick={() => toggleTarefa(t.id)} aria-label="Concluir" style={{ marginTop: 1, width: 19, height: 19, borderRadius: 999, border: `2.5px solid ${atrasada ? C.red : C.line}`, background: 'transparent', cursor: 'pointer', flexShrink: 0, padding: 0 }} />
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontSize: 14, color: C.text, lineHeight: 1.4, overflowWrap: 'anywhere' }}>{t.texto}</div>
-                        {t.data && (
-                          <div style={{ fontSize: 11, fontWeight: 800, color: cor, marginTop: 3 }}>
-                            {atrasada ? `atrasada · ${fmtDate(t.data)}` : venceHoje ? 'hoje' : fmtDate(t.data)}
-                          </div>
-                        )}
-                      </div>
-                      <button onClick={() => removerTarefa(t.id)} aria-label="Excluir" style={{ background: 'none', border: 'none', color: C.faint, cursor: 'pointer', fontSize: 17, lineHeight: 1, padding: 2, flexShrink: 0 }}>×</button>
-                    </div>
-                  );
-                })}
-
-                {tarefasFeitas.length > 0 && (
-                  <div style={{ marginTop: 10, borderTop: `1px solid ${C.line}`, paddingTop: 10 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-                      <button onClick={() => setVerConcluidas((v) => !v)} style={{ background: 'none', border: 'none', color: C.muted, cursor: 'pointer', fontSize: 12.5, fontWeight: 800, padding: 0 }}>
-                        {verConcluidas ? '▾' : '▸'} Feitas ({tarefasFeitas.length})
-                      </button>
-                      <button onClick={limparConcluidas} style={{ background: 'none', border: 'none', color: C.faint, cursor: 'pointer', fontSize: 11.5, fontWeight: 700, padding: 0 }}>limpar feitas</button>
-                    </div>
-                    {verConcluidas && tarefasFeitas.map((t) => (
-                      <div key={t.id} style={{ display: 'flex', alignItems: 'center', gap: 11, padding: '8px 0' }}>
-                        <button onClick={() => toggleTarefa(t.id)} aria-label="Reabrir" style={{ width: 19, height: 19, borderRadius: 999, border: `2.5px solid ${C.green}`, background: C.green, cursor: 'pointer', flexShrink: 0, padding: 0 }} />
-                        <div style={{ flex: 1, minWidth: 0, fontSize: 14, color: C.faint, textDecoration: 'line-through', overflowWrap: 'anywhere' }}>{t.texto}</div>
-                        <button onClick={() => removerTarefa(t.id)} aria-label="Excluir" style={{ background: 'none', border: 'none', color: C.faint, cursor: 'pointer', fontSize: 17, lineHeight: 1, padding: 2, flexShrink: 0 }}>×</button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-          </Card>
+          <details style={{ gridColumn: '1 / -1' }}>
+            <summary style={{ cursor: 'pointer', fontSize: 13, color: C.muted, fontWeight: 700, padding: '4px 0' }}>Configurar / conectar o Google Agenda</summary>
+            <div style={{ marginTop: 8 }}><AgendaCalendario /></div>
+          </details>
         </div>
+      )}
 
-        {/* Coluna direita: o caderno — uma lista só, tudo o que vem na cabeça */}
-        <div style={{ flex: '2 1 400px', minWidth: 0 }}>
-          <Card style={{ padding: 0, overflow: 'hidden' }}>
-            {/* Capa do caderno: escrever primeiro, organizar depois */}
-            <div style={{ background: `linear-gradient(135deg, ${C.accent} 0%, ${C.roxo} 100%)`, padding: '15px 14px', color: '#fff' }}>
-              <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10 }}>
-                <div style={{ fontSize: 17, fontWeight: 900, letterSpacing: '-.01em' }}>Caderno</div>
-                <div style={{ fontSize: 11.5, opacity: 0.85, fontWeight: 700 }}>{ideias.length} anotação(ões)</div>
-              </div>
-              <div style={{ fontSize: 12, opacity: 0.85, marginTop: 2, lineHeight: 1.4 }}>Tudo o que vem na cabeça. Escreve agora, organiza depois.</div>
-              <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
-                <input
-                  value={nova}
-                  onChange={(e) => setNova(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === 'Enter') addIdeia(); }}
-                  placeholder="Escreve aqui…"
-                  className="caderno-input"
-                  style={{
-                    flex: 1, minWidth: 0, background: 'rgba(255,255,255,0.18)', border: '1px solid rgba(255,255,255,0.3)',
-                    borderRadius: 11, padding: '11px 13px', fontSize: 14.5, color: '#fff', outline: 'none',
-                  }}
-                />
-                <button onClick={addIdeia} style={{ flexShrink: 0, background: '#fff', color: C.accent, border: 'none', borderRadius: 11, padding: '0 18px', fontSize: 14, fontWeight: 900, cursor: 'pointer' }}>Anotar</button>
-              </div>
-            </div>
-
-            {/* Folha do caderno */}
-            <div style={{ padding: 14 }}>
-              {/* Peneira: mostra tudo ou só um estado */}
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 6, alignItems: 'center' }}>
-                <button onClick={() => setFiltro('todos')} style={chip(filtro === 'todos', C.text)}>Tudo <span style={{ opacity: 0.6 }}>{ideias.length}</span></button>
-                {COLS.map(([status, rot, cor]) => (
-                  <button key={status} onClick={() => setFiltro(filtro === status ? 'todos' : status)} style={chip(filtro === status, cor)}>
-                    <span style={{ width: 7, height: 7, borderRadius: 999, background: cor, display: 'inline-block' }} />
-                    {rot} <span style={{ opacity: 0.6 }}>{contaDe(status)}</span>
-                  </button>
-                ))}
-                {contaDe('feito') > 0 && (
-                  <button onClick={limparFeitos} style={{ marginLeft: 'auto', background: 'none', border: 'none', color: C.faint, cursor: 'pointer', fontSize: 11.5, fontWeight: 700 }}>limpar feitas</button>
-                )}
-              </div>
-
-              {visiveis.length === 0 ? (
-                <div style={{ textAlign: 'center', color: C.faint, fontSize: 13, lineHeight: 1.6, padding: '26px 10px 18px' }}>
-                  {ideias.length === 0
-                    ? <>O caderno está em branco.<br /><span style={{ fontSize: 12 }}>Escreve lá em cima o que veio na cabeça — nem que seja meia frase.</span></>
-                    : 'Nada nesse estado.'}
-                </div>
-              ) : visiveis.map((i) => {
-                const [, rot, cor] = infoCol(i.status);
-                const editando = editId === i.id;
-                const aberta = !!notaAberta[i.id];
-                const feita = i.status === 'feito';
-                return (
-                  // Cada anotação é um cartão seu, com uma faixa colorida na
-                  // lateral: o estado se enxerga de longe, sem precisar ler.
-                  <div key={i.id} style={{ display: 'flex', background: C.panel2, border: `1px solid ${C.hair}`, borderRadius: 13, overflow: 'hidden', marginTop: 8 }}>
-                    <div aria-hidden="true" style={{ width: 4, flexShrink: 0, background: cor }} />
-                    <div style={{ flex: 1, minWidth: 0, padding: '10px 12px 11px' }}>
-                      {editando ? (
-                        <div>
-                          <input value={editTexto} onChange={(e) => setEditTexto(e.target.value)} placeholder="A anotação" style={{ ...inputStyle, fontSize: 14, fontWeight: 700, padding: '9px 11px', marginBottom: 8 }} />
-                          <textarea value={editNota} onChange={(e) => setEditNota(e.target.value)} rows={4} placeholder="O texto de dentro… (fica escondido até você tocar na linha)" style={{ ...inputStyle, fontSize: 13.5, padding: '9px 11px', marginBottom: 8, resize: 'vertical', lineHeight: 1.5 }} />
-                          <div style={{ display: 'flex', gap: 6 }}>
-                            <Btn small onClick={salvarEdit}>Salvar</Btn>
-                            <Btn kind="ghost" small onClick={cancelarEdit}>Cancelar</Btn>
-                          </div>
-                        </div>
-                      ) : (
-                        <>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                            {/* A etiqueta é o estado: um toque e a nota anda um
-                                passo. Virou etiqueta no lugar da bolinha porque
-                                diz o nome do estado e é bem maior de acertar
-                                com o dedo. */}
-                            <button onClick={() => avancar(i)} title={`${rot} — toque pra mudar`} style={etiqueta(cor)}>
-                              {feita ? `✓ ${rot}` : rot}
-                            </button>
-                            <span style={{ marginLeft: 'auto', flexShrink: 0, fontSize: 11, fontWeight: 700, color: C.faint }}>{quandoFoi(i.criadoEm)}</span>
-                          </div>
-                          <button onClick={() => setNotaAberta((m) => ({ ...m, [i.id]: !m[i.id] }))} style={{ display: 'block', width: '100%', textAlign: 'left', background: 'none', border: 'none', padding: 0, cursor: 'pointer', marginTop: 7 }}>
-                            <div style={{ fontSize: 15, color: feita ? C.faint : C.text, lineHeight: 1.35, fontWeight: 800, letterSpacing: '-.01em', overflowWrap: 'anywhere', textDecoration: feita ? 'line-through' : 'none' }}>
-                              {i.texto}
-                            </div>
-                            {i.nota && !aberta && <div style={{ fontSize: 11.5, color: C.faint, fontWeight: 700, marginTop: 4 }}>tem recado escondido — toca pra ver</div>}
-                          </button>
-                          {aberta && (
-                            <div style={{ marginTop: 9 }}>
-                              {i.nota
-                                ? <div style={{ fontSize: 13.5, color: C.muted, lineHeight: 1.55, whiteSpace: 'pre-wrap', borderLeft: `2px solid ${C.line}`, paddingLeft: 10 }}>{i.nota}</div>
-                                : <div style={{ fontSize: 12.5, color: C.faint }}>Sem texto por dentro. Toque em “escrever”.</div>}
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 9, flexWrap: 'wrap' }}>
-                                <button onClick={() => abrirEdit(i)} style={acaoBtn}>{i.nota ? 'editar' : 'escrever'}</button>
-                                <button onClick={() => avancar(i)} style={acaoBtn}>mudar estado ›</button>
-                                <button onClick={() => excluirIdeia(i.id)} style={{ ...acaoBtn, marginLeft: 'auto', color: C.red, borderColor: C.line }}>apagar</button>
-                              </div>
-                            </div>
-                          )}
-                        </>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </Card>
-        </div>
-      </div>
-
-      {/* Conexão do Google Agenda (discreto, no rodapé) */}
-      <details style={{ marginTop: 18 }}>
-        <summary style={{ cursor: 'pointer', fontSize: 13, color: C.muted, fontWeight: 700, padding: '4px 0' }}>Configurar / conectar o Google Agenda</summary>
-        <div style={{ marginTop: 8 }}><AgendaCalendario /></div>
-      </details>
+      {aba === 'caderno' && (
+        <BrainCaderno ideias={ideias} onIdeias={onIdeias} hoje={hoje} onAgendar={agendarNota} />
+      )}
     </div>
   );
 }
-
-const chip = (ativo, cor) => ({
-  border: `1px solid ${ativo ? cor : C.line}`, cursor: 'pointer', borderRadius: 999,
-  background: ativo ? `color-mix(in srgb, ${cor} 16%, transparent)` : 'transparent',
-  color: ativo ? cor : C.muted, padding: '5px 11px', fontSize: 11.5, fontWeight: 800, whiteSpace: 'nowrap',
-  // inline-flex come os espaços entre os pedaços, e a peneira saía escrita
-  // "Tudo4", "Ideia1". O gap devolve o espaço que o espaço em branco perdeu.
-  display: 'inline-flex', alignItems: 'center', gap: 5,
-});
-const acaoBtn = {
-  background: 'none', border: `1px solid ${C.line}`, color: C.muted, cursor: 'pointer',
-  fontSize: 11.5, fontWeight: 700, padding: '5px 11px', borderRadius: 8,
-};
-// A etiqueta de estado no cartão: fundo na cor do estado bem diluído, letra na
-// cor cheia. Mesma receita das peneiras ali de cima, pra lista e peneira
-// falarem a mesma língua de cor.
-const etiqueta = (cor) => ({
-  flexShrink: 0, border: 'none', cursor: 'pointer', borderRadius: 7,
-  background: `color-mix(in srgb, ${cor} 18%, transparent)`, color: cor,
-  padding: '4px 9px', fontSize: 11, fontWeight: 800, whiteSpace: 'nowrap',
-});
-// "há 4 min", "ontem", "12/10" — tempo de gente, não data de computador. Em
-// nota de hoje a hora cheia não diz nada; o que ela quer saber é se é recente.
-const quandoFoi = (ms) => {
-  if (!ms) return '';
-  const s = Math.max(0, Math.floor((Date.now() - ms) / 1000));
-  if (s < 60) return 'agora';
-  const m = Math.floor(s / 60);
-  if (m < 60) return `há ${m} min`;
-  const h = Math.floor(m / 60);
-  if (h < 24) return `há ${h} h`;
-  const d = Math.floor(h / 24);
-  if (d === 1) return 'ontem';
-  if (d < 7) return `há ${d} dias`;
-  try { return new Date(ms).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }); } catch { return ''; }
-};
