@@ -14,7 +14,7 @@ const LINK_SITE = 'https://pico-do-mane.vercel.app/conheca';
 const botao = (primario) => ({
   display: 'inline-flex', alignItems: 'center', justifyContent: 'center', textAlign: 'center', textDecoration: 'none',
   borderRadius: 12, padding: '13px 18px', fontSize: 15, fontWeight: 800, cursor: 'pointer', lineHeight: 1.2,
-  background: primario ? C.accent : 'transparent', color: primario ? '#06101F' : C.text,
+  background: primario ? C.accent : 'transparent', color: primario ? C.onAccent : C.text,
   border: primario ? 'none' : `1px solid ${C.line}`, flex: '1 1 200px',
 });
 

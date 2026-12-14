@@ -1,6 +1,6 @@
 'use client';
 import React, { useState, useMemo, useEffect } from 'react';
-import { C, Card, Btn, Field, Select, NumInput, Empty, SecTitle, PageTitle, inputStyle } from './ui';
+import { C, Card, Btn, Field, Select, NumInput, Empty, SecTitle, PageTitle, inputStyle, Icone } from './ui';
 import { num, uid, paraCampo, brl, todayISO, ymOf } from '../lib/util';
 import { UNIDADES, detalheProducao } from '../lib/estoque';
 import { estoqueNoMes } from '../lib/cmv';
@@ -236,7 +236,7 @@ export default function FichasTecnicas({ cardapio = [], estoque = [], fichas = [
           Em cada prato, toca em <b style={{ color: C.text }}>Ficha completa</b>: custo de cada ingrediente (R$/kg e quanto vai na receita), o custo do prato, o preço, o <b style={{ color: C.text }}>CMV</b> contra a meta da categoria, o lucro e o modo de preparo. O custo é o das tuas notas de compra do mês.
         </div>
         <button data-baixar-fichas onClick={baixarPlanilha} disabled={planilha.busy}
-          style={{ background: C.accent, color: '#06101F', border: 'none', borderRadius: 10, padding: '9px 14px', fontSize: 13, fontWeight: 800, cursor: 'pointer' }}>
+          style={{ background: C.accent, color: C.onAccent, border: 'none', borderRadius: 10, padding: '9px 14px', fontSize: 13, fontWeight: 800, cursor: 'pointer' }}>
           {planilha.busy ? 'Montando a planilha…' : 'Baixar todas em Excel'}
         </button>
         {planilha.msg && <div style={{ marginTop: 8, fontSize: 13, color: planilha.ok ? C.green : C.red, fontWeight: 700 }}>{planilha.msg}</div>}
@@ -279,12 +279,12 @@ export default function FichasTecnicas({ cardapio = [], estoque = [], fichas = [
                     {fc.custo != null ? <>Custo <b style={{ color: C.text }}>{brl(fc.custo)}</b></> : <span style={{ color: C.amber, fontWeight: 600 }}>Custo incompleto</span>}
                     {fc.preco > 0 && <> · Preço {brl(fc.preco)}</>}
                     {fc.cmvPct != null && <> · CMV <b style={{ color: corCmv }}>{(fc.cmvPct * 100).toFixed(0)}%</b></>}
-                    {fc.alertas.some((a) => a.tipo === 'absurdo') && <span style={{ color: C.red, fontWeight: 700 }}> · ⚠️ custo estranho</span>}
+                    {fc.alertas.some((a) => a.tipo === 'absurdo') && <span style={{ color: C.red, fontWeight: 700 }}> · <Icone nome="alerta" style={{ marginRight: 3 }} />custo estranho</span>}
                   </div>
                 )}
                 {prod && prod.gargalo && itens.length > 1 && (
                   <div style={{ fontSize: 12, color: rende > 0 ? C.amber : C.red, marginTop: 3, fontWeight: 600 }}>
-                    {rende > 0 ? '⚠️ trava no ' : '✗ falta '}<b>{prod.gargalo.nome}</b>
+                    {rende > 0 ? <><Icone nome="alerta" style={{ marginRight: 4 }} />trava no </> : '✗ falta '}<b>{prod.gargalo.nome}</b>
                     {prod.gargalo.saldo != null && (prod.gargalo.aSeparar > 0
                       ? ` (só dá pra ~${prod.gargalo.possivel}: ${prod.gargalo.prontos} prontos + ${prod.gargalo.aSeparar} pra separar)`
                       : ` (só dá pra ~${prod.gargalo.possivel}; tem ${num(prod.gargalo.saldo)} ${prod.gargalo.unidade || ''})`)}
@@ -295,7 +295,7 @@ export default function FichasTecnicas({ cardapio = [], estoque = [], fichas = [
                 <Btn kind="ghost" small onClick={() => abrir(c.id)}>{aberto ? 'Fechar' : itens.length ? 'Editar' : 'Criar ficha'}</Btn>
                 {fc && (
                   <button data-ver-ficha-completa={c.id} onClick={() => setCompletaId(vendoCompleta ? null : c.id)}
-                    style={{ background: vendoCompleta ? C.accent : 'transparent', color: vendoCompleta ? '#06101F' : C.accent, border: `1px solid ${C.accent}`, borderRadius: 10, padding: '6px 10px', fontSize: 12.5, fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap' }}>
+                    style={{ background: vendoCompleta ? C.accent : 'transparent', color: vendoCompleta ? C.onAccent : C.accent, border: `1px solid ${C.accent}`, borderRadius: 10, padding: '6px 10px', fontSize: 12.5, fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap' }}>
                     {vendoCompleta ? 'Fechar ficha' : 'Ficha completa'}
                   </button>
                 )}
@@ -317,7 +317,7 @@ export default function FichasTecnicas({ cardapio = [], estoque = [], fichas = [
                   return (
                   <div key={x.estoqueId} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, padding: '4px 0', fontSize: 14 }}>
                     <span style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
-                      {ehGargalo && <span title="Ingrediente que trava a produção" style={{ color: C.amber }}>⚠️</span>}
+                      {ehGargalo && <span title="Ingrediente que trava a produção" style={{ color: C.amber }}><Icone nome="alerta" /></span>}
                       <span style={{ color: ehGargalo ? C.amber : C.text, fontWeight: ehGargalo ? 700 : 400 }}>{nomeEstoquePorId(x.estoqueId)}</span>
                     </span>
                     <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>

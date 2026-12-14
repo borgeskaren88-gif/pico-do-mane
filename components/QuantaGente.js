@@ -76,7 +76,7 @@ export default function QuantaGente({ vendas = [] }) {
             borderRadius: 999, padding: '5px 12px', fontSize: 12, fontWeight: 800, cursor: 'pointer',
             border: `1px solid ${dias === v ? C.accent : C.line}`,
             background: dias === v ? C.accent : 'transparent',
-            color: dias === v ? '#06101F' : C.muted,
+            color: dias === v ? C.onAccent : C.muted,
           }}>{rot}</button>
         ))}
       </div>

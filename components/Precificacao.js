@@ -22,7 +22,7 @@ const ORDEM_SIT = { Abaixo: 0, Atenção: 1, 'Sem custo': 2, 'Sem preço': 3, Id
 const JANELAS = [30, 60, 90, 180];
 
 const Chip = ({ ativo, onClick, children, cor, ...resto }) => (
-  <button onClick={onClick} {...resto} style={{ flexShrink: 0, cursor: 'pointer', borderRadius: 999, padding: '6px 13px', fontSize: 12.5, fontWeight: 800, whiteSpace: 'nowrap', border: `1px solid ${ativo ? (cor || C.accent) : C.line}`, background: ativo ? (cor || C.accent) : 'transparent', color: ativo ? '#06101F' : C.muted }}>{children}</button>
+  <button onClick={onClick} {...resto} style={{ flexShrink: 0, cursor: 'pointer', borderRadius: 999, padding: '6px 13px', fontSize: 12.5, fontWeight: 800, whiteSpace: 'nowrap', border: `1px solid ${ativo ? (cor || C.accent) : C.line}`, background: ativo ? (cor || C.accent) : 'transparent', color: ativo ? (cor === C.amber || cor === C.green ? '#06101F' : C.onAccent) : C.muted }}>{children}</button>
 );
 
 const Selo = ({ s }) => (
@@ -175,7 +175,7 @@ export default function Precificacao({ cardapio = [], fichas = [], estoque = [],
     <div data-precificacao>
       <PageTitle sub="O preço certo de cada item, com as metas da planilha do Sebrae — tudo calculado sozinho">Precificação</PageTitle>
 
-      <div style={{ display: 'flex', gap: 6, overflowX: 'auto', marginBottom: 12, paddingBottom: 2 }}>
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 12 }}>
         {abas.map(([v, rot]) => <Chip key={v} data-aba={v} ativo={aba === v} onClick={() => setAba(v)}>{rot}</Chip>)}
       </div>
       {aviso && <div data-aviso-preco style={{ fontSize: 13, color: C.accent, fontWeight: 700, marginBottom: 10 }}>{aviso}</div>}
@@ -268,7 +268,7 @@ export default function Precificacao({ cardapio = [], fichas = [], estoque = [],
       {aba === 'itens' && (
         <div data-itens-preco>
           <input data-busca-preco value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Procurar item…" style={{ width: '100%', boxSizing: 'border-box', background: C.panel2, border: `1px solid ${C.line}`, color: C.text, borderRadius: 10, padding: '10px 12px', fontSize: 14, marginBottom: 10 }} />
-          <div style={{ display: 'flex', gap: 6, overflowX: 'auto', marginBottom: 8, paddingBottom: 2 }}>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
             {[['', 'Todos'], ['Abaixo', 'Abaixo'], ['Atenção', 'Atenção'], ['Ideal', 'Ideal'], ['Sem custo', 'Sem custo']].map(([v, rot]) => (
               <Chip key={v || 'todos'} data-filtro-sit={v || 'todos'} ativo={filtroSit === v} cor={v ? corDe(v) : undefined} onClick={() => setFiltroSit(v)}>{rot}</Chip>
             ))}

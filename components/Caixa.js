@@ -145,7 +145,7 @@ export default function Caixa({ papel = 'dona', receitas = null, onReceitas = nu
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 14 }}>
             <KPI titulo="Dinheiro na gaveta" valor={brl(dados.dinheiroFinal)} cor={C.green} sub="saldo inicial + dinheiro" />
-            <KPI titulo="Total recebido (tudo)" valor={brl(dados.recebido)} cor={C.accent} sub="dinheiro + pix + cartões" />
+            <KPI titulo="Total recebido (tudo)" valor={brl(dados.recebido)} cor={C.green} sub="dinheiro + pix + cartões" />
           </div>
 
           <Card style={{ marginBottom: 14 }}>

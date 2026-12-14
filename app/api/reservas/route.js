@@ -108,6 +108,10 @@ export async function POST(request) {
     const bolo = ocasiao === 'Normal' ? false : !!body?.bolo;
     const local = umDe(body?.local, LOCAIS, 'Tanto faz');
     const restricoes = txt(body?.restricoes, 200);
+    // A MESA GUARDADA (opcional). É o que deixa o mapa de mesas pintar a mesa
+    // reservada do dia — sem ela, o atendimento sabe que tem reserva mas não
+    // qual mesa segurar. Só número/letra curtinho: "7", "12", "V2".
+    const mesa = txt(body?.mesa, 8).replace(/[^0-9A-Za-z]/g, '');
     if (!nome) return NextResponse.json({ ok: false, erro: 'Diz o nome de quem reservou.' }, { status: 400 });
     if (!ehData(data)) return NextResponse.json({ ok: false, erro: 'Escolhe o dia da reserva.' }, { status: 400 });
     if (hora && !ehHora(hora)) return NextResponse.json({ ok: false, erro: 'Hora inválida.' }, { status: 400 });
@@ -116,7 +120,7 @@ export async function POST(request) {
     const nova = !antes?.valor;
     const reserva = {
       id, nome, data, hora, pessoas, obs, telefone,
-      ocasiao, aniversariante, bolo, local, restricoes,
+      ocasiao, aniversariante, bolo, local, restricoes, mesa,
       googleId: antes?.valor?.googleId || '',
       confirmada: !!antes?.valor?.confirmada,
       confirmadaEm: antes?.valor?.confirmadaEm || '',

@@ -153,7 +153,7 @@ export default function PontoCozinha() {
               {nomesRecentes.map((n) => {
                 const sel = norm(n) === norm(nome);
                 return (
-                  <button key={n} onClick={() => { setNome(n); setErro(''); }} style={{ border: `1px solid ${sel ? C.accent : C.line}`, background: sel ? C.accent : 'transparent', color: sel ? '#06101F' : C.muted, borderRadius: 999, padding: '7px 14px', fontSize: 14, fontWeight: 700, cursor: 'pointer' }}>{n}</button>
+                  <button key={n} onClick={() => { setNome(n); setErro(''); }} style={{ border: `1px solid ${sel ? C.accent : C.line}`, background: sel ? C.accent : 'transparent', color: sel ? C.onAccent : C.muted, borderRadius: 999, padding: '7px 14px', fontSize: 14, fontWeight: 700, cursor: 'pointer' }}>{n}</button>
                 );
               })}
             </div>
@@ -193,7 +193,7 @@ export default function PontoCozinha() {
         <div style={{ marginBottom: 16 }}>
           <SecTitle>Minha folha · {mesLabel(ym)}{rotuloDoPeriodo(ym, fech) ? ` (${rotuloDoPeriodo(ym, fech)})` : ''}</SecTitle>
           <div style={{ marginBottom: 10 }}>
-            <KPI titulo="Horas no mês" valor={fmtHoras(totalMes)} cor={C.accent} sub={`${pessoasMes.reduce((s, p) => s + p.turnos.length, 0)} turno(s)`} />
+            <KPI titulo="Horas no mês" valor={fmtHoras(totalMes)} sub={`${pessoasMes.reduce((s, p) => s + p.turnos.length, 0)} turno(s)`} />
           </div>
           {pessoasMes.map((p) => {
             const ab = !!verTurnos[norm(p.nome)];

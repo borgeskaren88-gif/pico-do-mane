@@ -85,7 +85,7 @@ export default function SaldoDoBar({ receitas = [], despesas = [], conferencias 
         <div style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: '.08em', color: C.muted, fontWeight: 800 }}>
           Deveria ter hoje
         </div>
-        <div style={{ fontSize: 34, fontWeight: 900, lineHeight: 1.05, marginTop: 7, color: conta.esperado >= 0 ? C.accent : C.red, fontVariantNumeric: 'tabular-nums' }}>
+        <div style={{ fontSize: 34, fontWeight: 900, lineHeight: 1.05, marginTop: 7, color: conta.esperado >= 0 ? C.green : C.red, fontVariantNumeric: 'tabular-nums' }}>
           {brl(conta.esperado)}
         </div>
         <div style={{ fontSize: 12.5, color: C.muted, marginTop: 8, lineHeight: 1.5 }}>

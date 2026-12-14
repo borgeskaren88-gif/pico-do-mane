@@ -6,7 +6,7 @@ import { useRef, useLayoutEffect } from 'react';
 // cada tema ficam no globals.css; aqui só apontamos para as variáveis.
 export const C = {
   ink: 'var(--c-ink)', panel: 'var(--c-panel)', panel2: 'var(--c-panel2)', raised: 'var(--c-raised)',
-  line: 'var(--c-line)', hair: 'var(--c-hair)', accent: 'var(--c-accent)', accent2: 'var(--c-accent2)',
+  line: 'var(--c-line)', hair: 'var(--c-hair)', accent: 'var(--c-accent)', accent2: 'var(--c-accent2)', onAccent: 'var(--c-on-accent)',
   text: 'var(--c-text)', muted: 'var(--c-muted)', faint: 'var(--c-faint)',
   green: 'var(--c-green)', red: 'var(--c-red)', amber: 'var(--c-amber)', roxo: 'var(--c-roxo)',
   redSoft: 'var(--c-red-soft)', barBg: 'var(--c-bar-bg)',
@@ -42,6 +42,81 @@ export function LogoMark({ size = 42, radius = 12 }) {
         <path d="M58 30 L74 30 L74 46" />
       </g>
     </svg>
+  );
+}
+
+// ÍCONES DE LINHA, NO LUGAR DOS EMOJIS.
+//
+// Emoji muda de cara em cada celular (o ⚠️ do iPhone não é o do Android) e não
+// pega a cor do texto: um aviso âmbar com um triângulo amarelo-gema no meio
+// parece remendo. Estes são do mesmo traço dos ícones da barra lateral e
+// herdam a cor de quem está em volta (currentColor).
+const ICONES = {
+  alerta: ['M12 3.6 2.6 19.8h18.8L12 3.6z', 'M12 10v4.4', 'M12 17.4v.01'],
+  calendario: ['M4 5.5h16v15H4z', 'M4 10h16', 'M8.5 3v4', 'M15.5 3v4'],
+  prato: ['M3 17.5h18', 'M5 17.5a7 7 0 0 1 14 0', 'M12 10.5V8.6', 'M10.4 8.6h3.2', 'M4 20.5h16'],
+  carrinho: ['M3 4h2.2l2.3 10.6h10.1L20 7.5H6.1', { c: [9.2, 19.2, 1.4] }, { c: [16.6, 19.2, 1.4] }],
+  camera: ['M4 8h3l1.6-2.5h6.8L17 8h3a1 1 0 0 1 1 1v9.5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z', { c: [12, 13.3, 3.4] }],
+  pasta: ['M3 7.2a2 2 0 0 1 2-2h4l2 2.2h8a2 2 0 0 1 2 2v8.4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'],
+  sino: ['M6 16.5V11a6 6 0 0 1 12 0v5.5l1.6 2H4.4z', 'M10 20.6a2 2 0 0 0 4 0'],
+  semSinal: ['M2.5 8.8a14.5 14.5 0 0 1 19 0', 'M5.8 12.3a9.6 9.6 0 0 1 12.4 0', 'M9.2 15.8a4.6 4.6 0 0 1 5.6 0', 'M12 19.4v.01', 'M3.5 3.5l17 17'],
+  relogio: [{ c: [12, 12, 8.6] }, 'M12 7.4V12l3.2 2'],
+  mesas: ['M4 4h6.5v6.5H4z', 'M13.5 4H20v6.5h-6.5z', 'M4 13.5h6.5V20H4z', 'M13.5 13.5H20V20h-6.5z'],
+  dinheiro: ['M3 6.5h18v11H3z', { c: [12, 12, 2.6] }, 'M6.5 9.5v.01', 'M17.5 14.5v.01'],
+  lixo: ['M4 7h16', 'M9.5 7V4.5h5V7', 'M6.2 7l1 13h9.6l1-13', 'M10.2 11v5.5', 'M13.8 11v5.5'],
+  caixa: ['M3.5 7.5 12 3.5l8.5 4-8.5 4z', 'M3.5 7.5v9l8.5 4 8.5-4v-9', 'M12 11.5v9'],
+  ficha: ['M14 3H6.5a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V7.5z', 'M14 3v4.5h4.5', 'M8.8 12.5h6.4', 'M8.8 16.5h6.4'],
+  garrafa: ['M10 2.8h4v3.4l1.6 2.6V20a1.4 1.4 0 0 1-1.4 1.4H9.8A1.4 1.4 0 0 1 8.4 20V8.8L10 6.2z', 'M8.4 12.4h7.2'],
+  panela: ['M3.5 10h17', 'M5 10v7.5a2.5 2.5 0 0 0 2.5 2.5h9a2.5 2.5 0 0 0 2.5-2.5V10', 'M1.8 10h1.7', 'M20.5 10h1.7', 'M9 6.8c0-1.6 1.3-2.2 3-2.2s3 .6 3 2.2'],
+};
+export function Icone({ nome, tam = '1.05em', style, ...resto }) {
+  const partes = ICONES[nome];
+  if (!partes) return null;
+  return (
+    <svg width={tam} height={tam} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
+      aria-hidden="true" style={{ display: 'inline-block', verticalAlign: '-0.16em', flexShrink: 0, ...style }} {...resto}>
+      {partes.map((p, i) => (typeof p === 'string' ? <path key={i} d={p} /> : <circle key={i} cx={p.c[0]} cy={p.c[1]} r={p.c[2]} />))}
+    </svg>
+  );
+}
+
+// ABAS QUE CABEM NA TELA.
+//
+// As barras de abas rolavam pro lado, e no celular a última ficava cortada no
+// meio ("Lista de Com…") — quem não sabe que dá pra arrastar acha que a aba
+// não existe. Agora elas quebram linha: tudo à vista, sempre.
+//
+// nivel 1 é a barra da tela (bloco cheio na escolhida). nivel 2 é a de dentro
+// de uma aba (pílulas mais leves), pra não parecer duas barras do mesmo
+// peso empilhadas — era a sensação de "abas dentro de abas".
+export function Abas({ itens, valor, onEscolher, nivel = 1, style }) {
+  if (nivel === 2) {
+    return (
+      <div data-abas="2" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 14, ...style }}>
+        {itens.map(([v, rot]) => {
+          const on = valor === v;
+          return (
+            <button key={v} onClick={() => onEscolher(v)} aria-pressed={on}
+              style={{ border: `1px solid ${on ? C.accent : C.line}`, background: on ? `color-mix(in srgb, ${C.accent} 12%, ${C.panel})` : 'transparent', color: on ? C.accent : C.muted, borderRadius: 999, padding: '6px 13px', fontSize: 13, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}>
+              {rot}
+            </button>
+          );
+        })}
+      </div>
+    );
+  }
+  return (
+    <div data-abas="1" style={{ display: 'flex', flexWrap: 'wrap', background: C.panel2, border: `1px solid ${C.line}`, borderRadius: 10, padding: 2, gap: 2, marginBottom: 14, ...style }}>
+      {itens.map(([v, rot]) => {
+        const on = valor === v;
+        return (
+          <button key={v} onClick={() => onEscolher(v)} aria-pressed={on}
+            style={{ flex: '1 1 78px', border: 'none', cursor: 'pointer', borderRadius: 8, padding: '7px 8px', fontSize: 13, fontWeight: 700, lineHeight: 1.2, textAlign: 'center', background: on ? C.accent : 'transparent', color: on ? C.onAccent : C.muted }}>
+            {rot}
+          </button>
+        );
+      })}
+    </div>
   );
 }
 
@@ -143,7 +218,7 @@ export function Area({ value, onChange, placeholder, rows = 2 }) {
 
 export function Btn({ children, onClick, kind = 'primary', small, type = 'button', disabled = false, style, href, target, rel }) {
   const styles = {
-    primary: { background: C.accent, color: '#06101F', border: 'none' },
+    primary: { background: C.accent, color: C.onAccent, border: 'none' },
     ghost: { background: 'transparent', color: C.text, border: `1px solid ${C.line}` },
     danger: { background: 'transparent', color: C.red, border: `1px solid ${C.redSoft}` },
     ok: { background: C.green, color: '#052014', border: 'none' },
@@ -223,7 +298,7 @@ export function KPI({ titulo, valor, cor, sub }) {
   const ref = useFitFonte(valor);
   return (
     <div style={{ background: C.panel, border: `1px solid ${C.cardBorder}`, borderRadius: 14, padding: '13px 15px', minWidth: 0 }}>
-      <div style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: '.08em', color: C.faint, fontWeight: 800, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{titulo}</div>
+      <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '.07em', color: C.faint, fontWeight: 800, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{titulo}</div>
       <div ref={ref} style={{ fontSize: 24, fontWeight: 800, color: cor || C.text, marginTop: 8, lineHeight: 1.05, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{valor}</div>
       {sub && <div style={{ fontSize: 11, color: C.faint, marginTop: 3 }}>{sub}</div>}
     </div>

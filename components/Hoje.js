@@ -3,7 +3,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { BarChart, Bar, XAxis, CartesianGrid, ResponsiveContainer, Tooltip } from 'recharts';
 import { C, Card, Btn, KPI, Empty } from './ui';
 import MetaMes from './MetaMes';
-import { brl, num, totalCompra, todayISO, ymOf, weekday, fmtDate, mesLabel, addDays, agruparContasAbertas, FONTES_NAO_OPERACIONAL, DESPESA_NAO_OPERACIONAL, diaOperacional } from '../lib/util';
+import { brl, num, totalCompra, todayISO, ymOf, weekday, fmtDate, mesLabel, addDays, agruparContasAbertas, FONTES_NAO_OPERACIONAL, DESPESA_NAO_OPERACIONAL, diaOperacional, pctBR } from '../lib/util';
 import { saiuSemVender } from '../lib/fechamento';
 
 const TAB = { fontVariantNumeric: 'tabular-nums' };
@@ -89,6 +89,20 @@ export default function Hoje({ diario, receitas, despesas, compras, garrafas, ta
   const semVender = useMemo(() => saiuSemVender(estoque, { mes: ymOf(todayISO()), hoje: diaOperacional() }), [estoque]);
   const lbl = { fontSize: 11, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '.08em', color: C.faint, margin: '0 2px 10px' };
 
+  // O que já fechou HOJE no salão (o dia do bar vira de madrugada, não à
+  // meia-noite — por isso o diaOperacional, e não a data do relógio).
+  const vendidoHoje = useMemo(() => {
+    const dia = diaOperacional();
+    return Math.round(vendas.filter((v) => v && v.data === dia).reduce((s, v) => s + (Number(v.total) || 0), 0) * 100) / 100;
+  }, [vendas]);
+
+  const [detalhes, setDetalhes] = useState(false);
+  useEffect(() => { try { setDetalhes(localStorage.getItem('picoos-dash-detalhes') === '1'); } catch { /* ignora */ } }, []);
+  const guardarDetalhes = (aberto) => {
+    setDetalhes(aberto);
+    try { localStorage.setItem('picoos-dash-detalhes', aberto ? '1' : '0'); } catch { /* ignora */ }
+  };
+
   return (
     <div>
       {/* Cabeçalho */}
@@ -148,156 +162,215 @@ export default function Hoje({ diario, receitas, despesas, compras, garrafas, ta
         )}
       </div>
 
-      {caixaAlerta && (
-        <Card style={{ marginBottom: 12, borderColor: C.red }}>
-          <Leva onClick={() => setTab('caixa')}>
-            <div style={{ minWidth: 0 }}>
-              <div style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: '.07em', color: C.red, fontWeight: 700 }}>Caixa aberto há +24h</div>
-              <div style={{ fontSize: 14, marginTop: 4, lineHeight: 1.4 }}>Aberto por <b>{papelRot(caixaAberto.abertoPor)}</b> em <b>{dataHoraBR(caixaAberto.abertoEm)}</b> ({Math.floor(caixaHoras)}h atrás)</div>
-            </div>
-          </Leva>
-        </Card>
-      )}
+      {/* EM CAMADAS: HOJE, DEPOIS O MÊS, DEPOIS O RESTO.
+          Era uma pilha de onze blocos do mesmo peso, e o que importa no meio
+          do serviço (quanto vendi hoje, quantas mesas) ficava no terceiro
+          rolar. Agora a primeira camada é o dia; a segunda é o mês; gráfico e
+          ranking ficam recolhidos pra quem quiser abrir. No computador as duas
+          camadas ficam lado a lado em vez de uma coluna estreita no meio de
+          um monte de espaço vazio. */}
+      <style>{`
+.hj-camadas{display:grid;grid-template-columns:minmax(0,1fr);gap:0 18px;align-items:start}
+@media (min-width:1150px){.hj-camadas{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+.hj-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:12px}
+.hj-tiles>[data-tile=vendido]{grid-column:1/-1}
+@media (min-width:1150px){.hj-tiles{grid-template-columns:repeat(3,minmax(0,1fr))}.hj-tiles>[data-tile=vendido]{grid-column:auto}}
+.hj-det>summary{list-style:none;cursor:pointer}
+.hj-det>summary::-webkit-details-marker{display:none}
+`}</style>
+      <div className="hj-camadas">
+        <section data-camada="hoje">
+          <div style={lbl}>Hoje</div>
+          <div className="hj-tiles">
+            <Tile rotulo="Vendido hoje" onClick={() => setTab('vendas')} data-tile="vendido">
+              <span style={{ ...TAB }}>{oculto(brl(vendidoHoje))}</span>
+            </Tile>
+            <Tile rotulo="Mesas abertas" onClick={() => setTab('comandas')} data-tile="mesas">
+              <span style={{ ...TAB }}>{salaoAgora.mesas}</span>
+              {salaoAgora.pessoas > 0 && <span style={{ fontSize: 12, fontWeight: 700, color: C.muted }}> · {salaoAgora.pessoas} pess.</span>}
+            </Tile>
+            <Tile rotulo="Caixa" onClick={() => setTab('caixa')} data-tile="caixa">
+              <span style={{ color: caixaAberto ? (caixaAlerta ? C.red : C.green) : C.muted }}>{caixaAberto ? 'Aberto' : 'Fechado'}</span>
+            </Tile>
+          </div>
 
-      {salaoAgora.mesas > 0 && (
-        <Card style={{ marginBottom: 12, borderColor: C.accent2 }}>
-          <Leva onClick={() => setTab('salao')}>
-            <div style={{ minWidth: 0 }}>
-              <div style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: '.07em', color: C.accent2, fontWeight: 700 }}>Movimento agora</div>
-              <div style={{ fontSize: 16, marginTop: 4 }}>
-                {salaoAgora.pessoas > 0 ? <><b>{salaoAgora.pessoas}</b> pessoa{salaoAgora.pessoas === 1 ? '' : 's'} em <b>{salaoAgora.mesas}</b> mesa{salaoAgora.mesas === 1 ? '' : 's'}</> : <><b>{salaoAgora.mesas}</b> mesa{salaoAgora.mesas === 1 ? '' : 's'} aberta{salaoAgora.mesas === 1 ? '' : 's'}</>}
+          {caixaAlerta && (
+            <Card style={{ marginBottom: 12, borderColor: C.red }}>
+              <Leva onClick={() => setTab('caixa')}>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: '.07em', color: C.red, fontWeight: 700 }}>Caixa aberto há +24h</div>
+                  <div style={{ fontSize: 14, marginTop: 4, lineHeight: 1.4 }}>Aberto por <b>{papelRot(caixaAberto.abertoPor)}</b> em <b>{dataHoraBR(caixaAberto.abertoEm)}</b> ({Math.floor(caixaHoras)}h atrás)</div>
+                </div>
+              </Leva>
+            </Card>
+          )}
+
+          {/* Avisos consolidados */}
+          {temAviso ? (
+            <Card style={{ marginBottom: 12, borderColor: avisoUrgente ? C.red : C.amber, background: C.raised }}>
+              <div style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: '.07em', color: avisoUrgente ? C.red : C.amber, fontWeight: 700, marginBottom: 8 }}>Avisos de hoje</div>
+              {boletosHoje.length > 0 && (
+                <Leva onClick={() => setTab('pagar')} style={{ padding: '5px 0' }}>
+                  <div style={{ fontSize: 14 }}><b>{boletosHoje.length} boleto{boletosHoje.length > 1 ? 's' : ''}</b> vence{boletosHoje.length > 1 ? 'm' : ''} hoje — <b style={{ color: C.red, ...TAB }}>{oculto(brl(totalBoletosHoje))}</b></div>
+                </Leva>
+              )}
+              {vencidas.length > 0 && (
+                <Leva onClick={() => setTab('pagar')} style={{ padding: '5px 0' }}>
+                  <div style={{ fontSize: 14 }}><b>{vencidas.length} conta{vencidas.length > 1 ? 's' : ''}</b> vencida{vencidas.length > 1 ? 's' : ''} — <b style={{ color: C.red, ...TAB }}>{oculto(brl(totalVencidas))}</b></div>
+                </Leva>
+              )}
+              {estoqueBaixo.length > 0 && (
+                <Leva onClick={() => setTab('abastecimento')} style={{ padding: '5px 0' }}>
+                  <div style={{ fontSize: 14, minWidth: 0 }}><b>{estoqueBaixo.length} {estoqueBaixo.length === 1 ? 'item' : 'itens'}</b> no estoque mínimo <span style={{ color: C.muted }}>· {estoqueBaixo.slice(0, 3).map((it) => it.nome).join(', ')}{estoqueBaixo.length > 3 ? '…' : ''}</span></div>
+                </Leva>
+              )}
+              {tarefasHoje.length > 0 && (
+                <Leva onClick={() => setTab('diario')} style={{ padding: '5px 0' }}>
+                  <div style={{ fontSize: 14 }}><b>{tarefasHoje.length} tarefa{tarefasHoje.length > 1 ? 's' : ''}</b> para hoje</div>
+                </Leva>
+              )}
+              {tarefasAtrasadas.length > 0 && (
+                <Leva onClick={() => setTab('diario')} style={{ padding: '5px 0' }}>
+                  <div style={{ fontSize: 14 }}><b>{tarefasAtrasadas.length} tarefa{tarefasAtrasadas.length > 1 ? 's' : ''}</b> atrasada{tarefasAtrasadas.length > 1 ? 's' : ''}</div>
+                </Leva>
+              )}
+            </Card>
+          ) : null}
+
+          <Card style={{ marginBottom: 14, padding: '14px 16px', background: jaTem ? C.panel : C.raised, borderColor: jaTem ? C.cardBorder : C.accent }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+              <div style={{ flex: '1 1 180px', minWidth: 0 }}>
+                <div style={{ fontWeight: 700, fontSize: 15 }}>{jaTem ? 'Log de hoje registrado' : 'Você ainda não fechou o dia de hoje'}</div>
+                <div style={{ fontSize: 13, color: C.muted, marginTop: 4 }}>{jaTem ? 'Dá pra editar quando quiser no Log Operacional.' : 'Registre o caixa, o clima, o que funcionou e a prioridade de amanhã.'}</div>
               </div>
+              <Btn kind={jaTem ? 'ghost' : 'primary'} small onClick={() => setTab('diario')}>{jaTem ? 'Ver log' : 'Registrar o dia'}</Btn>
             </div>
-          </Leva>
-        </Card>
-      )}
+          </Card>
+        </section>
 
-      {/* KPIs */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 10 }}>
-        <KPI titulo="Receita do mês" valor={oculto(brl(rec))} cor={C.green} />
-        <KPI titulo="Despesas do mês" valor={oculto(brl(desp))} cor={C.red} />
-        <KPI titulo="Lucro operacional" valor={oculto(brl(lucro))} cor={lucro >= 0 ? C.accent : C.red} />
-        <KPI titulo="Margem" valor={mostrarValores ? margem.toFixed(1) + '%' : '••••'} cor={margem >= 0 ? C.accent : C.red} />
-      </div>
-      <div style={{ marginBottom: 14 }}>
-        <KPI titulo="Saldo Final" valor={oculto(brl(resultadoFinal))} cor={resultadoFinal >= 0 ? C.accent : C.red} sub={temForaOperacao ? 'lucro − investimento/dívida + aportes' : 'igual ao lucro operacional'} />
-      </div>
-
-      {/* Gráfico receita × despesa */}
-      {temSerie && (
-        <Card style={{ marginBottom: 14 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 10 }}>
-            <span style={{ fontSize: 15, fontWeight: 800 }}>Receita × Despesa</span>
-            <span style={{ display: 'flex', gap: 12, fontSize: 11, color: C.faint }}>
-              <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}><i style={{ width: 8, height: 8, borderRadius: 2, background: C.green, display: 'inline-block' }} />receita</span>
-              <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}><i style={{ width: 8, height: 8, borderRadius: 2, background: C.red, display: 'inline-block' }} />despesa</span>
-            </span>
+        <section data-camada="mes">
+          <div style={lbl}>{mesLabel(mes)}</div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 10 }}>
+            <KPI titulo="Receita do mês" valor={oculto(brl(rec))} cor={C.green} />
+            <KPI titulo="Despesas do mês" valor={oculto(brl(desp))} cor={C.red} />
+            <KPI titulo="Lucro operacional" valor={oculto(brl(lucro))} cor={lucro >= 0 ? C.green : C.red} />
+            <KPI titulo="Margem" valor={mostrarValores ? pctBR(margem) : '••••'} cor={margem >= 0 ? C.green : C.red} />
           </div>
-          <div style={{ width: '100%', height: 170 }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={serie} margin={{ top: 6, right: 4, left: 4, bottom: 2 }} barGap={2}>
-                <CartesianGrid vertical={false} stroke={C.hair} />
-                <XAxis dataKey="dia" tick={{ fontSize: 9.5, fill: C.faint }} tickLine={false} axisLine={{ stroke: C.hair }} interval={0} />
-                <Tooltip cursor={{ fill: C.hair }} contentStyle={{ background: C.panel, border: `1px solid ${C.line}`, borderRadius: 10, fontSize: 12 }} formatter={(v, n) => [brl(v), n === 'rec' ? 'Receita' : 'Despesa']} labelStyle={{ color: C.muted }} />
-                <Bar dataKey="rec" fill={C.green} radius={[3, 3, 0, 0]} maxBarSize={16} isAnimationActive={false} />
-                <Bar dataKey="desp" fill={C.red} radius={[3, 3, 0, 0]} maxBarSize={16} isAnimationActive={false} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </Card>
-      )}
-
-      {/* Avisos consolidados */}
-      {temAviso ? (
-        <Card style={{ marginBottom: 14, borderColor: avisoUrgente ? C.red : C.amber, background: C.raised }}>
-          <div style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: '.07em', color: avisoUrgente ? C.red : C.amber, fontWeight: 700, marginBottom: 8 }}>Avisos de hoje</div>
-          {boletosHoje.length > 0 && (
-            <Leva onClick={() => setTab('pagar')} style={{ padding: '5px 0' }}>
-              <div style={{ fontSize: 14 }}><b>{boletosHoje.length} boleto{boletosHoje.length > 1 ? 's' : ''}</b> vence{boletosHoje.length > 1 ? 'm' : ''} hoje — <b style={{ color: C.red, ...TAB }}>{oculto(brl(totalBoletosHoje))}</b></div>
-            </Leva>
-          )}
-          {vencidas.length > 0 && (
-            <Leva onClick={() => setTab('pagar')} style={{ padding: '5px 0' }}>
-              <div style={{ fontSize: 14 }}><b>{vencidas.length} conta{vencidas.length > 1 ? 's' : ''}</b> vencida{vencidas.length > 1 ? 's' : ''} — <b style={{ color: C.red, ...TAB }}>{oculto(brl(totalVencidas))}</b></div>
-            </Leva>
-          )}
-          {estoqueBaixo.length > 0 && (
-            <Leva onClick={() => setTab('abastecimento')} style={{ padding: '5px 0' }}>
-              <div style={{ fontSize: 14, minWidth: 0 }}><b>{estoqueBaixo.length} {estoqueBaixo.length === 1 ? 'item' : 'itens'}</b> no estoque mínimo <span style={{ color: C.faint }}>· {estoqueBaixo.slice(0, 3).map((it) => it.nome).join(', ')}{estoqueBaixo.length > 3 ? '…' : ''}</span></div>
-            </Leva>
-          )}
-          {tarefasHoje.length > 0 && (
-            <Leva onClick={() => setTab('diario')} style={{ padding: '5px 0' }}>
-              <div style={{ fontSize: 14 }}><b>{tarefasHoje.length} tarefa{tarefasHoje.length > 1 ? 's' : ''}</b> para hoje</div>
-            </Leva>
-          )}
-          {tarefasAtrasadas.length > 0 && (
-            <Leva onClick={() => setTab('diario')} style={{ padding: '5px 0' }}>
-              <div style={{ fontSize: 14 }}><b>{tarefasAtrasadas.length} tarefa{tarefasAtrasadas.length > 1 ? 's' : ''}</b> atrasada{tarefasAtrasadas.length > 1 ? 's' : ''}</div>
-            </Leva>
-          )}
-        </Card>
-      ) : null}
-
-      {/* Top produtos */}
-      {topProdutos.length > 0 && (
-        <Card style={{ marginBottom: 14 }}>
-          <div style={lbl}>Mais vendidos · 7 dias</div>
-          {topProdutos.map((p) => (
-            <div key={p.nome} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '7px 0' }}>
-              <span style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.nome}</span>
-              <span style={{ flex: '0 0 90px', height: 5, borderRadius: 999, background: `color-mix(in srgb, ${C.accent} 14%, transparent)`, overflow: 'hidden' }}><i style={{ display: 'block', height: '100%', width: Math.max(6, (p.qtd / maxTop) * 100) + '%', background: C.accent, borderRadius: 999 }} /></span>
-              <b style={{ flex: '0 0 34px', textAlign: 'right', fontSize: 15, fontWeight: 800, ...TAB }}>{p.qtd}</b>
+          {/* O SALDO FINAL SÓ QUANDO DIZ ALGO NOVO.
+              Sem empréstimo, aporte ou investimento no mês ele é exatamente o
+              lucro de cima, com o rótulo "igual ao lucro operacional" — um
+              cartão inteiro pra repetir um número. */}
+          {temForaOperacao && (
+            <div style={{ marginBottom: 10 }}>
+              <KPI titulo="Saldo Final" valor={oculto(brl(resultadoFinal))} cor={resultadoFinal >= 0 ? C.green : C.red} sub="lucro − investimento/dívida + aportes" />
             </div>
-          ))}
-        </Card>
-      )}
+          )}
+          <div style={{ height: 4 }} />
 
-      {(estoque || []).length > 0 && (
-        <Card data-card="saiu-sem-vender" style={{ marginBottom: 14 }}>
-          <Leva onClick={() => setTab('saiu-sem-vender')}>
-            <div style={{ minWidth: 0, flex: 1 }}>
-              <div style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: '.07em', color: C.faint, fontWeight: 800 }}>Saiu sem vender · {mesLabel(ymOf(todayISO()))}</div>
-              <div style={{ fontSize: 24, fontWeight: 900, color: semVender.mes.total > 0 ? C.red : C.green, marginTop: 4, ...TAB }}>{oculto(brl(semVender.mes.total))}</div>
-              <div style={{ fontSize: 12, color: C.faint, marginTop: 2 }}>a preço de custo · hoje: <b style={{ color: semVender.hoje.total > 0 ? C.text : C.faint }}>{oculto(brl(semVender.hoje.total))}</b></div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(96px, 1fr))', gap: 8, marginTop: 10 }}>
-                {[['consumo', 'Consumo da casa', C.amber], ['quebra', 'Quebrou', C.red], ['congelou', 'Congelou', C.red], ['perdaSo', 'Perda', C.red], ['cortesia', 'Cortesia', C.amber]].map(([k, rot, cor]) => (
-                  <div key={k} data-balde={k} style={{ background: C.panel2, borderRadius: 10, padding: '8px 10px', minWidth: 0 }}>
-                    <div style={{ fontSize: 11, color: C.muted, fontWeight: 700, lineHeight: 1.2 }}>{rot}</div>
-                    <div style={{ fontSize: 15, fontWeight: 900, color: semVender.mes[k] > 0 ? cor : C.faint, ...TAB }}>{oculto(brl(semVender.mes[k]))}</div>
-                    <div style={{ fontSize: 10.5, color: C.faint }}>{semVender.mes.vezes[k]} {semVender.mes.vezes[k] === 1 ? 'vez' : 'vezes'}</div>
+          {abertas.length > 0 && (
+            <Card style={{ marginBottom: 12, borderColor: vencidas.length ? C.red : C.cardBorder }}>
+              <Leva onClick={() => setTab('pagar')}>
+                <div>
+                  <div style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: '.07em', color: C.faint, fontWeight: 800 }}>Contas a pagar em aberto</div>
+                  <div style={{ fontSize: 22, fontWeight: 800, color: C.red, marginTop: 6, ...TAB }}>{oculto(brl(totalPagar))}</div>
+                  <div style={{ fontSize: 12, color: vencidas.length ? C.red : C.faint, marginTop: 2 }}>{gruposAbertos.length} conta(s){vencidas.length ? ` · ${vencidas.length} vencida(s)` : ''}</div>
+                </div>
+              </Leva>
+            </Card>
+          )}
+
+          {/* "SAIU SEM VENDER" SÓ QUANDO SAIU ALGUMA COISA.
+              Com tudo em R$ 0,00 era um cartão de cinco zeros. A aba completa
+              continua no Estoque, e o cartão volta sozinho no primeiro
+              registro. */}
+          {(estoque || []).length > 0 && (semVender.mes.total > 0 || semVender.hoje.total > 0) && (
+            <Card data-card="saiu-sem-vender" style={{ marginBottom: 12 }}>
+              <Leva onClick={() => setTab('saiu-sem-vender')}>
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: '.07em', color: C.faint, fontWeight: 800 }}>Saiu sem vender · {mesLabel(ymOf(todayISO()))}</div>
+                  <div style={{ fontSize: 24, fontWeight: 900, color: C.red, marginTop: 4, ...TAB }}>{oculto(brl(semVender.mes.total))}</div>
+                  <div style={{ fontSize: 12, color: C.faint, marginTop: 2 }}>a preço de custo · hoje: <b style={{ color: semVender.hoje.total > 0 ? C.text : C.faint }}>{oculto(brl(semVender.hoje.total))}</b></div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(96px, 1fr))', gap: 8, marginTop: 10 }}>
+                    {[['consumo', 'Consumo da casa', C.amber], ['quebra', 'Quebrou', C.red], ['congelou', 'Congelou', C.red], ['perdaSo', 'Perda', C.red], ['cortesia', 'Cortesia', C.amber]].map(([k, rot, cor]) => (
+                      <div key={k} data-balde={k} style={{ background: C.panel2, borderRadius: 10, padding: '8px 10px', minWidth: 0 }}>
+                        <div style={{ fontSize: 11, color: C.muted, fontWeight: 700, lineHeight: 1.2 }}>{rot}</div>
+                        <div style={{ fontSize: 15, fontWeight: 900, color: semVender.mes[k] > 0 ? cor : C.faint, ...TAB }}>{oculto(brl(semVender.mes[k]))}</div>
+                        <div style={{ fontSize: 10.5, color: C.faint }}>{semVender.mes.vezes[k]} {semVender.mes.vezes[k] === 1 ? 'vez' : 'vezes'}</div>
+                      </div>
+                    ))}
                   </div>
-                ))}
-              </div>
-            </div>
-          </Leva>
-        </Card>
-      )}
+                </div>
+              </Leva>
+            </Card>
+          )}
 
-      {abertas.length > 0 && (
-        <Card style={{ marginBottom: 12, borderColor: vencidas.length ? C.red : C.line }}>
-          <Leva onClick={() => setTab('pagar')}>
-            <div>
-              <div style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: '.07em', color: C.faint, fontWeight: 800 }}>Contas a pagar em aberto</div>
-              <div style={{ fontSize: 22, fontWeight: 800, color: C.red, marginTop: 6, ...TAB }}>{oculto(brl(totalPagar))}</div>
-              <div style={{ fontSize: 12, color: vencidas.length ? C.red : C.faint, marginTop: 2 }}>{gruposAbertos.length} conta(s){vencidas.length ? ` · ${vencidas.length} vencida(s)` : ''}</div>
-            </div>
-          </Leva>
-        </Card>
-      )}
-
-
-      <Card style={{ marginBottom: 12, background: jaTem ? C.panel : C.raised, borderColor: jaTem ? C.line : C.accent }}>
-        <div style={{ fontWeight: 700, fontSize: 15 }}>{jaTem ? 'Log de hoje registrado' : 'Você ainda não fechou o dia de hoje'}</div>
-        <div style={{ fontSize: 13, color: C.muted, margin: '6px 0 12px' }}>{jaTem ? 'Bom trabalho. Você pode editar quando quiser no Log Operacional.' : 'Registre o caixa, o clima, o que funcionou e a prioridade de amanhã.'}</div>
-        <Btn kind={jaTem ? 'ghost' : 'primary'} small onClick={() => setTab('diario')}>{jaTem ? 'Ver log' : 'Registrar o dia'}</Btn>
-      </Card>
+          {/* O RESTO, RECOLHIDO. Gráfico e ranking são pra quando dá tempo de
+              olhar com calma; abertos o tempo todo empurravam o resto pra
+              baixo. O app lembra se ela deixou aberto. */}
+          {(temSerie || topProdutos.length > 0) && (
+            <details className="hj-det" data-detalhes-mes open={detalhes} onToggle={(e) => guardarDetalhes(e.currentTarget.open)}
+              style={{ background: C.panel, border: `1px solid ${C.cardBorder}`, borderRadius: 16, boxShadow: C.cardShadow, marginBottom: 14, overflow: 'hidden' }}>
+              <summary style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '14px 16px', fontSize: 14, fontWeight: 800 }}>
+                <span>{[temSerie && 'Receita × despesa', topProdutos.length > 0 && 'mais vendidos'].filter(Boolean).join(' e ').replace(/^./, (c) => c.toUpperCase())}</span>
+                <span aria-hidden="true" style={{ color: C.faint, fontSize: 12, fontWeight: 800 }}>{detalhes ? 'fechar' : 'abrir'}</span>
+              </summary>
+              {detalhes && (
+                <div style={{ padding: '0 16px 14px' }}>
+                  {temSerie && (
+                    <div style={{ marginBottom: topProdutos.length > 0 ? 16 : 0 }}>
+                      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 12, fontSize: 11, color: C.faint, marginBottom: 6 }}>
+                        <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}><i style={{ width: 8, height: 8, borderRadius: 2, background: C.green, display: 'inline-block' }} />receita</span>
+                        <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}><i style={{ width: 8, height: 8, borderRadius: 2, background: C.red, display: 'inline-block' }} />despesa</span>
+                      </div>
+                      <div style={{ width: '100%', height: 170 }}>
+                        <ResponsiveContainer width="100%" height="100%">
+                          <BarChart data={serie} margin={{ top: 6, right: 4, left: 4, bottom: 2 }} barGap={2}>
+                            <CartesianGrid vertical={false} stroke={C.hair} />
+                            <XAxis dataKey="dia" tick={{ fontSize: 9.5, fill: C.faint }} tickLine={false} axisLine={{ stroke: C.hair }} interval={0} />
+                            <Tooltip cursor={{ fill: C.hair }} contentStyle={{ background: C.panel, border: `1px solid ${C.line}`, borderRadius: 10, fontSize: 12 }} formatter={(v, n) => [brl(v), n === 'rec' ? 'Receita' : 'Despesa']} labelStyle={{ color: C.muted }} />
+                            <Bar dataKey="rec" fill={C.green} radius={[3, 3, 0, 0]} maxBarSize={16} isAnimationActive={false} />
+                            <Bar dataKey="desp" fill={C.red} radius={[3, 3, 0, 0]} maxBarSize={16} isAnimationActive={false} />
+                          </BarChart>
+                        </ResponsiveContainer>
+                      </div>
+                    </div>
+                  )}
+                  {topProdutos.length > 0 && (
+                    <div data-mais-vendidos>
+                      <div style={{ ...lbl, margin: '0 0 6px' }}>Mais vendidos · 7 dias</div>
+                      {topProdutos.map((p) => (
+                        <div key={p.nome} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '6px 0' }}>
+                          <span style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.nome}</span>
+                          <span style={{ flex: '0 0 90px', height: 5, borderRadius: 999, background: C.hair, overflow: 'hidden' }}><i style={{ display: 'block', height: '100%', width: Math.max(6, (p.qtd / maxTop) * 100) + '%', background: C.muted, borderRadius: 999 }} /></span>
+                          <b style={{ flex: '0 0 34px', textAlign: 'right', fontSize: 15, fontWeight: 800, ...TAB }}>{p.qtd}</b>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </details>
+          )}
+        </section>
+      </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
         <Btn kind="ghost" onClick={() => setTab('receitas')}>+ Receita</Btn>
         <Btn kind="ghost" onClick={() => setTab('compras')}>+ Compra</Btn>
       </div>
     </div>
+  );
+}
+
+// UM QUADRADINHO DO "HOJE": rótulo pequeno em cima, número grande embaixo, e
+// o quadradinho inteiro leva pra tela do assunto.
+function Tile({ rotulo, onClick, children, ...resto }) {
+  return (
+    <button onClick={onClick} {...resto}
+      style={{ textAlign: 'left', background: C.panel, border: `1px solid ${C.cardBorder}`, borderRadius: 14, boxShadow: C.cardShadow, padding: '11px 12px', cursor: 'pointer', color: C.text, fontFamily: 'inherit', minWidth: 0 }}>
+      <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '.06em', color: C.faint, fontWeight: 800, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{rotulo}</div>
+      <div style={{ fontSize: 17, fontWeight: 800, marginTop: 5, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{children}</div>
+    </button>
   );
 }
 

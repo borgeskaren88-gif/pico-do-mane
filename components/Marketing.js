@@ -221,8 +221,8 @@ export default function Marketing({ dados, onChange, receitas = [] }) {
   };
   const temAds = an.investidoTotal > 0;
   const resumoItems = [
-    { t: 'Seguidores', v: an.seguidoresAtual ? int(an.seguidoresAtual) : '—', c: C.accent, s: deltaSub(an.segDelta) },
-    { t: 'Avaliações', v: an.avaliacoesAtual ? int(an.avaliacoesAtual) : '—', c: C.accent, s: deltaSub(an.avalDelta) },
+    { t: 'Seguidores', v: an.seguidoresAtual ? int(an.seguidoresAtual) : '—', s: deltaSub(an.segDelta) },
+    { t: 'Avaliações', v: an.avaliacoesAtual ? int(an.avaliacoesAtual) : '—', s: deltaSub(an.avalDelta) },
     ...(temAds ? [
       { t: 'Investido total', v: brl(an.investidoTotal), c: C.red },
       { t: 'Receita ÷ investido', v: an.roasGeral ? an.roasGeral.toFixed(1) + 'x' : '—', c: an.roasGeral >= 1 ? C.green : C.amber },

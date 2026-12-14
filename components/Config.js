@@ -65,7 +65,7 @@ export default function Config({ aberto, onFechar, tema, onTema, cor, onCor, onI
             <button key={id} onClick={() => onTema(id)} aria-pressed={tema === id}
               style={{
                 flex: 1, padding: '12px 0', borderRadius: 11, cursor: 'pointer', fontSize: 14, fontWeight: 800,
-                background: tema === id ? C.accent : 'transparent', color: tema === id ? '#06101F' : C.text,
+                background: tema === id ? C.accent : 'transparent', color: tema === id ? C.onAccent : C.text,
                 border: `1px solid ${tema === id ? C.accent : C.line}`,
               }}>{nome}</button>
           ))}

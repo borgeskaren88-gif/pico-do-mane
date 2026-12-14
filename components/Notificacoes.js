@@ -98,7 +98,7 @@ export default function Notificacoes({ papel = 'dona' }) {
 
       {precisaInstalar && (
         <Card style={{ marginBottom: 14, borderColor: C.accent }}>
-          <div style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: '.07em', color: C.accent, fontWeight: 700, marginBottom: 8 }}>Primeiro: instale na tela inicial 📲</div>
+          <div style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: '.07em', color: C.accent, fontWeight: 700, marginBottom: 8 }}>Primeiro: instale na tela inicial</div>
           <div style={{ fontSize: 14, color: C.text, lineHeight: 1.6, marginBottom: 10 }}>
             No iPhone/iPad, os avisos só funcionam com o app <b>instalado na tela inicial</b> (é rapidinho e uma vez só):
           </div>

@@ -4,7 +4,7 @@ import {
   BarChart, Bar, AreaChart, Area as AreaRecharts, LineChart, Line, Legend, XAxis, YAxis, Tooltip,
   ResponsiveContainer, CartesianGrid, PieChart, Pie, Cell,
 } from 'recharts';
-import { C, Card, Btn, KPI, Field, TextInput, NumInput, Select, Area, Empty, Resumo, SecTitle, PageTitle, inputStyle, Label } from './ui';
+import { C, Card, Btn, KPI, Field, TextInput, NumInput, Select, Area, Empty, Resumo, SecTitle, PageTitle, inputStyle, Label, Icone } from './ui';
 import { previsao30, disponivelDeVerdade } from '../lib/previsao';
 import RelatorioPonto from './RelatorioPonto';
 
@@ -57,7 +57,7 @@ function Delta({ atual, anterior, boaSubida = true }) {
     </span>
   );
 }
-import { brl, num, totalCompra, todayISO, ymOf, limparNome, weekday, fmtDate, mesLabel, addDays, FONTES_RECEITA, FONTES_NAO_OPERACIONAL, CUSTO_VARIAVEL, DESPESA_OPERACIONAL, DESPESA_NAO_OPERACIONAL, CATEGORIAS_DESPESA, CATEGORIAS_PRODUTO, DIAS, MESES } from '../lib/util';
+import { brl, num, totalCompra, todayISO, ymOf, limparNome, weekday, fmtDate, mesLabel, addDays, FONTES_RECEITA, FONTES_NAO_OPERACIONAL, CUSTO_VARIAVEL, DESPESA_OPERACIONAL, DESPESA_NAO_OPERACIONAL, CATEGORIAS_DESPESA, CATEGORIAS_PRODUTO, DIAS, MESES, pctBR } from '../lib/util';
 import { cmvDoMes, lerCMV, evolucaoCMV, compararCMV, variacaoProdutos, estoqueNoMes } from '../lib/cmv';
 
 export default function Relatorios({ diario, receitas, despesas, mes, setMes, vendas = [], compras = [], estoque = [], fichas = [], cardapio = [], negocio = '' }) {
@@ -274,7 +274,7 @@ export default function Relatorios({ diario, receitas, despesas, mes, setMes, ve
     l.push('');
     l.push('RESULTADO DA OPERAÇÃO');
     l.push(`Lucro da operação: ${brl(lucro)}`);
-    l.push(`Margem: ${margem.toFixed(1)}%${totalRec > 0 ? ` (cada R$ 100 vendidos deixaram R$ ${margem.toFixed(0)})` : ''}`);
+    l.push(`Margem: ${pctBR(margem)}${totalRec > 0 ? ` (cada R$ 100 vendidos deixaram R$ ${margem.toFixed(0)})` : ''}`);
     if (prev.rec > 0 || prev.desp > 0) {
       const d = prev.lucro !== 0 ? ((lucro - prev.lucro) / Math.abs(prev.lucro)) * 100 : null;
       l.push(`Mês anterior (${mesLabel(prevMes)}): ${brl(prev.lucro)}${d == null ? '' : ` (${d >= 0 ? '+' : ''}${d.toFixed(0)}%)`}`);
@@ -481,18 +481,18 @@ export default function Relatorios({ diario, receitas, despesas, mes, setMes, ve
           bruto; o resultado do mês era o sétimo bloco. Relatório que se
           respeita começa pela conclusão e só depois mostra como chegou nela.
           ================================================================== */}
-      <Card style={{ marginBottom: 14, borderColor: lucro >= 0 ? C.accent : C.red }}>
+      <Card style={{ marginBottom: 14, borderColor: lucro >= 0 ? C.green : C.red }}>
         <div style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: '.1em', color: C.muted, fontWeight: 800 }}>
           {mesLabel(mes)}
         </div>
         <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap', marginTop: 6 }}>
-          <span style={{ fontSize: 34, fontWeight: 900, lineHeight: 1, color: lucro >= 0 ? C.accent : C.red, fontVariantNumeric: 'tabular-nums' }}>
+          <span style={{ fontSize: 34, fontWeight: 900, lineHeight: 1, color: lucro >= 0 ? C.green : C.red, fontVariantNumeric: 'tabular-nums' }}>
             {brl(lucro)}
           </span>
           <Delta atual={lucro} anterior={prev.lucro} />
         </div>
         <div style={{ fontSize: 13, color: C.muted, marginTop: 7, lineHeight: 1.5 }}>
-          de <b style={{ color: C.text }}>lucro da operação</b> · margem {margem.toFixed(1)}%
+          de <b style={{ color: C.text }}>lucro da operação</b> · margem {pctBR(margem)}
           {totalRec > 0 && <> · cada R$ 100 vendidos deixaram <b style={{ color: C.text }}>R$ {margem.toFixed(0)}</b></>}
         </div>
 
@@ -530,7 +530,7 @@ export default function Relatorios({ diario, receitas, despesas, mes, setMes, ve
           ['(–) Custo variável', -custoVar, C.amber, 0],
           ['(–) Despesas operacionais', -despOp, C.amber, 0],
           ...(despOutras > 0.005 ? [['(–) Outras despesas', -despOutras, C.amber, 0]] : []),
-          ['(=) Lucro da operação', lucro, lucro >= 0 ? C.accent : C.red, 1],
+          ['(=) Lucro da operação', lucro, lucro >= 0 ? C.green : C.red, 1],
           ...(entradaNaoOp > 0.005 ? [['(+) Empréstimo/aporte que entrou', entradaNaoOp, C.green, 0]] : []),
           ...(investimento > 0.005 ? [['(–) Investimento (equipamento/reforma)', -investimento, C.amber, 0]] : []),
           ...(dividaPaga > 0.005 ? [['(–) Empréstimo/dívida que tu pagou', -dividaPaga, C.amber, 0]] : []),
@@ -551,7 +551,7 @@ export default function Relatorios({ diario, receitas, despesas, mes, setMes, ve
           }}>
             <span style={{ fontSize: marco ? 14 : 13.5, fontWeight: marco ? 800 : 500, color: marco ? C.text : C.muted, minWidth: 0 }}>
               {nome}
-              {marco === 1 && nome.includes('operação') && <span style={{ color: C.faint, fontWeight: 500 }}> · margem {margem.toFixed(1)}%</span>}
+              {marco === 1 && nome.includes('operação') && <span style={{ color: C.faint, fontWeight: 500 }}> · margem {pctBR(margem)}</span>}
               {nome.includes('Contas em aberto') && disp.nAPagar > 0 && <span style={{ color: C.faint }}> ({disp.nAPagar})</span>}
             </span>
             <span style={{ fontSize: marco ? 15 : 13.5, fontWeight: marco ? 800 : 600, color: cor, fontVariantNumeric: 'tabular-nums', flexShrink: 0, whiteSpace: 'nowrap' }}>
@@ -646,7 +646,7 @@ export default function Relatorios({ diario, receitas, despesas, mes, setMes, ve
 
             {[['Receita dos produtos', cmv.receitaCoberta, C.green, false],
               ['(–) CMV', cmv.cmv, C.amber, false],
-              ['(=) Margem bruta', cmv.margemBruta, cmv.margemBruta >= 0 ? C.accent : C.red, true]].map(([nome, val, cor, bold]) => (
+              ['(=) Margem bruta', cmv.margemBruta, cmv.margemBruta >= 0 ? C.green : C.red, true]].map(([nome, val, cor, bold]) => (
               <div key={nome} style={{ display: 'flex', justifyContent: 'space-between', padding: '9px 0', borderTop: bold ? `1px solid ${C.line}` : 'none' }}>
                 <span style={{ fontWeight: bold ? 800 : 500, color: bold ? C.text : C.muted }}>{nome}</span>
                 <span style={{ fontWeight: bold ? 800 : 600, color: cor, fontVariantNumeric: 'tabular-nums' }}>{brl(val)}</span>
@@ -654,7 +654,7 @@ export default function Relatorios({ diario, receitas, despesas, mes, setMes, ve
             ))}
             <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 8, paddingTop: 10, borderTop: `1px solid ${C.line}` }}>
               <span style={{ color: C.muted }}>Margem bruta</span>
-              <span style={{ fontWeight: 800, color: cmv.margemBrutaPct >= 0 ? C.accent : C.red }}>{cmv.margemBrutaPct.toFixed(1)}%</span>
+              <span style={{ fontWeight: 800, color: cmv.margemBrutaPct >= 0 ? C.green : C.red }}>{pctBR(cmv.margemBrutaPct)}</span>
             </div>
 
             {/* O DETALHE DO CMV, DOBRADO.
@@ -707,7 +707,7 @@ export default function Relatorios({ diario, receitas, despesas, mes, setMes, ve
                       <CartesianGrid stroke={C.hair} vertical={false} />
                       <XAxis dataKey="mes" tick={{ fill: C.faint, fontSize: 11 }} axisLine={false} tickLine={false} />
                       <YAxis tick={{ fill: C.faint, fontSize: 11 }} axisLine={false} tickLine={false} unit="%" />
-                      <Tooltip contentStyle={tooltipModerno} formatter={(v) => [`${Number(v).toFixed(1)}%`, 'CMV']} />
+                      <Tooltip contentStyle={tooltipModerno} formatter={(v) => [pctBR(v), 'CMV']} />
                       <Line type="monotone" dataKey="pct" stroke={CHART_DESPESA} strokeWidth={2} dot={{ r: 4, fill: CHART_DESPESA, stroke: C.panel, strokeWidth: 2 }} activeDot={{ r: 6 }} />
                     </LineChart>
                   </ResponsiveContainer>
@@ -968,12 +968,12 @@ export default function Relatorios({ diario, receitas, despesas, mes, setMes, ve
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 10, marginBottom: 12 }}>
               <KPI titulo="Deve entrar" valor={brl(proximos30.entra)} cor={C.green} sub="vendas + fiado do dia 10" />
               <KPI titulo="Deve sair" valor={brl(proximos30.sai)} cor={C.amber} sub="contas + fixas" />
-              <KPI titulo="Sobra prevista" valor={brl(proximos30.sobra)} cor={proximos30.sobra >= 0 ? C.accent : C.red} sub="nos 30 dias" />
+              <KPI titulo="Sobra prevista" valor={brl(proximos30.sobra)} cor={proximos30.sobra >= 0 ? C.green : C.red} sub="nos 30 dias" />
             </div>
 
             {proximos30.nVencidas > 0 && (
               <div style={{ fontSize: 12.5, color: C.red, marginBottom: 10, lineHeight: 1.5 }}>
-                ⚠️ {proximos30.nVencidas} conta(s) já vencida(s), somando {brl(proximos30.vencidas)}. Isso está contado na saída — e é o
+                <Icone nome="alerta" style={{ marginRight: 5 }} />{proximos30.nVencidas} conta(s) já vencida(s), somando {brl(proximos30.vencidas)}. Isso está contado na saída — e é o
                 que tu paga primeiro.
               </div>
             )}
@@ -1034,7 +1034,7 @@ export default function Relatorios({ diario, receitas, despesas, mes, setMes, ve
         <div style={{ marginTop: 14, paddingTop: 12, borderTop: `1px solid ${C.hair}` }}>
           <div style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: '.08em', color: C.muted, fontWeight: 700, marginBottom: 2 }}>Contra {mesLabel(prevMes)}</div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 }}>
-            {[['Receita', totalRec, prev.rec, C.green, true], ['Despesa', totalDespMes, prev.desp, C.amber, false], ['Lucro', lucro, prev.lucro, lucro >= 0 ? C.accent : C.red, true]].map(([nome, atual, ant, cor, boa]) => (
+            {[['Receita', totalRec, prev.rec, C.green, true], ['Despesa', totalDespMes, prev.desp, C.amber, false], ['Lucro', lucro, prev.lucro, lucro >= 0 ? C.green : C.red, true]].map(([nome, atual, ant, cor, boa]) => (
               <div key={nome} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, background: C.panel2, borderRadius: 12, padding: '11px 14px' }}>
                 <span style={{ fontSize: 13, color: C.muted, fontWeight: 600, flexShrink: 0 }}>{nome}</span>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 10, minWidth: 0 }}>

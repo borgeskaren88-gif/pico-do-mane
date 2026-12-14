@@ -304,7 +304,7 @@ export default function VendasDoDia({ vendas = [], fichas = [], estoque = [], po
               <button key={v} onClick={() => setVisao(v)} style={{
                 border: `1px solid ${visao === v ? C.accent : C.line}`,
                 background: visao === v ? C.accent : 'transparent',
-                color: visao === v ? '#06101F' : C.muted,
+                color: visao === v ? C.onAccent : C.muted,
                 borderRadius: 999, padding: '7px 14px', fontSize: 13, fontWeight: 800, cursor: 'pointer',
               }}>{rot}</button>
             ))}

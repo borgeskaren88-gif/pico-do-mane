@@ -51,7 +51,7 @@ export default function QuemPegou({ valor, onChange, titulo = 'Quem pegou?', avi
             return (
               <button key={n} onClick={() => escolher(n)} style={{
                 border: `1px solid ${on ? C.accent : C.line}`, background: on ? C.accent : 'transparent',
-                color: on ? '#06101F' : C.muted, borderRadius: 999, padding: '7px 14px', fontSize: 13, fontWeight: 700, cursor: 'pointer',
+                color: on ? C.onAccent : C.muted, borderRadius: 999, padding: '7px 14px', fontSize: 13, fontWeight: 700, cursor: 'pointer',
               }}>{n}</button>
             );
           })}

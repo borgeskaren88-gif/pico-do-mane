@@ -71,7 +71,7 @@ export default function AgendaCalendario() {
 
         {gs && gs.configurado && !gs.conectado && (
           <a href="/api/google/auth" style={{ textDecoration: 'none' }}>
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, background: C.accent, color: '#06101F', borderRadius: 10, padding: '11px 18px', fontSize: 15, fontWeight: 700, cursor: 'pointer' }}>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, background: C.accent, color: C.onAccent, borderRadius: 10, padding: '11px 18px', fontSize: 15, fontWeight: 700, cursor: 'pointer' }}>
               Conectar meu Google Agenda
             </div>
           </a>

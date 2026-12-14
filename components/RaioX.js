@@ -1,7 +1,7 @@
 'use client';
 import React, { useMemo, useState } from 'react';
 import { C, Card, KPI, Empty, PageTitle, Select } from './ui';
-import { brl, num, ymOf, todayISO, mesLabel, FONTES_NAO_OPERACIONAL, DESPESA_NAO_OPERACIONAL } from '../lib/util';
+import { brl, num, ymOf, todayISO, mesLabel, FONTES_NAO_OPERACIONAL, DESPESA_NAO_OPERACIONAL, pctBR } from '../lib/util';
 import { custoDaFicha, custoDosSabores } from '../lib/estoque';
 import { cmvDoMes, lerCMV, estoqueNoMes } from '../lib/cmv';
 import { saiuSemVender } from '../lib/fechamento';
@@ -67,7 +67,7 @@ export default function RaioX({ receitas = [], despesas = [], cardapio = [], fic
   if (receita > 0 && despesa > receita) alertas.push({ cor: C.red, txt: `Despesas (${brl(despesa)}) maiores que a receita (${brl(receita)}) este mês.` });
   if (noPrejuizo.length > 0) alertas.push({ cor: C.red, txt: `${noPrejuizo.length} item(ns) do cardápio vendidos abaixo do custo — reveja preço ou receita em Estoque → Margem.` });
   if (margens.length > 0 && margemMedia < 40) alertas.push({ cor: C.amber, txt: `Margem média do cardápio baixa (${margemMedia.toFixed(0)}%). Num bar costuma ser saudável acima de 60–70%.` });
-  if (receita > 0 && outfl.perda > receita * 0.03) alertas.push({ cor: C.amber, txt: `Perdas/desperdício de ${brl(outfl.perda)} (${((outfl.perda / receita) * 100).toFixed(1)}% da receita) — vale investigar.` });
+  if (receita > 0 && outfl.perda > receita * 0.03) alertas.push({ cor: C.amber, txt: `Perdas/desperdício de ${brl(outfl.perda)} (${pctBR((outfl.perda / receita) * 100)} da receita) — vale investigar.` });
   if (receita > 0 && (outfl.cortesia + outfl.consumo) > receita * 0.05) alertas.push({ cor: C.amber, txt: `Cortesias + consumo da casa somam ${brl(outfl.cortesia + outfl.consumo)} este mês.` });
 
   // CMV do mês: o custo do ingrediente do que foi vendido. Fica aqui em cima
@@ -107,8 +107,8 @@ export default function RaioX({ receitas = [], despesas = [], cardapio = [], fic
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 14 }}>
             <KPI titulo="Receita" valor={brl(receita)} cor={C.green} />
             <KPI titulo="Despesa" valor={brl(despesa)} cor={C.red} />
-            <KPI titulo="Lucro operacional" valor={brl(lucro)} cor={lucro >= 0 ? C.accent : C.red} />
-            <KPI titulo="Saldo final" valor={brl(saldoFinal)} cor={saldoFinal >= 0 ? C.accent : C.red} sub="depois de invest./dívida" />
+            <KPI titulo="Lucro operacional" valor={brl(lucro)} cor={lucro >= 0 ? C.green : C.red} />
+            <KPI titulo="Saldo final" valor={brl(saldoFinal)} cor={saldoFinal >= 0 ? C.green : C.red} sub="depois de invest./dívida" />
           </div>
 
           <Card style={{ marginBottom: 12, padding: 14 }}>

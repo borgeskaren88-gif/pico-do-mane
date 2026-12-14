@@ -158,7 +158,7 @@ export default function CortesiaConsumo({ onFeito, estoque = [] }) {
           {[['', 'Tudo'], ...CATEGORIAS_SAIDA].map(([v, rot]) => (
             <button key={v || 'tudo'} data-filtro={v || 'tudo'} onClick={() => { setFiltroCat(v); setVerTudo(false); }} style={{
               border: `1px solid ${filtroCat === v ? C.accent : C.line}`, background: filtroCat === v ? C.accent : 'transparent',
-              color: filtroCat === v ? '#06101F' : C.muted, borderRadius: 999, padding: '6px 11px', fontSize: 12.5, fontWeight: 800, cursor: 'pointer',
+              color: filtroCat === v ? C.onAccent : C.muted, borderRadius: 999, padding: '6px 11px', fontSize: 12.5, fontWeight: 800, cursor: 'pointer',
             }}>{rot}</button>
           ))}
         </div>
@@ -201,7 +201,7 @@ export default function CortesiaConsumo({ onFeito, estoque = [] }) {
       <Field label="O que foi?">
         <div style={{ display: 'flex', gap: 6 }}>
           {MOTIVOS.map(([v, rot]) => (
-            <button key={v} onClick={() => setMotivo(v)} style={{ flex: 1, border: `1px solid ${motivo === v ? C.accent : C.line}`, background: motivo === v ? C.accent : 'transparent', color: motivo === v ? '#06101F' : C.muted, borderRadius: 9, padding: '9px 8px', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>{rot}</button>
+            <button key={v} onClick={() => setMotivo(v)} style={{ flex: 1, border: `1px solid ${motivo === v ? C.accent : C.line}`, background: motivo === v ? C.accent : 'transparent', color: motivo === v ? C.onAccent : C.muted, borderRadius: 9, padding: '9px 8px', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>{rot}</button>
           ))}
         </div>
       </Field>
@@ -214,7 +214,7 @@ export default function CortesiaConsumo({ onFeito, estoque = [] }) {
           {lista.length === 0 ? <Empty>Nenhum produto encontrado.</Empty> : lista.slice(0, 60).map((i) => (
             <button key={i.id} onClick={() => { setSelId(i.id); setSabor(''); setErro(''); }} style={{
               textAlign: 'left', border: `1px solid ${selId === i.id ? C.accent : C.line}`,
-              background: selId === i.id ? C.accent : C.panel, color: selId === i.id ? '#06101F' : C.text,
+              background: selId === i.id ? C.accent : C.panel, color: selId === i.id ? C.onAccent : C.text,
               borderRadius: 10, padding: '10px 12px', cursor: 'pointer', fontSize: 14, fontWeight: 700,
             }}>{i.nome}</button>
           ))}
@@ -236,7 +236,7 @@ export default function CortesiaConsumo({ onFeito, estoque = [] }) {
                   return (
                     <button key={nome} onClick={() => setSabor(on ? '' : nome)} style={{
                       border: `1px solid ${on ? C.accent : C.line}`, background: on ? C.accent : 'transparent',
-                      color: on ? '#06101F' : C.muted, borderRadius: 999, padding: '7px 13px', fontSize: 13, fontWeight: 700, cursor: 'pointer',
+                      color: on ? C.onAccent : C.muted, borderRadius: 999, padding: '7px 13px', fontSize: 13, fontWeight: 700, cursor: 'pointer',
                     }}>{nome}</button>
                   );
                 })}

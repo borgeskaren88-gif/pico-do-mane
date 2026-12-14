@@ -50,7 +50,7 @@ const faz = [
 
 const BOTAO_CRIAR = {
   display: 'inline-block', textDecoration: 'none',
-  background: 'var(--c-accent)', color: '#06101F',
+  background: 'var(--c-accent)', color: C.onAccent,
   fontWeight: 900, fontSize: 16, padding: '14px 30px', borderRadius: 999,
 };
 

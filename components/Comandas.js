@@ -1,7 +1,7 @@
 'use client';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { C, Card, Btn, Field, TextInput, NumInput, Select, Empty, PageTitle } from './ui';
-import { brl, num } from '../lib/util';
+import { C, Card, Btn, Field, TextInput, NumInput, Select, Empty, PageTitle, Icone } from './ui';
+import { brl, num, diaOperacional } from '../lib/util';
 import { gerarCupomPdf } from '../lib/cupomPdf';
 import { rotuloDoLugar, telefoneValido, telefoneBonito } from '../lib/comandas';
 
@@ -167,7 +167,7 @@ function TelaBalcao({ cardapio, clientes, onCobrar, onSair, busy, erro }) {
               <button key={f} onClick={() => setForma(f)} disabled={busy}
                 style={{ border: 'none', borderRadius: 999, padding: '11px 18px', fontSize: 15, fontWeight: 800, cursor: 'pointer',
                   background: forma === f ? C.accent : `color-mix(in srgb, ${C.accent} 10%, ${C.panel})`,
-                  color: forma === f ? '#06101F' : C.text }}>{f}</button>
+                  color: forma === f ? C.onAccent : C.text }}>{f}</button>
             ))}
           </div>
 
@@ -233,7 +233,7 @@ function ContadorPessoas({ valor, onChange, titulo, aviso }) {
           <button key={v} onClick={() => onChange(v)} style={{
             border: `1px solid ${n === v ? C.accent : C.line}`,
             background: n === v ? C.accent : 'transparent',
-            color: n === v ? '#06101F' : C.muted,
+            color: n === v ? C.onAccent : C.muted,
             borderRadius: 10, width: 42, height: 42, fontSize: 16, fontWeight: 800, cursor: 'pointer',
           }}>{v}</button>
         ))}
@@ -253,7 +253,7 @@ function ContadorPessoas({ valor, onChange, titulo, aviso }) {
             style={{
               width: 74, height: 42, boxSizing: 'border-box', textAlign: 'center',
               background: n > 8 ? C.accent : C.panel2,
-              color: n > 8 ? '#06101F' : C.text,
+              color: n > 8 ? C.onAccent : C.text,
               border: `1px solid ${n > 8 ? C.accent : C.line}`,
               borderRadius: 10, fontSize: 16, fontWeight: 800,
             }}
@@ -335,6 +335,38 @@ export default function Comandas({ papel = 'dona' }) {
   }, []);
 
   useEffect(() => { carregar(); }, [carregar]);
+
+  // O RELÓGIO DO MAPA. Mesa parada há tempo fica amarela (30 min sem pedir) e
+  // depois vermelha (1 hora) — o mesmo que os sistemas grandes fazem, pra
+  // quem passa pelo salão ver de longe qual mesa ninguém atende faz tempo.
+  const [agora, setAgora] = useState(() => Date.now());
+  useEffect(() => { const t = setInterval(() => setAgora(Date.now()), 30000); return () => clearInterval(t); }, []);
+
+  // AS RESERVAS DE HOJE QUE TÊM MESA GUARDADA. A mesa livre aparece roxa,
+  // com a hora e o nome, pra ninguém sentar outro grupo nela.
+  const [reservasHoje, setReservasHoje] = useState(new Map());
+  useEffect(() => {
+    let vivo = true;
+    const ler = async () => {
+      try {
+        const r = await fetch('/api/reservas', { cache: 'no-store' });
+        const j = await r.json();
+        if (!vivo || !j.ok) return;
+        const dia = diaOperacional();
+        const m = new Map();
+        for (const x of (j.reservas || [])) {
+          if (!x || x.data !== dia || !x.mesa) continue;
+          const k = String(x.mesa);
+          if (!m.has(k) || String(x.hora || '') < String(m.get(k).hora || '')) m.set(k, { hora: x.hora || '', nome: x.nome || '', pessoas: Number(x.pessoas) || 0 });
+        }
+        setReservasHoje(m);
+      } catch { /* sem rede: o mapa segue sem as reservas */ }
+    };
+    ler();
+    const t = setInterval(ler, 120000);
+    return () => { vivo = false; clearInterval(t); };
+  }, []);
+
   useEffect(() => { try { if (localStorage.getItem('picoos-ver-valores-mesa') === '0') setVerValores(false); } catch { /* ignora */ } }, []);
   const toggleValores = () => setVerValores((v) => { const nv = !v; try { localStorage.setItem('picoos-ver-valores-mesa', nv ? '1' : '0'); } catch { /* ignora */ } return nv; });
   // Atualiza sozinho de tempos em tempos, pra um garçom ver as mesas do outro.
@@ -711,7 +743,7 @@ export default function Comandas({ papel = 'dona' }) {
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                       {saborDe.sabores.map((s) => (
                         <button key={s.nome} onClick={() => { addItem(saborDe.id, s.nome); setSaborDe(null); }} disabled={busy}
-                          style={{ border: 'none', background: C.accent, color: '#06101F', borderRadius: 999, padding: '11px 18px', fontSize: 15, fontWeight: 800, cursor: 'pointer' }}>{s.nome}</button>
+                          style={{ border: 'none', background: C.accent, color: C.onAccent, borderRadius: 999, padding: '11px 18px', fontSize: 15, fontWeight: 800, cursor: 'pointer' }}>{s.nome}</button>
                       ))}
                     </div>
                     <button onClick={() => setSaborDe(null)} style={{ background: 'none', border: 'none', color: C.muted, cursor: 'pointer', fontSize: 13, fontWeight: 700, padding: '14px 0 0' }}>Cancelar</button>
@@ -784,7 +816,7 @@ export default function Comandas({ papel = 'dona' }) {
 
         <div style={{ position: 'sticky', bottom: 12, marginTop: 14 }}>
           <button onClick={() => { setPicker(false); setBusca(''); }}
-            style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, cursor: 'pointer', border: 'none', borderRadius: 14, padding: '14px 18px', background: C.accent, color: '#06101F', boxShadow: C.cardShadow }}>
+            style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, cursor: 'pointer', border: 'none', borderRadius: 14, padding: '14px 18px', background: C.accent, color: C.onAccent, boxShadow: C.cardShadow }}>
             <span style={{ fontSize: 15, fontWeight: 800 }}>Concluir</span>
             <span style={{ fontSize: 14, fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>{nItens} item{nItens === 1 ? '' : 's'} · {brl(total)}</span>
           </button>
@@ -951,7 +983,7 @@ export default function Comandas({ papel = 'dona' }) {
                 <button onClick={() => salvarInfos({ servico: !conta.servicoOn })} disabled={busy}
                   style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'none', border: 'none', cursor: 'pointer', padding: 0, color: C.muted, fontSize: 14 }}>
                   <span style={{ width: 20, height: 20, borderRadius: 6, flexShrink: 0, border: `2px solid ${conta.servicoOn ? C.accent : C.line}`, background: conta.servicoOn ? C.accent : 'transparent', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    {conta.servicoOn && <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#06101F" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 6.5" /></svg>}
+                    {conta.servicoOn && <svg width="12" height="12" viewBox="0 0 24 24" fill="none" style={{ stroke: C.onAccent }} strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 6.5" /></svg>}
                   </span>
                   Serviço (10%)
                 </button>
@@ -1008,7 +1040,7 @@ export default function Comandas({ papel = 'dona' }) {
                   </div>
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
                     {FORMAS_PARCIAL.map((f) => (
-                      <button key={f} onClick={() => setParcialForm((x) => ({ ...x, forma: f }))} style={{ border: `1px solid ${parcialForm.forma === f ? C.accent : C.line}`, background: parcialForm.forma === f ? C.accent : 'transparent', color: parcialForm.forma === f ? '#06101F' : C.muted, borderRadius: 999, padding: '7px 13px', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>{f}</button>
+                      <button key={f} onClick={() => setParcialForm((x) => ({ ...x, forma: f }))} style={{ border: `1px solid ${parcialForm.forma === f ? C.accent : C.line}`, background: parcialForm.forma === f ? C.accent : 'transparent', color: parcialForm.forma === f ? C.onAccent : C.muted, borderRadius: 999, padding: '7px 13px', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>{f}</button>
                     ))}
                   </div>
                   <div style={{ display: 'flex', gap: 8 }}>
@@ -1085,7 +1117,7 @@ export default function Comandas({ papel = 'dona' }) {
                   <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8 }}>Desconto</div>
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
                     {[0, 5, 10, 15].map((p) => (
-                      <button key={p} onClick={() => setDesc(p)} style={{ border: `1px solid ${descontoPct === p ? C.accent : C.line}`, background: descontoPct === p ? C.accent : 'transparent', color: descontoPct === p ? '#06101F' : C.muted, borderRadius: 999, padding: '7px 13px', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>{p === 0 ? 'Sem' : p + '%'}</button>
+                      <button key={p} onClick={() => setDesc(p)} style={{ border: `1px solid ${descontoPct === p ? C.accent : C.line}`, background: descontoPct === p ? C.accent : 'transparent', color: descontoPct === p ? C.onAccent : C.muted, borderRadius: 999, padding: '7px 13px', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>{p === 0 ? 'Sem' : p + '%'}</button>
                     ))}
                     <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginLeft: 2 }}>
                       <div style={{ width: 62 }}><NumInput value={descontoPct ? String(descontoPct) : ''} onChange={(v) => setDesc(num(v))} placeholder="outro" /></div>
@@ -1155,7 +1187,7 @@ export default function Comandas({ papel = 'dona' }) {
                       )}
                     </Field>
                     <div style={{ fontSize: 11, color: C.amber, marginTop: 6 }}>{brl(fiadoVal)} vai pra lista de Fiados (não entra no caixa até você marcar “Recebi”).</div>
-                    {precisaNome && <div style={{ fontSize: 12, color: C.red, fontWeight: 700, marginTop: 6 }}>⚠️ Escreva o nome de quem ficou devendo pra poder fechar no fiado.</div>}
+                    {precisaNome && <div style={{ fontSize: 12, color: C.red, fontWeight: 700, marginTop: 6 }}><Icone nome="alerta" style={{ marginRight: 5 }} />Escreva o nome de quem ficou devendo pra poder fechar no fiado.</div>}
                   </div>
                 )}
                 <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
@@ -1216,7 +1248,7 @@ export default function Comandas({ papel = 'dona' }) {
             </button>
           )}
           <button onClick={() => { setBalcao(true); setRecibo(null); setErro(''); }}
-            style={{ border: 'none', background: C.accent, color: '#06101F', borderRadius: 12, padding: '10px 16px', fontSize: 14.5, fontWeight: 800, cursor: 'pointer' }}>
+            style={{ border: 'none', background: C.accent, color: C.onAccent, borderRadius: 12, padding: '10px 16px', fontSize: 14.5, fontWeight: 800, cursor: 'pointer' }}>
             Balcão
           </button>
         </div>
@@ -1318,12 +1350,12 @@ export default function Comandas({ papel = 'dona' }) {
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 10 }}>
                 {lista.map((c) => (
                   <button key={c.id} data-pulseira={c.mesa} onClick={() => setSelId(c.id)} disabled={busy}
-                    style={{ cursor: 'pointer', borderRadius: 18, padding: '14px 12px', minHeight: 104, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 3, border: 'none', background: C.accent, boxShadow: C.cardShadow, color: '#06101F' }}>
-                    <span style={{ fontSize: 9, fontWeight: 800, letterSpacing: '.1em', textTransform: 'uppercase', color: 'rgba(6,16,31,0.62)' }}>Pulseira</span>
+                    style={{ cursor: 'pointer', borderRadius: 18, padding: '14px 12px', minHeight: 104, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 3, border: 'none', background: C.accent, boxShadow: C.cardShadow, color: C.onAccent }}>
+                    <span style={{ fontSize: 9, fontWeight: 800, letterSpacing: '.1em', textTransform: 'uppercase', color: `color-mix(in srgb, ${C.onAccent} 72%, transparent)` }}>Pulseira</span>
                     <span style={{ fontSize: 24, fontWeight: 800, lineHeight: 1 }}>{c.mesa}</span>
                     {c.nome && <span style={{ fontSize: 12, fontWeight: 700, maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.nome}</span>}
                     <span style={{ fontSize: 14, fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>{verValores ? brl(contaDe(c).total) : 'R$ •••'}</span>
-                    {c.pessoas > 0 && <span style={{ fontSize: 9, fontWeight: 700, color: 'rgba(6,16,31,0.62)' }}>{c.pessoas} pessoa{c.pessoas === 1 ? '' : 's'}</span>}
+                    {c.pessoas > 0 && <span style={{ fontSize: 9, fontWeight: 700, color: `color-mix(in srgb, ${C.onAccent} 72%, transparent)` }}>{c.pessoas} pessoa{c.pessoas === 1 ? '' : 's'}</span>}
                   </button>
                 ))}
               </div>
@@ -1331,35 +1363,70 @@ export default function Comandas({ papel = 'dona' }) {
           </div>
         );
       })() : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(104px, 1fr))', gap: 10 }}>
+        <>
+        <div data-mapa-mesas style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(104px, 1fr))', gap: '14px 10px', paddingTop: 6 }}>
           {numeros.map((m) => {
             const c = abertasPorMesa.get(m);
             const ocupada = !!c;
             const total = ocupada ? contaDe(c).total : 0;
-            const escuroSobreAzul = 'rgba(6,16,31,0.62)';
+            const escuroSobreAzul = `color-mix(in srgb, ${C.onAccent} 72%, transparent)`;
+            // Quanto tempo sem pedir. Comanda antiga (de antes de o app
+            // guardar a hora do pedido) que já tem item não entra: sem a hora
+            // de verdade, pintar de vermelho seria chute.
+            const minDe = (iso) => { const t = Date.parse(iso || ''); return Number.isFinite(t) ? Math.max(0, Math.floor((agora - t) / 60000)) : null; };
+            const parado = !ocupada ? null : c.pedidoEm ? minDe(c.pedidoEm) : ((c.itens || []).length === 0 ? minDe(c.abertaEm) : null);
+            const aberta = ocupada ? minDe(c.abertaEm) : null;
+            const nivel = parado == null ? '' : parado >= 60 ? 'vermelho' : parado >= 30 ? 'amarelo' : '';
+            const reserva = !ocupada ? reservasHoje.get(m) : null;
             return (
-              <button key={m} onClick={() => (ocupada ? setSelId(c.id) : tocarMesa(m))} disabled={busy}
+              <button key={m} data-mesa={m} data-parado={nivel || undefined} data-reservada={reserva ? '1' : undefined}
+                onClick={() => (ocupada ? setSelId(c.id) : tocarMesa(m))} disabled={busy}
                 style={{
-                  cursor: 'pointer', borderRadius: 18, padding: ocupada ? '14px 10px 12px' : '16px 10px', minHeight: 104,
+                  position: 'relative', cursor: 'pointer', borderRadius: 18, padding: ocupada ? '12px 8px 11px' : '14px 8px', minHeight: 104, minWidth: 0,
                   display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 3,
-                  border: ocupada ? 'none' : `1px solid color-mix(in srgb, ${C.accent} 16%, ${C.panel})`,
-                  background: ocupada ? C.accent : `color-mix(in srgb, ${C.accent} 7%, ${C.panel})`,
+                  border: ocupada ? 'none' : reserva ? `1px solid color-mix(in srgb, ${C.roxo} 50%, ${C.panel})` : `1px solid ${C.line}`,
+                  background: ocupada ? C.accent : reserva ? `color-mix(in srgb, ${C.roxo} 10%, ${C.panel})` : C.panel,
                   boxShadow: ocupada ? C.cardShadow : 'none',
-                  color: ocupada ? '#06101F' : C.text,
+                  outline: nivel === 'vermelho' ? `3px solid ${C.red}` : nivel === 'amarelo' ? `3px solid ${C.amber}` : 'none',
+                  outlineOffset: 2,
+                  color: ocupada ? C.onAccent : C.text,
                   transition: 'transform .08s ease',
                 }}>
-                <span style={{ fontSize: 9, fontWeight: 800, letterSpacing: '.1em', textTransform: 'uppercase', color: ocupada ? escuroSobreAzul : C.faint }}>
-                  {ocupada ? 'Ocupada' : 'Livre'}
+                <span style={{ fontSize: 9, fontWeight: 800, letterSpacing: '.1em', textTransform: 'uppercase', color: ocupada ? escuroSobreAzul : reserva ? C.roxo : C.faint }}>
+                  {ocupada ? 'Ocupada' : reserva ? 'Reservada' : 'Livre'}
                 </span>
-                <span style={{ fontSize: 21, fontWeight: 800, lineHeight: 1, color: ocupada ? '#06101F' : C.accent }}>{m}</span>
-                {!ocupada && <span style={{ fontSize: 10, fontWeight: 700, color: C.faint, letterSpacing: '.02em' }}>toque p/ abrir</span>}
+                <span style={{ fontSize: 21, fontWeight: 800, lineHeight: 1, color: ocupada ? C.onAccent : C.text }}>{m}</span>
+                {!ocupada && !reserva && <span style={{ fontSize: 10, fontWeight: 700, color: C.faint, letterSpacing: '.02em' }}>toque p/ abrir</span>}
+                {!ocupada && reserva && (
+                  <span style={{ fontSize: 10.5, fontWeight: 700, color: C.roxo, maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {reserva.hora ? `${reserva.hora} · ` : ''}{reserva.nome}
+                  </span>
+                )}
                 {ocupada && c.nome && <span style={{ fontSize: 11, fontWeight: 600, maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: escuroSobreAzul }}>{c.nome}</span>}
                 {ocupada && <span style={{ fontSize: 14, fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>{verValores ? brl(total) : 'R$ •••'}</span>}
-                {ocupada && c.pessoas > 0 && <span style={{ fontSize: 9, fontWeight: 700, color: escuroSobreAzul }}>{c.pessoas} pessoa{c.pessoas === 1 ? '' : 's'}</span>}
+                {ocupada && (c.pessoas > 0 || aberta != null) && (
+                  <span style={{ fontSize: 9.5, fontWeight: 700, color: escuroSobreAzul, whiteSpace: 'nowrap' }}>
+                    {[c.pessoas > 0 ? `${c.pessoas} pessoa${c.pessoas === 1 ? '' : 's'}` : '', aberta != null ? duracao(aberta) : ''].filter(Boolean).join(' · ')}
+                  </span>
+                )}
+                {/* A etiqueta do tempo parado fica pendurada na borda de cima,
+                    por fora do texto da mesa: de longe se vê a cor, de perto
+                    se lê quanto tempo. */}
+                {ocupada && nivel && (
+                  <span style={{ position: 'absolute', top: -9, left: '50%', transform: 'translateX(-50%)', fontSize: 9.5, fontWeight: 900, letterSpacing: '.03em', borderRadius: 999, padding: '2px 8px', background: nivel === 'vermelho' ? C.red : C.amber, color: nivel === 'vermelho' ? '#FFFFFF' : '#06101F', whiteSpace: 'nowrap', boxShadow: '0 1px 3px rgba(0,0,0,.18)' }}>
+                    {duracao(parado)} sem pedir
+                  </span>
+                )}
               </button>
             );
           })}
         </div>
+        <div data-legenda-mesas style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 14px', marginTop: 12, fontSize: 11.5, color: C.muted }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><i style={{ width: 10, height: 10, borderRadius: 3, outline: `2px solid ${C.amber}`, outlineOffset: 1, display: 'inline-block' }} />30 min sem pedir</span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><i style={{ width: 10, height: 10, borderRadius: 3, outline: `2px solid ${C.red}`, outlineOffset: 1, display: 'inline-block' }} />1 hora sem pedir</span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><i style={{ width: 10, height: 10, borderRadius: 3, background: `color-mix(in srgb, ${C.roxo} 25%, ${C.panel})`, border: `1px solid ${C.roxo}`, display: 'inline-block' }} />reservada hoje</span>
+        </div>
+        </>
       )}
 
       {papel === 'dona' && (
@@ -1390,6 +1457,13 @@ export default function Comandas({ papel = 'dona' }) {
       )}
     </div>
   );
+}
+
+// 25 min · 1h05 · 2h40: curto, pra caber no quadradinho da mesa.
+function duracao(min) {
+  const m = Math.max(0, Math.floor(Number(min) || 0));
+  if (m < 60) return `${m} min`;
+  return `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}`;
 }
 
 const estBtn = { width: 30, height: 30, borderRadius: 8, border: `1px solid var(--c-line)`, background: 'transparent', color: 'var(--c-text)', fontSize: 18, fontWeight: 800, cursor: 'pointer', lineHeight: 1 };

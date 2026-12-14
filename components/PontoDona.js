@@ -373,7 +373,7 @@ export default function PontoDona() {
 
               {/* PAGAR: a chave PIX de cada um à mão, pra copiar e colar no banco. */}
               <div style={{ marginTop: 8 }}>
-                <button data-pagar={p.chave} onClick={() => abrirPagar(p)} style={{ background: pagando === p.chave ? C.accent : 'transparent', color: pagando === p.chave ? '#06101F' : C.accent, border: `1px solid ${C.accent}`, borderRadius: 9, padding: '6px 16px', fontSize: 13, fontWeight: 800, cursor: 'pointer' }}>
+                <button data-pagar={p.chave} onClick={() => abrirPagar(p)} style={{ background: pagando === p.chave ? C.accent : 'transparent', color: pagando === p.chave ? C.onAccent : C.accent, border: `1px solid ${C.accent}`, borderRadius: 9, padding: '6px 16px', fontSize: 13, fontWeight: 800, cursor: 'pointer' }}>
                   {pagando === p.chave ? 'Fechar' : 'Pagar'}
                 </button>
               </div>
@@ -390,7 +390,7 @@ export default function PontoDona() {
                     )}
                     {guardada && !editandoPix ? (
                       <>
-                        <button data-copiar-pix onClick={() => copiarTexto(guardada.chave, 'Chave PIX')} style={{ display: 'block', width: '100%', textAlign: 'left', background: C.accent, border: 'none', borderRadius: 9, padding: '10px 12px', color: '#06101F', cursor: 'pointer' }}>
+                        <button data-copiar-pix onClick={() => copiarTexto(guardada.chave, 'Chave PIX')} style={{ display: 'block', width: '100%', textAlign: 'left', background: C.accent, border: 'none', borderRadius: 9, padding: '10px 12px', color: C.onAccent, cursor: 'pointer' }}>
                           <span style={{ fontSize: 11.5, fontWeight: 700, display: 'block', opacity: 0.8 }}>Chave PIX (toca pra copiar)</span>
                           <b data-pix-chave style={{ fontSize: 16, overflowWrap: 'anywhere' }}>{guardada.chave}</b>
                         </button>
@@ -491,7 +491,7 @@ export default function PontoDona() {
         </Card>
       )}
 
-      <KPI titulo={fech > 1 ? "Horas na folha" : "Horas no mês"} valor={fmtHoras(totalHoras)} cor={C.accent} sub={`${pessoas.length} pessoa(s)`} />
+      <KPI titulo={fech > 1 ? "Horas na folha" : "Horas no mês"} valor={fmtHoras(totalHoras)} sub={`${pessoas.length} pessoa(s)`} />
 
       {/* Configurar a jornada esperada de cada setor */}
       <div style={{ margin: '14px 0' }}>
@@ -546,7 +546,7 @@ export default function PontoDona() {
                     {DIAS.map(([d, dr]) => {
                       const on = j.dias.includes(d);
                       return (
-                        <button key={d} onClick={() => toggleDia(k, d)} style={{ border: `1px solid ${on ? C.accent : C.line}`, background: on ? C.accent : 'transparent', color: on ? '#06101F' : C.muted, borderRadius: 999, padding: '7px 11px', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>{dr}</button>
+                        <button key={d} onClick={() => toggleDia(k, d)} style={{ border: `1px solid ${on ? C.accent : C.line}`, background: on ? C.accent : 'transparent', color: on ? C.onAccent : C.muted, borderRadius: 999, padding: '7px 11px', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>{dr}</button>
                       );
                     })}
                   </div>
@@ -633,7 +633,7 @@ export default function PontoDona() {
                         não bateu), mas não na jornada lá em cima: quem vem um
                         dia só não tem escala. */}
                     {[...SETORES, ['extra', 'Extra']].map(([k, rot]) => (
-                      <button key={k} onClick={() => setLancSetor(k)} style={{ flex: 1, border: `1px solid ${lanc.setor === k ? C.accent : C.line}`, background: lanc.setor === k ? C.accent : 'transparent', color: lanc.setor === k ? '#06101F' : C.muted, borderRadius: 9, padding: '9px 8px', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>{rot}</button>
+                      <button key={k} onClick={() => setLancSetor(k)} style={{ flex: 1, border: `1px solid ${lanc.setor === k ? C.accent : C.line}`, background: lanc.setor === k ? C.accent : 'transparent', color: lanc.setor === k ? C.onAccent : C.muted, borderRadius: 9, padding: '9px 8px', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>{rot}</button>
                     ))}
                   </div>
                 </div>
@@ -683,7 +683,7 @@ export default function PontoDona() {
           <button key={m} onClick={() => setYm(m)} style={{
             border: `1px solid ${ym === m ? C.accent : C.line}`,
             background: ym === m ? C.accent : 'transparent',
-            color: ym === m ? '#06101F' : C.muted,
+            color: ym === m ? C.onAccent : C.muted,
             borderRadius: 999, padding: '6px 12px', fontSize: 12, fontWeight: 800, cursor: 'pointer',
           }}>{mesLabel(m)}{rotuloDoPeriodo(m, fech) ? <span style={{ display: 'block', fontSize: 10, fontWeight: 600, opacity: 0.8 }}>{rotuloDoPeriodo(m, fech)}</span> : null}</button>
         ))}

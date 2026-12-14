@@ -1,7 +1,7 @@
 'use client';
 import React, { useMemo, useState, useEffect } from 'react';
-import { C, Card, Btn, Field, TextInput, NumInput, Select, Empty, PageTitle, Label } from './ui';
-import { brl, num, todayISO, ymOf, uid } from '../lib/util';
+import { C, Card, Btn, Field, TextInput, NumInput, Select, Empty, PageTitle, Label, Icone } from './ui';
+import { brl, num, todayISO, ymOf, uid, pctBR } from '../lib/util';
 import { custoDaFicha, custoDosSabores, tamanhoQueResolve, comprasComCustoEstranho, ingredientesDoSabor } from '../lib/estoque';
 import { CMV_BOM, CMV_ATENCAO, estoqueNoMes} from '../lib/cmv';
 import { rateioDoMes, mesFechadoAnterior } from '../lib/rateio';
@@ -276,7 +276,7 @@ export default function PrecoCerto({ cardapio = [], fichas = [], estoque = [], c
               borderRadius: 999, padding: '7px 14px', fontSize: 12.5, fontWeight: 800, cursor: 'pointer',
               border: `1px solid ${modo === v ? C.accent : C.line}`,
               background: modo === v ? C.accent : 'transparent',
-              color: modo === v ? '#06101F' : C.muted,
+              color: modo === v ? C.onAccent : C.muted,
             }}>{rot}</button>
           ))}
         </div>
@@ -288,14 +288,14 @@ export default function PrecoCerto({ cardapio = [], fichas = [], estoque = [], c
             </Field>
             {custo.motivo === 'sem-ficha' && (
               <div style={{ fontSize: 12.5, color: C.amber, lineHeight: 1.5, marginBottom: 10 }}>
-                ⚠️ <b>{item && item.nome}</b> não tem ficha técnica, então o sistema não sabe quanto ele custa.
+                <Icone nome="alerta" style={{ marginRight: 5 }} /><b>{item && item.nome}</b> não tem ficha técnica, então o sistema não sabe quanto ele custa.
                 Monta a ficha em <b style={{ color: C.text }}>Abastecimento → Estoque → Fichas técnicas</b>, ou usa
                 aqui o <b style={{ color: C.text }}>Calcular do zero</b>.
               </div>
             )}
             {custo.motivo === 'sem-custo' && (
               <div style={{ fontSize: 12.5, color: C.amber, lineHeight: 1.5, marginBottom: 10 }}>
-                ⚠️ A ficha existe, mas os ingredientes dela estão <b>sem custo cadastrado</b> no estoque. Põe o custo
+                <Icone nome="alerta" style={{ marginRight: 5 }} />A ficha existe, mas os ingredientes dela estão <b>sem custo cadastrado</b> no estoque. Põe o custo
                 deles que o número aparece aqui.
               </div>
             )}
@@ -577,7 +577,7 @@ export default function PrecoCerto({ cardapio = [], fichas = [], estoque = [], c
               <div style={{ fontSize: 12, fontWeight: 800, color: C.muted, marginBottom: 8 }}>Pra onde vai cada R$ 1,00 que entra</div>
               <div style={{ display: 'flex', height: 16, borderRadius: 8, overflow: 'hidden', background: C.panel2 }}>
                 {fatias.map(([nome, v, cor]) => (
-                  <div key={nome} title={`${nome}: ${v.toFixed(1)}%`} style={{ width: `${v}%`, background: cor }} />
+                  <div key={nome} title={`${nome}: ${pctBR(v)}`} style={{ width: `${v}%`, background: cor }} />
                 ))}
               </div>
               <div style={{ marginTop: 10 }}>

@@ -158,7 +158,7 @@ export default function MetaMes({ metas, receitas = [], realizado = 0, oculto = 
               <button key={d} onClick={() => alternar(d)} title={NOMES[d]} aria-label={NOMES[d]} aria-pressed={on}
                 style={{
                   flex: 1, padding: '9px 0', borderRadius: 9, cursor: 'pointer', fontSize: 13, fontWeight: 800,
-                  background: on ? C.accent : 'transparent', color: on ? '#06101F' : C.muted,
+                  background: on ? C.accent : 'transparent', color: on ? C.onAccent : C.muted,
                   border: `1px solid ${on ? C.accent : C.line}`,
                 }}>{rot}</button>
             );

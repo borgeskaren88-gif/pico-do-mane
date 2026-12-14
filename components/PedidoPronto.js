@@ -1,6 +1,7 @@
 'use client';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { C, Card, Btn, Empty } from './ui';
+import { createPortal } from 'react-dom';
+import { C, Card, Btn, Empty, Icone } from './ui';
 import { minhaChavePush } from '../lib/pushClient';
 
 // "HOJE AQUI FICAMOS GRITANDO."
@@ -36,6 +37,8 @@ import { minhaChavePush } from '../lib/pushClient';
 // numa noite de seis horas dá uns 40 MB por mês de leitura — cabe, e é o preço
 // de o aviso valer pra quem não ligou as notificações.
 const POLL_MS = 10000;
+// Fora da vista, mas lido por quem lê a tela (e achado pelo texto).
+const SO_LEITOR = { position: 'absolute', width: 1, height: 1, padding: 0, margin: -1, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap', border: 0 };
 const VISTOS = 'pdm_prontosVistos';
 
 // Um bipe curto, feito na hora — sem arquivo pra baixar. No iPhone o som só sai
@@ -90,6 +93,33 @@ export default function PedidoPronto() {
   const [msg, setMsg] = useState('');
   const chavePush = useRef('');
   const primeiraVolta = useRef(true);
+
+  // O LUGAR NA BARRA DE CIMA.
+  //
+  // A pastilha ocupava uma linha inteira em toda tela, no celular. Quem tem
+  // barra de cima (o celular da dona e da gerente, a tela da equipe) deixa um
+  // <div id="pp-slot"> nela, e o botão mora ali — um ícone do tamanho dos
+  // vizinhos. Quando essa barra some (computador, com o menu fixo do lado), o
+  // botão volta pra pastilha de sempre, porque em lugar nenhum ele não pode
+  // ficar: "sumiu de tudo" já aconteceu uma vez.
+  //
+  // O botão vai SEMPRE pro lugar quando ele existe, mesmo escondido. Só assim o
+  // ResizeObserver percebe a barra aparecendo e sumindo (um lugar vazio tem
+  // tamanho zero nos dois casos, e aí ninguém avisa nada).
+  const [slot, setSlot] = useState(null);
+  const [slotVisivel, setSlotVisivel] = useState(false);
+  useEffect(() => {
+    const el = document.getElementById('pp-slot');
+    if (!el) return undefined;
+    setSlot(el);
+    const ver = () => setSlotVisivel(el.getClientRects().length > 0 && el.offsetWidth > 0);
+    ver();
+    let ro;
+    if (typeof ResizeObserver !== 'undefined') { ro = new ResizeObserver(ver); ro.observe(el); }
+    window.addEventListener('resize', ver);
+    const t = setTimeout(ver, 50);
+    return () => { if (ro) ro.disconnect(); window.removeEventListener('resize', ver); clearTimeout(t); };
+  }, []);
 
   useEffect(() => { minhaChavePush().then((c) => { chavePush.current = c; }); }, []);
 
@@ -168,7 +198,7 @@ export default function PedidoPronto() {
       {prontos.map((x) => (
         <Card key={x.id} style={{ marginBottom: 10, padding: '12px 14px', borderColor: C.green, background: `color-mix(in srgb, ${C.green} 10%, ${C.panel})` }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <span style={{ fontSize: 22 }}>🍽️</span>
+            <span style={{ color: C.green, display: 'flex' }}><Icone nome="prato" tam={24} /></span>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: 16, fontWeight: 900 }}>{x.pulseira ? 'Pulseira' : 'Mesa'} {x.mesa} pronta</div>
               <div style={{ fontSize: 12, color: C.muted, marginTop: 1 }}>{quando(x.ts)}</div>
@@ -178,15 +208,31 @@ export default function PedidoPronto() {
         </Card>
       ))}
 
-      {/* A PASTILHA. Pequena, encostada na direita, em toda tela. */}
-      {!abrindo ? (
+      {/* O ÍCONE NA BARRA DE CIMA (quando ela existe). O texto "Pedido
+          pronto" fica no botão, só que fora da vista: é o que o leitor de tela
+          fala e o que o dedo da gente procura no teste. */}
+      {slot && createPortal(
+        <button onClick={() => { setAbrindo((a) => !a); setMsg(''); try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch { /* ignora */ } }}
+          data-pronto-topo title="Avisar que um pedido está pronto" aria-pressed={abrindo}
+          style={{ position: 'relative', background: abrindo ? C.accent : 'transparent', border: `1px solid ${abrindo ? C.accent : C.line}`, color: abrindo ? C.onAccent : C.accent, borderRadius: 10, padding: '7px 9px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+          <Icone nome="prato" tam={20} />
+          <span style={SO_LEITOR}>Pedido pronto</span>
+          {prontos.length > 0 && (
+            <span style={{ position: 'absolute', top: -5, right: -5, minWidth: 17, height: 17, borderRadius: 999, padding: '0 4px', boxSizing: 'border-box', background: C.green, color: '#052014', fontSize: 10.5, fontWeight: 900, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{prontos.length}</span>
+          )}
+        </button>,
+        slot,
+      )}
+
+      {/* A PASTILHA. Só quando não tem barra de cima pra morar (computador). */}
+      {!abrindo ? (!slotVisivel && (
         <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 12 }}>
           <button onClick={() => { setAbrindo(true); setMsg(''); }}
-            style={{ border: `1px solid color-mix(in srgb, ${C.accent} 35%, ${C.panel})`, background: `color-mix(in srgb, ${C.accent} 8%, ${C.panel})`, color: C.accent, borderRadius: 999, padding: '7px 14px', fontSize: 13, fontWeight: 800, cursor: 'pointer' }}>
-            🍽️ Pedido pronto
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, border: `1px solid color-mix(in srgb, ${C.accent} 35%, ${C.panel})`, background: `color-mix(in srgb, ${C.accent} 8%, ${C.panel})`, color: C.accent, borderRadius: 999, padding: '7px 14px', fontSize: 13, fontWeight: 800, cursor: 'pointer' }}>
+            <Icone nome="prato" tam={16} />Pedido pronto
           </button>
         </div>
-      ) : (
+      )) : (
         <Card style={{ marginBottom: 14, padding: 14, borderColor: C.accent }}>
           <div style={{ fontSize: 15, fontWeight: 900, marginBottom: 2 }}>{pulseira ? 'Qual pulseira saiu?' : 'Qual mesa saiu?'}</div>
           <div style={{ fontSize: 12, color: C.muted, marginBottom: 12 }}>Todo mundo recebe o aviso, menos tu que está apertando.</div>
@@ -194,7 +240,7 @@ export default function PedidoPronto() {
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
               {mesas.map((m) => (
                 <button key={m} onClick={() => avisar(m)} disabled={busy}
-                  style={{ border: 'none', background: C.accent, color: '#06101F', borderRadius: 999, minWidth: 52, padding: '12px 16px', fontSize: 17, fontWeight: 900, cursor: 'pointer' }}>
+                  style={{ border: 'none', background: C.accent, color: C.onAccent, borderRadius: 999, minWidth: 52, padding: '12px 16px', fontSize: 17, fontWeight: 900, cursor: 'pointer' }}>
                   {m}
                 </button>
               ))}

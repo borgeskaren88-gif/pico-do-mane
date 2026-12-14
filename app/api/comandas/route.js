@@ -930,6 +930,9 @@ export async function POST(request) {
       const m = montarItem(await lerCardapio(sb), body);
       if (m.erro) return NextResponse.json({ ok: false, erro: m.erro }, { status: m.status });
       porNaLista(c.itens, m);
+      // A HORA DO ÚLTIMO PEDIDO. É o que o mapa de mesas usa pra pintar a
+      // mesa que está há tempo sem pedir nada (amarela, depois vermelha).
+      c.pedidoEm = new Date().toISOString();
       await gravarComanda(sb, c);
       return NextResponse.json({ ok: true, comanda: c });
     }
@@ -937,6 +940,9 @@ export async function POST(request) {
     if (acao === 'setQtd') {
       const itemId = txt(body?.itemId, 40);
       const qtd = Math.max(0, Math.floor(Number(body?.qtd) || 0));
+      // Aumentar a quantidade ("mais um chopp") também é pedido novo.
+      const antes = c.itens.find((it) => it.id === itemId);
+      if (antes && qtd > (Number(antes.qtd) || 0)) c.pedidoEm = new Date().toISOString();
       c.itens = qtd <= 0 ? c.itens.filter((it) => it.id !== itemId) : c.itens.map((it) => (it.id === itemId ? { ...it, qtd } : it));
       await gravarComanda(sb, c);
       return NextResponse.json({ ok: true, comanda: c });

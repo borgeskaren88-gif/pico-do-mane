@@ -116,7 +116,7 @@ export default function Previsao({ vendas = [], cardapio = [], fichas = [], esto
       <style>{`
         .pv-pills{display:flex;gap:7px;overflow-x:auto;padding:2px 0 8px;-webkit-overflow-scrolling:touch}
         .pv-pill{flex:0 0 auto;border:1px solid ${C.line};background:transparent;color:${C.muted};border-radius:8px;padding:7px 13px;font-size:12.5px;font-weight:700;cursor:pointer;white-space:nowrap;transition:all .15s}
-        .pv-pill.on{background:${C.accent};color:#06101F;border-color:${C.accent}}
+        .pv-pill.on{background:${C.accent};color:${C.onAccent};border-color:${C.accent}}
         .pv-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:9px;margin-bottom:14px}
         .pv-card{background:${C.panel};border:1px solid ${C.cardBorder};border-radius:14px;padding:16px}
         .pv-row{display:flex;align-items:center;gap:12px;padding:11px 2px;border-top:1px solid ${C.hair}}

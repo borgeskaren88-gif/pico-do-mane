@@ -58,7 +58,7 @@ export default function Clientes({ dados = [], onChange, vendas = [], onSalvar, 
         </div>
         <button onClick={() => set('bloquear')(!novo.bloquear)} style={{ display: 'flex', alignItems: 'center', gap: 10, background: 'none', border: 'none', cursor: 'pointer', padding: '2px 0 12px', color: C.text }}>
           <span style={{ width: 22, height: 22, borderRadius: 6, flexShrink: 0, border: `2px solid ${novo.bloquear ? C.accent : C.line}`, background: novo.bloquear ? C.accent : 'transparent', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            {novo.bloquear && <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#06101F" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 6.5" /></svg>}
+            {novo.bloquear && <svg width="13" height="13" viewBox="0 0 24 24" fill="none" style={{ stroke: C.onAccent }} strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 6.5" /></svg>}
           </span>
           <span style={{ fontSize: 14, fontWeight: 600, textAlign: 'left' }}>Bloquear novos fiados ao atingir o limite</span>
         </button>

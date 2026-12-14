@@ -561,7 +561,7 @@ export default function Backup({ all, restore, negocio = '' }) {
       <Card style={{ marginBottom: 14 }}>
         <div style={{ fontWeight: 700, marginBottom: 8 }}>Restaurar backup</div>
         <div style={{ fontSize: 13, color: C.muted, marginBottom: 12 }}>O jeito fácil: escolha o arquivo <b>.json</b> do backup. Atenção: substitui os dados atuais.</div>
-        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, background: C.accent, color: '#06101F', borderRadius: 10, padding: '11px 18px', fontSize: 15, fontWeight: 700, cursor: 'pointer' }}>
+        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, background: C.accent, color: C.onAccent, borderRadius: 10, padding: '11px 18px', fontSize: 15, fontWeight: 700, cursor: 'pointer' }}>
           Escolher arquivo de backup
           <input type="file" accept=".json,application/json" onChange={escolherArquivo} style={{ display: 'none' }} />
         </label>

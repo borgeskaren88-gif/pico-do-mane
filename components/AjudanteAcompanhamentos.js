@@ -161,7 +161,7 @@ export default function AjudanteAcompanhamentos({ cardapio = [], estoque = [], f
                         borderRadius: 999, padding: '7px 13px', fontSize: 12.5, fontWeight: 800, cursor: 'pointer',
                         border: `1px solid ${modo === v ? C.accent : C.line}`,
                         background: modo === v ? C.accent : 'transparent',
-                        color: modo === v ? '#06101F' : C.muted,
+                        color: modo === v ? C.onAccent : C.muted,
                       }}>{rot}</button>
                     ))}
                   </div>
