@@ -27,7 +27,6 @@ import ListaCompras from './ListaCompras';
 import Lancamentos from './Lancamentos';
 import Compras from './Compras';
 import ContasPagar from './ContasPagar';
-import ControleDoses from './ControleDoses';
 import Cotacoes from './Cotacoes';
 import Relatorios from './Relatorios';
 import TetoMEI from './TetoMEI';
@@ -727,7 +726,7 @@ export default function Dashboard() {
 
   const tabs = [
     ['darci', 'Darci'], ['brain', 'Brain'], ['hoje', 'Dashboard'], ['aovivo', 'Bar ao vivo'], ['diario', 'Log Operacional'], ['financas', 'Finanças'],
-    ['abastecimento', 'Abastecimento'], ['previsao', 'Previsão'], ['garrafas', 'Controle'],
+    ['abastecimento', 'Abastecimento'], ['previsao', 'Previsão'],
     ['salao', 'Central de Operações'], ['despesarapida', 'Despesa Rápida'],
     ['ponto', 'Ponto'], ['pasta', 'Pasta'], ['marketing', 'Marketing'], ['precificacao', 'Precificação'], ['notificacoes', 'Notificações'], ['widget', 'Widget'], ['acessos', 'Acessos'], ['backup', 'Backup'], ['negocio', 'Meu negócio'], ['guia', 'Como usar'], ['reservas', 'Reservas'], ['assinatura', 'Assinatura'],
   ];
@@ -743,7 +742,7 @@ export default function Dashboard() {
   const grupos = [
     // O Bar ao vivo é só do bar da casa (o Pico).
     { titulo: 'Início', itens: [['hoje', 'Dashboard'], ...(recursos.casa ? [['aovivo', 'Bar ao vivo']] : []), ...(temDarci ? [['darci', 'Darci']] : []), ['brain', 'Brain']] },
-    { titulo: 'Operação', itens: [['salao', 'Central de Operações'], ['reservas', 'Reservas'], ['garrafas', 'Controle'], ['ponto', 'Ponto']] },
+    { titulo: 'Operação', itens: [['salao', 'Central de Operações'], ['reservas', 'Reservas'], ['ponto', 'Ponto']] },
     { titulo: 'Estoque', itens: [['abastecimento', 'Abastecimento'], ['previsao', 'Previsão']] },
     { titulo: 'Financeiro', itens: [['despesarapida', 'Despesa Rápida'], ['financas', 'Finanças'], ['diario', 'Log Operacional']] },
     // Backup, Acessos, Notificações e Widget saíram daqui pra dentro da
@@ -1187,7 +1186,6 @@ export default function Dashboard() {
             loginsEquipe={loginsEquipe}
           />
         )}
-        {tab === 'garrafas' && <ControleDoses estoque={estoque} fichas={fichas} cardapio={cardapio} vendas={vendas} compras={compras} controle={controleDoses} onControle={upd.controleDoses} onAcao={estoqueAcao} onRepor={reporLista} antigas={garrafas} />}
         {tab === 'salao' && (
           <>
             <div style={{ display: 'flex', overflowX: 'auto', background: C.panel2, border: `1px solid ${C.line}`, borderRadius: 10, padding: 2, gap: 2, marginBottom: 14 }}>

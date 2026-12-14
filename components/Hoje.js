@@ -51,7 +51,6 @@ export default function Hoje({ diario, receitas, despesas, compras, garrafas, ta
   const totalPagar = abertas.reduce((s, c) => s + totalCompra(c), 0);
   const gruposAbertos = agruparContasAbertas(abertas);
   const vencidas = gruposAbertos.filter((g) => g.vencimento && g.vencimento < hoje);
-  const garrafasEmUso = garrafas.filter((g) => g.dataAbertura && !g.dataTermino);
 
   const horaAgora = new Date().getHours();
   const saudacao = (horaAgora >= 5 && horaAgora < 12) ? 'Bom dia' : (horaAgora >= 12 && horaAgora < 18) ? 'Boa tarde' : 'Boa noite';
@@ -287,16 +286,6 @@ export default function Hoje({ diario, receitas, despesas, compras, garrafas, ta
         </Card>
       )}
 
-      {garrafasEmUso.length > 0 && (
-        <Card style={{ marginBottom: 12 }}>
-          <Leva onClick={() => setTab('garrafas')}>
-            <div style={{ minWidth: 0 }}>
-              <div style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: '.07em', color: C.faint, fontWeight: 800 }}>Garrafas abertas agora</div>
-              <div style={{ fontSize: 15, color: C.text, marginTop: 4 }}>{garrafasEmUso.map((g) => g.produto).join(', ')}</div>
-            </div>
-          </Leva>
-        </Card>
-      )}
 
       <Card style={{ marginBottom: 12, background: jaTem ? C.panel : C.raised, borderColor: jaTem ? C.line : C.accent }}>
         <div style={{ fontWeight: 700, fontSize: 15 }}>{jaTem ? 'Log de hoje registrado' : 'Você ainda não fechou o dia de hoje'}</div>
