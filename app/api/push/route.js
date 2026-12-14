@@ -56,7 +56,9 @@ export async function POST(request) {
       const resumo = await montarResumoDiario(sb);
       if (!resumo) return NextResponse.json({ ok: true, enviados: 0, vazio: true });
       const r = await enviarPush(sb, { ...resumo, tag: 'resumo-diario', audiencia: 'dona' });
-      return NextResponse.json({ ok: true, ...r });
+      // Volta o texto junto: é o mesmo que acabou de chegar no celular dela, e
+      // a tela pode mostrar como ficou (quem pede aqui é só a dona).
+      return NextResponse.json({ ok: true, ...r, resumo: { titulo: resumo.titulo, corpo: resumo.corpo } });
     }
     // Ligar/desligar cada aviso na hora (só a dona).
     if (acao === 'avisos') {

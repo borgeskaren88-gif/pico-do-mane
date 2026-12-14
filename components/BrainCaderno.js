@@ -12,6 +12,21 @@ import { C, Card, Btn, inputStyle, Icone } from './ui';
 //   - FIXAR: o que ela quer ver sempre fica em cima;
 //   - ESCOLHER o estado direto, além do toque na etiqueta que anda um passo;
 //   - VIRAR COMPROMISSO: a ideia ganha dia e hora e vai pra agenda.
+//
+// E a "revisão da semana" do GTD, em pequeno: IDEIA ESQUECIDA. O que está
+// parado há mais de um mês (sem ninguém mexer) aparece num cantinho em cima,
+// fechado, pra ela decidir de vez — pôr na agenda, já fiz, ainda quero ou
+// apagar. Sem isso o caderno vira depósito: nove de dez ideias abertas dela
+// estavam paradas há mais de 30 dias.
+const ESQUECIDA_DIAS = 30;
+const DIA_MS = 864e5;
+const paradaDesde = (i) => Number(i && (i.mexidoEm || i.criadoEm)) || 0;
+export const ehEsquecida = (i, agora = Date.now()) => !!i && (i.status === 'ideia' || i.status === 'executando') && !i.fixada
+  && paradaDesde(i) > 0 && agora - paradaDesde(i) > ESQUECIDA_DIAS * DIA_MS;
+const tempoParada = (i) => {
+  const d = Math.floor((Date.now() - paradaDesde(i)) / DIA_MS);
+  return d < 60 ? `${d} dias` : `${Math.floor(d / 30)} meses`;
+};
 export const COLS_CADERNO = [
   ['ideia', 'Ideia', C.accent2],
   ['executando', 'Fazendo', C.accent],
@@ -29,14 +44,28 @@ export default function BrainCaderno({ ideias = [], onIdeias, hoje, onAgendar })
   const [editTexto, setEditTexto] = useState('');
   const [editNota, setEditNota] = useState('');
   const [notaAberta, setNotaAberta] = useState({});
-  const [agendando, setAgendando] = useState(null); // { id, data, hora }
+  const [agendando, setAgendando] = useState(null); // { id, onde, data, hora }
+  const [verEsquecidas, setVerEsquecidas] = useState(false);
 
-  const mudar = (id, campos) => onIdeias(ideias.map((i) => (i.id === id ? { ...i, ...campos } : i)));
+  // Qualquer mexida conta como "ela olhou pra isso": a anotação sai da lista
+  // das esquecidas por mais um mês.
+  const mudar = (id, campos) => onIdeias(ideias.map((i) => (i.id === id ? { ...i, ...campos, mexidoEm: Date.now() } : i)));
   const avancar = (i) => { const idx = ORDEM.indexOf(i.status); mudar(i.id, { status: ORDEM[(idx + 1) % ORDEM.length] }); };
   const excluir = (i) => { if (typeof window !== 'undefined' && !window.confirm(`Apagar “${i.texto}”?`)) return; onIdeias(ideias.filter((x) => x.id !== i.id)); };
   const limparFeitos = () => { if (typeof window !== 'undefined' && !window.confirm('Apagar todas as anotações já marcadas como feitas?')) return; onIdeias(ideias.filter((i) => i.status !== 'feito')); };
   const abrirEdit = (i) => { setEditId(i.id); setEditTexto(i.texto || ''); setEditNota(i.nota || ''); setNotaAberta((m) => ({ ...m, [i.id]: true })); };
-  const salvarEdit = () => { onIdeias(ideias.map((x) => (x.id === editId ? { ...x, texto: editTexto.trim() || x.texto, nota: editNota.trim() } : x))); setEditId(null); };
+  const salvarEdit = () => { onIdeias(ideias.map((x) => (x.id === editId ? { ...x, texto: editTexto.trim() || x.texto, nota: editNota.trim(), mexidoEm: Date.now() } : x))); setEditId(null); };
+  const esquecidas = ideias.filter((i) => ehEsquecida(i)).sort((a, b) => paradaDesde(a) - paradaDesde(b));
+
+  // O "pôr na agenda" — no cartão aberto e na lista das esquecidas.
+  const abrirAgendar = (i, onde) => setAgendando(agendando && agendando.id === i.id && agendando.onde === onde ? null : { id: i.id, onde, data: hoje, hora: '' });
+  const formAgendar = (i, ag) => (
+    <div data-agendar-form style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 9, alignItems: 'center' }}>
+      <input type="date" value={ag.data} min={hoje} onChange={(e) => setAgendando({ ...ag, data: e.target.value })} style={{ ...inputStyle, flex: '1 1 140px', width: 'auto', padding: '8px 10px', fontSize: 14 }} />
+      <input type="time" value={ag.hora} onChange={(e) => setAgendando({ ...ag, hora: e.target.value })} style={{ ...inputStyle, flex: '1 1 100px', width: 'auto', padding: '8px 10px', fontSize: 14 }} />
+      <Btn small onClick={async () => { const ok = await onAgendar({ titulo: i.texto, data: ag.data || hoje, hora: ag.hora }); if (ok) { setAgendando(null); mudar(i.id, i.status === 'ideia' ? { status: 'executando' } : {}); } }}>Marcar</Btn>
+    </div>
+  );
 
   const contaDe = (status) => ideias.filter((i) => i.status === status).length;
   const q = semAcento(busca.trim());
@@ -56,7 +85,7 @@ export default function BrainCaderno({ ideias = [], onIdeias, hoje, onAgendar })
     const editando = editId === i.id;
     const aberta = !!notaAberta[i.id];
     const feita = i.status === 'feito';
-    const ag = agendando && agendando.id === i.id ? agendando : null;
+    const ag = agendando && agendando.id === i.id && agendando.onde === 'cartao' ? agendando : null;
     return (
       // A estrutura é a que o teste do caderno conhece: o primeiro filho é a
       // faixa de 4px; o primeiro botão é a etiqueta; o segundo, o título.
@@ -98,16 +127,10 @@ export default function BrainCaderno({ ideias = [], onIdeias, hoje, onAgendar })
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 9, flexWrap: 'wrap' }}>
                     <button onClick={() => abrirEdit(i)} style={acaoBtn}>{i.nota ? 'editar' : 'escrever'}</button>
                     <button data-fixar onClick={() => mudar(i.id, { fixada: !i.fixada })} style={acaoBtn}>{i.fixada ? 'desafixar' : 'fixar no topo'}</button>
-                    {onAgendar && <button data-agendar onClick={() => setAgendando(ag ? null : { id: i.id, data: hoje, hora: '' })} style={acaoBtn}>pôr na agenda</button>}
+                    {onAgendar && <button data-agendar onClick={() => abrirAgendar(i, 'cartao')} style={acaoBtn}>pôr na agenda</button>}
                     <button onClick={() => excluir(i)} style={{ ...acaoBtn, marginLeft: 'auto', color: C.red }}>apagar</button>
                   </div>
-                  {ag && (
-                    <div data-agendar-form style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 9, alignItems: 'center' }}>
-                      <input type="date" value={ag.data} min={hoje} onChange={(e) => setAgendando({ ...ag, data: e.target.value })} style={{ ...inputStyle, flex: '1 1 140px', width: 'auto', padding: '8px 10px', fontSize: 14 }} />
-                      <input type="time" value={ag.hora} onChange={(e) => setAgendando({ ...ag, hora: e.target.value })} style={{ ...inputStyle, flex: '1 1 100px', width: 'auto', padding: '8px 10px', fontSize: 14 }} />
-                      <Btn small onClick={async () => { const ok = await onAgendar({ titulo: i.texto, data: ag.data || hoje, hora: ag.hora }); if (ok) { setAgendando(null); if (i.status === 'ideia') mudar(i.id, { status: 'executando' }); } }}>Marcar</Btn>
-                    </div>
-                  )}
+                  {ag && formAgendar(i, ag)}
                 </div>
               )}
             </>
@@ -122,6 +145,36 @@ export default function BrainCaderno({ ideias = [], onIdeias, hoje, onAgendar })
   );
 
   return (
+    <>
+    {esquecidas.length > 0 && !q && (
+      <Card data-esquecidas style={{ padding: '12px 14px', marginBottom: 12, borderColor: C.amber }}>
+        <button data-esquecidas-abrir aria-expanded={verEsquecidas} onClick={() => setVerEsquecidas((v) => !v)}
+          style={{ display: 'flex', width: '100%', alignItems: 'center', gap: 10, background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: C.text, textAlign: 'left' }}>
+          <span style={{ flexShrink: 0, color: C.amber, display: 'inline-flex' }}><Icone nome="relogio" tam={18} /></span>
+          <span style={{ flex: 1, minWidth: 0 }}>
+            <span style={{ display: 'block', fontSize: 14.5, fontWeight: 900, lineHeight: 1.3 }}>{esquecidas.length} {esquecidas.length === 1 ? 'ideia parada' : 'ideias paradas'} há mais de um mês</span>
+            <span style={{ display: 'block', fontSize: 12, fontWeight: 700, color: C.faint, marginTop: 2, lineHeight: 1.4 }}>Decide uma por uma: pôr na agenda, já fiz, ainda quero ou apagar.</span>
+          </span>
+          <span style={{ flexShrink: 0, fontSize: 12.5, fontWeight: 800, color: C.accent }}>{verEsquecidas ? 'fechar' : 'decidir'}</span>
+        </button>
+        {verEsquecidas && esquecidas.map((i) => {
+          const ag = agendando && agendando.id === i.id && agendando.onde === 'esq' ? agendando : null;
+          return (
+            <div key={i.id} data-esquecida={i.id} style={{ borderTop: `1px solid ${C.hair}`, padding: '10px 0 6px', marginTop: 10 }}>
+              <div style={{ fontSize: 14.5, fontWeight: 800, color: C.text, lineHeight: 1.35, overflowWrap: 'anywhere' }}>{i.texto}</div>
+              <div style={{ fontSize: 12, fontWeight: 700, color: C.faint, marginTop: 2 }}>{infoCol(i.status)[1]} · parada há {tempoParada(i)}</div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+                {onAgendar && <button data-esq-agendar onClick={() => abrirAgendar(i, 'esq')} style={{ ...acaoBtn, color: C.accent, borderColor: C.accent }}>pôr na agenda</button>}
+                <button data-esq-feito onClick={() => mudar(i.id, { status: 'feito' })} style={acaoBtn}>já fiz</button>
+                <button data-esq-quero onClick={() => mudar(i.id, {})} style={acaoBtn}>ainda quero</button>
+                <button data-esq-apagar onClick={() => excluir(i)} style={{ ...acaoBtn, color: C.red }}>apagar</button>
+              </div>
+              {ag && formAgendar(i, ag)}
+            </div>
+          );
+        })}
+      </Card>
+    )}
     <Card data-caderno style={{ padding: 14 }}>
       <div style={{ display: 'flex', gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>
         <label style={{ flex: '1 1 100%', minWidth: 0, display: 'flex', alignItems: 'center', gap: 8, background: C.panel2, border: `1px solid ${C.line}`, borderRadius: 11, padding: '0 12px', color: C.faint }}>
@@ -168,6 +221,7 @@ export default function BrainCaderno({ ideias = [], onIdeias, hoje, onAgendar })
         </>
       )}
     </Card>
+    </>
   );
 }
 

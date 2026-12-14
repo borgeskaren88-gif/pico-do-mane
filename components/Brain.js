@@ -33,7 +33,7 @@ const postar = async (url, corpo) => {
   return j || { ok: false };
 };
 
-export default function Brain({ tarefas = [], onTarefas, ideias = [], onIdeias, tarefasGerente = null, onTarefasGerente }) {
+export default function Brain({ tarefas = [], onTarefas, ideias = [], onIdeias, tarefasGerente = null, onTarefasGerente, compras = [], onIrContas }) {
   const hoje = todayISO();
   // A hora só no navegador (a do servidor pode estar um minuto atrás e a tela
   // reclamar que o desenho não bate).
@@ -144,6 +144,7 @@ export default function Brain({ tarefas = [], onTarefas, ideias = [], onIdeias, 
           hoje={hoje} agora={agora} carregado={carregado} comps={comps} reservas={reservas} google={google}
           tarefas={tarefas} onTarefas={onTarefas} tarefasGerente={tarefasGerente || []} temGerente={temGerente}
           onConcluir={concluir} onMover={mover} onApagar={apagar} onIrAgenda={irAgenda} onTarefaPraHoje={tarefaPraHoje}
+          compras={compras} onIrContas={onIrContas}
         />
       )}
 

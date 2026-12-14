@@ -777,6 +777,14 @@ export default function Dashboard() {
         window.history.replaceState({}, '', window.location.pathname);
         return;
       }
+      // O resumo da manhã traz o dia do Brain: tocando nele, abre o Brain já
+      // na aba Hoje — e não na última aba que ela deixou aberta ontem.
+      if (tela === 'brain') {
+        try { localStorage.setItem('picoos-brain-aba', 'hoje'); } catch { /* ignora */ }
+        setTab('brain');
+        window.history.replaceState({}, '', window.location.pathname);
+        return;
+      }
       if (txt != null || tela === 'despesa' || tela === 'despesarapida') {
         if (txt) setDespesaInicial(txt);
         setTab('despesarapida');
@@ -1060,7 +1068,7 @@ export default function Dashboard() {
             em qualquer aba da dona, igual aos outros dois logins. */}
         <PedidoPronto />
         {tab === 'darci' && temDarci && <Darci {...propsDarci} />}
-        {tab === 'brain' && <Brain tarefas={tarefas} onTarefas={upd.tarefas} ideias={ideias} onIdeias={upd.ideias} tarefasGerente={tarefasGerente} onTarefasGerente={upd.tarefasGerente} />}
+        {tab === 'brain' && <Brain tarefas={tarefas} onTarefas={upd.tarefas} ideias={ideias} onIdeias={upd.ideias} tarefasGerente={tarefasGerente} onTarefasGerente={upd.tarefasGerente} compras={compras} onIrContas={() => irParaTab('pagar')} />}
         {/* A mesma pasta de textos que a Mari alimenta — modelo de cobrança,
             ficha técnica de prato e de drink. As duas leem e escrevem. */}
         {tab === 'pasta' && <Pasta />}

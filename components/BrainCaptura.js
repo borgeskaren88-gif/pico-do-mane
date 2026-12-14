@@ -2,6 +2,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { C, Card, Icone } from './ui';
 import { entender, textoRepete, nomeDoDia } from '../lib/entendeData';
+import MicBtn from './MicBtn';
 
 // A LINHA DE ANOTAR, NO TOPO DO BRAIN.
 //
@@ -29,8 +30,15 @@ export default function BrainCaptura({ hoje, agora, temGerente, onSalvar, abaAtu
   const [salvando, setSalvando] = useState(false);
   const [aviso, setAviso] = useState(null); // { ok, texto }
   const campo = useRef(null);
+  // O MICROFONE. No meio do movimento, falar "amanhã às 10 ligar pro
+  // fornecedor" é mais fácil que digitar. O ditado só ESCREVE no campo: ela vê
+  // o que o app entendeu e toca em Anotar, como se tivesse digitado.
+  const [temDitado, setTemDitado] = useState(null);
+  const [ouvindo, setOuvindo] = useState(false);
+  const [recadoMic, setRecadoMic] = useState('');
 
   useEffect(() => { try { const v = localStorage.getItem(DEST_PADRAO); if (v === 'afazer' || v === 'caderno') setSemData(v); } catch { /* ignora */ } }, []);
+  useEffect(() => { setTemDitado(!!(window.SpeechRecognition || window.webkitSpeechRecognition)); }, []);
   useEffect(() => { if (!texto) setEscolhido(''); }, [texto]);
   useEffect(() => { if (!aviso) return undefined; const t = setTimeout(() => setAviso(null), 5000); return () => clearTimeout(t); }, [aviso]);
 
@@ -76,11 +84,22 @@ export default function BrainCaptura({ hoje, agora, temGerente, onSalvar, abaAtu
           onKeyDown={(e) => { if (e.key === 'Enter') salvar(); }}
           placeholder="Anota aqui…" aria-label="Anotar no Brain"
           style={{ flex: 1, minWidth: 0, background: C.panel2, border: `1px solid ${C.line}`, color: C.text, borderRadius: 11, padding: '12px 13px', fontSize: 15.5, outline: 'none' }} />
+        {temDitado && (
+          <span data-captura-mic style={{ flexShrink: 0, display: 'inline-flex' }}>
+            <MicBtn value={texto} onChange={setTexto} onRecado={setRecadoMic} onOuvindo={setOuvindo} />
+          </span>
+        )}
         <button data-captura-salvar onClick={salvar} disabled={!texto.trim() || salvando}
           style={{ flexShrink: 0, background: C.accent, color: C.onAccent, border: 'none', borderRadius: 11, padding: '12px 16px', fontSize: 14.5, fontWeight: 800, cursor: texto.trim() ? 'pointer' : 'default', opacity: texto.trim() ? 1 : 0.55 }}>
           {salvando ? '…' : 'Anotar'}
         </button>
       </div>
+
+      {(ouvindo || recadoMic) && (
+        <div data-captura-ouvindo role="status" style={{ marginTop: 8, fontSize: 12.5, fontWeight: 700, color: ouvindo ? C.red : C.amber, lineHeight: 1.45 }}>
+          {ouvindo ? 'Ouvindo… fala e toca no microfone de novo pra parar.' : recadoMic}
+        </div>
+      )}
 
       {texto.trim() ? (
         <div data-captura-previa style={{ marginTop: 10 }}>
@@ -104,7 +123,8 @@ export default function BrainCaptura({ hoje, agora, temGerente, onSalvar, abaAtu
         </div>
       ) : (
         <div style={{ marginTop: 8, fontSize: 12, color: C.faint, lineHeight: 1.5 }}>
-          Escreve do jeito que fala: <b style={{ color: C.muted }}>reunião sexta 15h</b> · <b style={{ color: C.muted }}>pagar aluguel todo dia 10</b> · <b style={{ color: C.muted }}>ideia: noite de samba</b>
+          {temDitado ? 'Escreve ou fala no microfone' : 'Escreve do jeito que fala'}: <b style={{ color: C.muted }}>reunião sexta 15h</b> · <b style={{ color: C.muted }}>pagar aluguel todo dia 10</b> · <b style={{ color: C.muted }}>ideia: noite de samba</b>
+          {temDitado === false && <span data-captura-sem-ditado> · Pra falar em vez de digitar, toca no microfone do teclado.</span>}
         </div>
       )}
 

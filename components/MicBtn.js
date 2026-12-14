@@ -36,10 +36,16 @@ const RECADOS = {
   aborted: '',
 };
 
-export default function MicBtn({ value, onChange, label }) {
-  const [ouvindo, setOuvindo] = useState(false);
+// `onRecado`: quem mostra o recado é a tela de fora. É pro botão que mora no
+// meio de uma linha (a do Brain) — o recado embaixo dele, numa coluna de 44px,
+// espremeria o campo de texto. Com `onRecado`, sem ditado no navegador o botão
+// some e a tela de fora explica.
+export default function MicBtn({ value, onChange, label, onRecado, onOuvindo }) {
+  const [ouvindo, setOuvindoState] = useState(false);
   const [suportado, setSuportado] = useState(null); // null = ainda não sei
-  const [recado, setRecado] = useState('');
+  const [recado, setRecadoState] = useState('');
+  const setRecado = (m) => { setRecadoState(m); if (onRecado) onRecado(m); };
+  const setOuvindo = (v) => { setOuvindoState(v); if (onOuvindo) onOuvindo(v); };
   const recRef = useRef(null);
   const baseRef = useRef('');
   const ouviuRef = useRef(false);
@@ -111,6 +117,7 @@ export default function MicBtn({ value, onChange, label }) {
   // aqui não vinha NADA, e um campo sem botão nenhum não explica que existe
   // outro caminho a um toque de distância.
   if (!suportado) {
+    if (onRecado) return null;
     return (
       <div style={{ fontSize: 11, color: C.faint, lineHeight: 1.4, marginTop: label ? 8 : 0 }}>
         Ditado não funciona neste navegador. No iPhone e no iPad, usa o
@@ -119,7 +126,7 @@ export default function MicBtn({ value, onChange, label }) {
     );
   }
 
-  const Aviso = recado ? (
+  const Aviso = recado && !onRecado ? (
     <div style={{ fontSize: 11.5, color: C.amber, lineHeight: 1.45, marginTop: 6, fontWeight: 600 }}>{recado}</div>
   ) : null;
 

@@ -3,6 +3,7 @@ import React, { useMemo, useState } from 'react';
 import { C, Card, Icone } from './ui';
 import { diasDoEvento } from '../lib/agendaSemana';
 import { somarDias, nomeDoDia, textoRepete } from '../lib/entendeData';
+import { agruparContasAbertas, brl, daysBetween } from '../lib/util';
 
 // A ABA "HOJE" DO BRAIN — o "Today" do Things, com a agenda do Sunsama.
 //
@@ -17,8 +18,16 @@ import { somarDias, nomeDoDia, textoRepete } from '../lib/entendeData';
 //   2. Hoje — compromissos, mesas reservadas e a agenda do Google, na ordem
 //      da hora, com a linha do "agora";
 //   3. A fazer — o que não tem dia (o antigo Checklist, agora aberto);
-//   4. Próximos 7 dias e o que está com a gerente.
+//   4. Contas a pagar — vencida, de hoje e da semana (as mesmas da tela de
+//      Contas a Pagar; pagar continua lá, onde se lança juros);
+//   5. Próximos 7 dias e o que está com a gerente.
 const JANELA_ATRASO = 7;
+const JANELA_CONTAS = 7;
+
+// O PicoOS manda boleto e tarefa com dia pro Google Tarefas ("Boleto: …",
+// "Tarefa: …"). Voltando de lá, apareceriam duas vezes — a conta aqui no
+// quadro das contas e de novo como "Google Agenda". Vale a nossa cópia.
+const ehCopiaNossa = (g) => !!(g && g.tarefa && /^(?:Boleto|Tarefa):\s/.test(String(g.titulo || '')));
 
 const horaDe = (ev) => (ev.diaTodo || !ev.inicio || String(ev.inicio).length < 16 ? '' : String(ev.inicio).slice(11, 16));
 
@@ -26,6 +35,7 @@ export default function BrainHoje({
   hoje, agora, carregado, comps = [], reservas = [], google = null,
   tarefas = [], onTarefas, tarefasGerente = [], temGerente,
   onConcluir, onMover, onApagar, onIrAgenda, onTarefaPraHoje,
+  compras = [], onIrContas,
 }) {
   const [aberto, setAberto] = useState(''); // o item com as ações abertas
   const [verFeitas, setVerFeitas] = useState(false);
@@ -45,7 +55,7 @@ export default function BrainHoje({
       lista.push({ tipo: 'reserva', id: `r-${r.id}`, titulo: `${r.nome} · ${q} ${q === 1 ? 'pessoa' : 'pessoas'}${r.mesa ? ` · mesa ${r.mesa}` : ''}`, hora: r.hora || '', feito: false });
     }
     for (const g of (google || [])) {
-      if (!g || idsNoGoogle.has(g.id) || String(g.inicio || '').slice(0, 10) !== d) continue;
+      if (!g || idsNoGoogle.has(g.id) || ehCopiaNossa(g) || String(g.inicio || '').slice(0, 10) !== d) continue;
       lista.push({ tipo: 'google', id: `g-${g.id}`, titulo: g.titulo, hora: horaDe(g), feito: !!g.concluida });
     }
     // Dia todo em cima, depois pela hora; o que já foi feito desce pro fim.
@@ -60,6 +70,15 @@ export default function BrainHoje({
   const aFazer = tarefas.filter((t) => t && !t.feito).sort((a, b) => (b.criadoEm || 0) - (a.criadoEm || 0));
   const feitas = tarefas.filter((t) => t && t.feito);
   const daGerente = temGerente ? tarefasGerente.filter((t) => t && t.data && t.data <= hoje && (!t.feito || t.data === hoje)) : [];
+  // As contas: um boleto por linha (a nota com vários itens é um pagamento só),
+  // da mais vencida pra mais longe, até uma semana pra frente.
+  const contas = useMemo(() => agruparContasAbertas((compras || []).filter((c) => c && c.pago !== 'Sim' && c.vencimento))
+    .filter((g) => g.vencimento && g.vencimento <= somarDias(hoje, JANELA_CONTAS)), [compras, hoje]);
+  const contasUrgentes = contas.filter((g) => g.vencimento <= hoje);
+  const totalUrgente = contasUrgentes.reduce((s, g) => s + g.total, 0);
+  const totalSemana = contas.reduce((s, g) => s + g.total, 0);
+  // Vermelho é conta vencida; a que vence hoje é amarelo, como no resto do app.
+  const corContas = contas.some((g) => g.vencimento < hoje) ? C.red : contasUrgentes.length ? C.amber : null;
 
   // A linha do "agora" entra antes do primeiro compromisso com hora que ainda
   // não chegou — como no Google Agenda.
@@ -157,6 +176,39 @@ export default function BrainHoje({
             </React.Fragment>
           ))}
         </Card>
+
+        {contas.length > 0 && (
+          <Card data-contas-hoje style={{ padding: '14px 14px 8px', ...(corContas ? { borderColor: corContas } : {}) }}>
+            {titulo(
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, color: corContas || C.text }}><Icone nome="dinheiro" tam={16} />Contas a pagar</span>,
+              contasUrgentes.length ? `${brl(totalUrgente)} pra pagar` : `${brl(totalSemana)} na semana`,
+            )}
+            {contas.map((g) => {
+              const atraso = g.vencimento < hoje ? daysBetween(g.vencimento, hoje) : 0;
+              const ehHoje = g.vencimento === hoje;
+              const cor = atraso ? C.red : ehHoje ? C.amber : C.faint;
+              const quando = atraso ? `venceu há ${atraso} ${atraso === 1 ? 'dia' : 'dias'}` : ehHoje ? 'vence hoje' : `vence ${nomeDoDia(g.vencimento, hoje).toLowerCase()}`;
+              const nome = (g.fornecedor && String(g.fornecedor).trim()) || (g.itens[0] && g.itens[0].produto) || 'Conta';
+              return (
+                <button key={g.chave} data-conta={g.chave} data-conta-quando={atraso ? 'vencida' : ehHoje ? 'hoje' : 'semana'} onClick={() => onIrContas && onIrContas()}
+                  style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', textAlign: 'left', background: 'none', border: 'none', borderTop: `1px solid ${C.hair}`, padding: '9px 0', cursor: onIrContas ? 'pointer' : 'default', color: C.text }}>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 14.5, fontWeight: 700, lineHeight: 1.35, overflowWrap: 'anywhere' }}>{nome}</div>
+                    <div style={{ fontSize: 12, fontWeight: 700, color: cor, marginTop: 2 }}>
+                      {quando}{g.nota ? ` · nota ${g.nota}` : ''}{g.itens.length > 1 ? ` · ${g.itens.length} itens` : ''}
+                    </div>
+                  </div>
+                  <div style={{ flexShrink: 0, fontSize: 14.5, fontWeight: 900, fontVariantNumeric: 'tabular-nums', color: atraso ? C.red : C.text }}>{brl(g.total)}</div>
+                </button>
+              );
+            })}
+            {onIrContas && (
+              <div style={{ borderTop: `1px solid ${C.hair}`, padding: '8px 0 4px' }}>
+                <button data-ir-contas onClick={onIrContas} style={{ ...acao, color: C.accent, borderColor: C.accent }}>Pagar em Contas a Pagar</button>
+              </div>
+            )}
+          </Card>
+        )}
       </div>
 
       <div className="brain-col">

@@ -14,6 +14,9 @@ export default function Notificacoes({ papel = 'dona' }) {
   const [inscrito, setInscrito] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
+  // O texto do resumo que acabou de sair — pra ela ler aqui mesmo, sem
+  // depender da notificação (que o celular corta na segunda linha).
+  const [resumoTxt, setResumoTxt] = useState(null);
   const [avisos, setAvisos] = useState(null); // o que ela quer receber na hora
 
   const conferir = useCallback(async () => {
@@ -62,11 +65,12 @@ export default function Notificacoes({ papel = 'dona' }) {
   };
 
   const resumoAgora = async () => {
-    setBusy(true); setMsg('');
+    setBusy(true); setMsg(''); setResumoTxt(null);
     try {
       const r = await fetch('/api/push', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ acao: 'digest' }) });
       const j = await r.json();
-      if (j.ok) setMsg(j.vazio ? 'Hoje não há nada pra avisar (sem estoque baixo, fiado no limite ou conta vencendo). 👍' : `Resumo enviado pra ${j.enviados} aparelho(s)!`);
+      if (j.ok) setMsg(j.vazio ? 'Hoje não há nada pra avisar (agenda vazia, sem conta, estoque baixo ou fiado no limite). 👍' : `Resumo enviado pra ${j.enviados} aparelho(s)!`);
+      if (j.ok && j.resumo && j.resumo.corpo) setResumoTxt(j.resumo);
       else setMsg(j.erro || 'Não consegui enviar o resumo.');
     } catch { setMsg('Sem conexão pra enviar o resumo.'); }
     finally { setBusy(false); }
@@ -148,6 +152,11 @@ export default function Notificacoes({ papel = 'dona' }) {
             </div>
           )}
           {msg && <div style={{ marginTop: 12, fontSize: 13, color: msg.includes('Não') || msg.includes('precisa') || msg.includes('Nenhum') ? C.amber : C.accent, lineHeight: 1.5 }}>{msg}</div>}
+          {resumoTxt && (
+            <div data-resumo-previa style={{ marginTop: 10, padding: '10px 12px', borderRadius: 10, border: `1px solid ${C.line}`, background: C.panel2, fontSize: 13, color: C.text, lineHeight: 1.55, whiteSpace: 'pre-line' }}>
+              <b>{resumoTxt.titulo}</b>{'\n'}{resumoTxt.corpo}
+            </div>
+          )}
         </Card>
       )}
 
@@ -188,7 +197,7 @@ export default function Notificacoes({ papel = 'dona' }) {
         <Card style={{ marginBottom: 14, background: C.panel2 }}>
           <div style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: '.07em', color: C.muted, fontWeight: 700, marginBottom: 8 }}>O que você recebe</div>
           <div style={{ fontSize: 13, color: C.muted, lineHeight: 1.7 }}>
-            Todo dia de manhã (a partir das <b style={{ color: C.text }}>7h</b>) chega um <b style={{ color: C.text }}>resumo</b> com o que precisa de atenção: quanto vendeu ontem, <b style={{ color: C.text }}>agenda do dia</b>, contas vencendo hoje, estoque no mínimo e fiados no limite. E <b style={{ color: C.text }}>na hora</b>, o que estiver ligado aí em cima: comanda no fiado, caixa aberto e fechado, perda e cortesia, ponto da equipe, item acabando — mais o aviso de quando um fiado <b style={{ color: C.text }}>bate o limite</b> de alguém. Cada <b style={{ color: C.text }}>reserva ou compromisso da agenda</b> avisa no <b style={{ color: C.text }}>horário marcado</b> — no teu aparelho e no do atendimento (que ativa em Avisos, no app deles). Toque em <b style={{ color: C.text }}>“Ver resumo agora”</b> pra ver como fica.
+            Todo dia de manhã (a partir das <b style={{ color: C.text }}>7h</b>) chega um <b style={{ color: C.text }}>resumo</b> com o teu dia — <b style={{ color: C.text }}>agenda, mesas reservadas, o que ficou pra trás no Brain</b>, contas vencendo — e quanto vendeu ontem, estoque no mínimo e fiados no limite. E <b style={{ color: C.text }}>na hora</b>, o que estiver ligado aí em cima: comanda no fiado, caixa aberto e fechado, perda e cortesia, ponto da equipe, item acabando — mais o aviso de quando um fiado <b style={{ color: C.text }}>bate o limite</b> de alguém. Cada <b style={{ color: C.text }}>reserva ou compromisso da agenda</b> avisa no <b style={{ color: C.text }}>horário marcado</b> — no teu aparelho e no do atendimento (que ativa em Avisos, no app deles). Toque em <b style={{ color: C.text }}>“Ver resumo agora”</b> pra ver como fica.
           </div>
         </Card>
       )}
