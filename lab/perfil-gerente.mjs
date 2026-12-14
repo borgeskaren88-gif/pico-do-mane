@@ -2,8 +2,8 @@
 // GERENTE DO BAR. ELA VAI APRENDER TODAS AS ÁREAS, PRA QUANDO PRECISAR SALVAR."
 //
 // O que a dona decidiu: Atendimento e Cozinha inteiros; notificação de
-// reserva; a meta SÓ em porcentagem; o ponto dela com o saldo; controle de
-// doses, cortesia e perda; ver a equipe no ponto; ver e cobrar o fiado; abrir
+// reserva; a meta SÓ em porcentagem; o ponto dela com o saldo; cortesia e
+// perda; ver a equipe no ponto; ver e cobrar o fiado; abrir
 // e fechar o acesso do Extra. E uma tela inicial bonita, com um calendário em
 // que a dona põe tarefas e elas aparecem pra ela.
 //
@@ -16,7 +16,8 @@
 //     servidor — nem escondidos na resposta.
 //   - O PONTO DELA É DELA. O salário da equipe não chega no aparelho dela.
 //   - O FIADO: vê e cobra, mas não cria cliente novo.
-//   - AS GARRAFAS: ela conta e o resultado volta em doses, sem reais.
+//   - O CONTROLE DE DOSES SAIU DO SISTEMA ("tira dele também"): nem no menu
+//     dela, nem na API — e contar garrafa por fora não mexe no estoque.
 //   - O EXTRA: ela abre e fecha; nenhum outro acesso.
 //   - AS TAREFAS: a dona põe no calendário do Brain; aparece na tela inicial
 //     dela; ela marca feita; e uma cópia velha da dona não desmarca.
@@ -142,7 +143,7 @@ cobra('e avisa da tarefa de hoje', /Tu tens 1 tarefa pra hoje/.test(tela), (tela
 const grupos = await sarah.locator('.pos-group-title').allInnerTexts();
 cobra('o menu do lado tem os grupos do menu da dona: Início, Operação, Cozinha, Gestão', grupos.map((x) => x.trim().toLowerCase()).join(',') === 'início,operação,cozinha,gestão', grupos.join(','));
 const itens = await sarah.locator('[data-nav]').evaluateAll((els) => els.map((e) => e.getAttribute('data-nav')));
-cobra('com cada tela no seu lugar', itens.join(',') === 'inicio,salao,reservas,controle,ponto,compras,porcoes,estoque,fichas,equipe,extra,avisos', itens.join(','));
+cobra('com cada tela no seu lugar', itens.join(',') === 'inicio,salao,reservas,ponto,compras,porcoes,estoque,fichas,equipe,extra,avisos', itens.join(','));
 const badge = limpa(await sarah.locator('[data-nav="inicio"] .pos-badge').innerText().catch(() => ''));
 cobra('e o Início mostra no menu que tem 1 tarefa esperando', badge === '1', badge || '(sem número)');
 // 12.345,67 de 50.000 = 24,69% -> 25%.
@@ -190,7 +191,7 @@ const g = await pedir(sarah, '/api/gerencia');
 // O valor da meta e o faturamento não podem viajar, nem escondidos.
 cobra('a resposta dela não traz o valor da meta', !g.t.includes('50000') && !g.t.includes('50.000'), (g.t.match(/50\.?000/) || ['(não traz, certo)'])[0]);
 cobra('nem o faturamento', !g.t.includes('12345') && !g.t.includes('12.345'), (g.t.match(/12\.?345/) || ['(não traz, certo)'])[0]);
-cobra('nem o custo da Heineken', !/7[.,]5/.test(JSON.stringify(g.j.doses)), JSON.stringify(g.j.doses).slice(0, 160));
+cobra('e não vem mais a lista de garrafas pra contar (o Controle saiu)', g.j && !('doses' in g.j), Object.keys(g.j || {}).join(','));
 
 // ---------------------------------------------------------------------------
 console.log('\n### O PONTO DELA É DELA');
@@ -219,15 +220,14 @@ await pedir(sarah, '/api/comandas', { acao: 'add', comandaId: ab.j.comanda.id, c
 const nf = await pedir(sarah, '/api/comandas', { acao: 'fechar', comandaId: ab.j.comanda.id, pessoas: 2, nome: 'Fulano Novo', pagamentos: [{ forma: 'Fiado', valor: 15.4 }] });
 cobra('não cria cliente novo de fiado', nf.status === 400 && /não está na lista de clientes/.test(nf.j?.erro || ''), JSON.stringify(nf.j).slice(0, 140));
 
-console.log('\n### AS GARRAFAS: ELA CONTA, VOLTA EM DOSES');
+console.log('\n### O CONTROLE DE DOSES SAIU');
+const heiAntes = ((await painel()).estoque || []).find((x) => x.id === 'hei')?.saldo;
+const regAntes = (((await painel()).controleDoses || {}).registros || []).length;
 const ds = await pedir(sarah, '/api/gerencia', { acao: 'doses', tipo: 'acabou', itens: [{ id: 'hei', cheias: 18 }] });
-cobra('a contagem foi aceita', ds.status === 200 && ds.j?.ok, JSON.stringify(ds.j).slice(0, 140));
-const res = (ds.j?.resultados || [])[0] || {};
-cobra('volta o veredito, sem custo, venda nem saldo esperado', res.estado === 'partida' && !('custo' in res) && !('venda' in res) && !('esperado' in res), JSON.stringify(res));
-const reg = (((await painel()).controleDoses || {}).registros || [])[0] || {};
-cobra('e a dona recebe o registro completo, marcado como da gerência', reg.por === 'gerente' && reg.estoqueId === 'hei' && 'custo' in reg, JSON.stringify({ por: reg.por, custo: reg.custo }));
+cobra('contar garrafa pela API não existe mais', ds.status === 400 && /desconhecida/i.test(ds.j?.erro || ''), JSON.stringify(ds.j).slice(0, 140));
+cobra('e o estoque da Heineken não mudou', ((await painel()).estoque || []).find((x) => x.id === 'hei')?.saldo === heiAntes, String(heiAntes));
+cobra('nem apareceu registro de contagem', (((await painel()).controleDoses || {}).registros || []).length === regAntes);
 cobra('desfazer contagem é só com a dona', (await pedir(sarah, '/api/estoque', { acao: 'desfazerContagens' })).status === 403);
-cobra('o estoque foi acertado pro que ela contou', Number(((await painel()).estoque || []).find((x) => x.id === 'hei')?.saldo) === 18);
 
 console.log('\n### O EXTRA: ELA ABRE, E SÓ ELE');
 const vis = (await pedir(sarah, '/api/acessos')).j.acessos.map((a) => a.papel);
@@ -263,8 +263,7 @@ cobra('e Perdas e consumo é a tela do atendimento', /cortesia|perda|consumo/i.t
 tela = await abrir('ponto'); visto.push(tela);
 cobra('no Ponto, o nome dela já vem pronto e o saldo de horas aparece', /Sarah Lima/.test(tela) && /(em dia|em haver|devendo)/.test(tela) && !/aparece quando a dona configurar/.test(tela), (tela.match(/Sarah Lima.{0,80}/) || [tela.slice(0, 160)])[0]);
 cobra('sem reais no ponto dela', !/R\$/.test(tela));
-tela = await abrir('controle'); visto.push(tela);
-cobra('Controle: as garrafas pra contar', /Acabou a garrafa/.test(tela) && /Heineken long neck/.test(tela));
+cobra('Controle não está mais no menu dela', (await sarah.locator('[data-nav="controle"]').count()) === 0);
 tela = await abrir('compras'); visto.push(tela);
 cobra('Lista de compras: a da cozinha, sem a barra de abas da cozinha por cima', /Lista de Compras/.test(tela) && !/Porções Estoque Fichas Garrafas/.test(tela), corpo(tela).slice(0, 140));
 tela = await abrir('porcoes'); visto.push(tela);
@@ -279,10 +278,15 @@ tela = await abrir('inicio');
 cobra('e o Início volta pro cumprimento', /(Bom dia|Boa tarde|Boa noite), Sarah!/.test(tela));
 cobra('em nenhuma tela fala de Finanças, lucro ou despesas', visto.every((t) => !/Finanças|Lucro operacional|Despesas do mês|Faturamento/.test(t)));
 // Atualizar a página volta pra mesma tela, como no painel da dona.
-await abrir('controle');
+await abrir('reservas');
 await sarah.reload({ waitUntil: 'domcontentloaded' });
 await sarah.waitForTimeout(3500);
-cobra('atualizar a página não joga ela de volta pro início', /Acabou a garrafa/.test(await texto(sarah)));
+cobra('atualizar a página não joga ela de volta pro início', /Mesas reservadas/.test(await texto(sarah)) && !/(Bom dia|Boa tarde|Boa noite), Sarah!/.test(await texto(sarah)));
+// Aparelho que tinha o Controle aberto (versão antiga) cai no Início, sem tela em branco.
+await sarah.evaluate(() => localStorage.setItem('picoos-tela-gerente', 'controle'));
+await sarah.reload({ waitUntil: 'domcontentloaded' });
+await sarah.waitForTimeout(3500);
+cobra('quem estava no Controle antigo volta pro Início', /(Bom dia|Boa tarde|Boa noite), Sarah!/.test(await texto(sarah)));
 
 // ---------------------------------------------------------------------------
 console.log('\n### FECHAR A GERENTE DERRUBA QUEM ESTAVA DENTRO');

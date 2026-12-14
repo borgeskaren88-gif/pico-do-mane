@@ -19,7 +19,7 @@ import LembretePonto from './LembretePonto';
 import LembreteAgenda from './LembreteAgenda';
 import Cozinha from './Cozinha';
 import {
-  useGerencia, InicioGerente, DashboardDiretor, FiadosGerente, DosesGerente, EquipeGerente, ExtraGerente,
+  useGerencia, InicioGerente, DashboardDiretor, FiadosGerente, EquipeGerente, ExtraGerente,
 } from './Gerencia';
 import { sairDeVez } from '../lib/pushClient';
 
@@ -32,14 +32,14 @@ import { sairDeVez } from '../lib/pushClient';
 // lado; no celular abre pelo botão de três risquinhos. Os grupos têm os
 // mesmos nomes do menu da dona — Início, Operação, Cozinha, Gestão — e cada
 // item é UMA tela, com o nome em cima. Se a dona disser "vai em Operação →
-// Controle", a Sarah acha no mesmo lugar.
+// Reservas", a Sarah acha no mesmo lugar.
 //
 // As telas são as mesmas da equipe (comandas, caixa, porções, fichas...): o
 // que mudar pra equipe muda aqui junto, e ela aprende exatamente o que o
 // pessoal usa.
 const GRUPOS = [
   { titulo: 'Início', itens: [['dashboard', 'Dashboard'], ['inicio', 'Início']] },
-  { titulo: 'Operação', itens: [['salao', 'Central de Operações'], ['reservas', 'Reservas'], ['controle', 'Controle'], ['ponto', 'Ponto']] },
+  { titulo: 'Operação', itens: [['salao', 'Central de Operações'], ['reservas', 'Reservas'], ['ponto', 'Ponto']] },
   { titulo: 'Cozinha', itens: [['compras', 'Lista de compras'], ['porcoes', 'Porções'], ['estoque', 'Estoque'], ['fichas', 'Fichas']] },
   { titulo: 'Gestão', itens: [['equipe', 'Equipe hoje'], ['extra', 'Acesso do Extra'], ['avisos', 'Avisos']] },
 ];
@@ -189,10 +189,6 @@ export default function Gerente() {
               {sub === 'perdas' && <PerdaGarcom />}
             </>)}
             {tela === 'reservas' && <ReservasLista sub="O que já está marcado, pra guardar a mesa." />}
-            {tela === 'controle' && (<>
-              <PageTitle sub="Acabou uma garrafa? Conta aqui">Controle</PageTitle>
-              <DosesGerente g={g} />
-            </>)}
             {tela === 'ponto' && !diretor && <PontoCozinha />}
 
             {tela === 'compras' && <Cozinha embutido so="compras" />}

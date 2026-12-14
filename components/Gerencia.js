@@ -1,8 +1,7 @@
 'use client';
 import React, { useCallback, useEffect, useState } from 'react';
-import { C, Card, Btn, Empty, QtdInput } from './ui';
-import { brl, limparNome } from '../lib/util';
-import { Garrafa, Passo, passo, veredito, SINAL, resumoContado } from './ControleDoses';
+import { C, Card, Btn, Empty } from './ui';
+import { brl } from '../lib/util';
 import Acessos from './Acessos';
 import CalendarioTarefas from './CalendarioTarefas';
 import AvisoReservas from './AvisoReservas';
@@ -13,8 +12,8 @@ import { useNomeDoPapel } from './useNomeDoPapel';
 // AS TELAS DA GERENTE — o que ela vê e o resto da equipe não.
 //
 // Tudo aqui vem de /api/gerencia (e o ponto da equipe, de /api/ponto), que só
-// devolvem o que a dona liberou: meta em porcentagem, quem deve no fiado, a
-// lista de garrafas pra contar. Nenhum número de faturamento, custo ou
+// devolvem o que a dona liberou: meta em porcentagem, quem deve no fiado, as
+// tarefas do dia. Nenhum número de faturamento, custo ou
 // salário passa por esta tela — nem escondido, nem "só no código".
 
 const hora = (iso) => { if (!iso) return ''; const d = new Date(iso); return isNaN(d.getTime()) ? '' : d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); };
@@ -124,127 +123,8 @@ function Fiados({ fiados }) {
   );
 }
 
-// CONTAR GARRAFAS. A mesma conta da tela da dona, feita no servidor; aqui só
-// se marca o que tem na prateleira. O resultado volta em doses.
-function Doses({ doses, onFeito }) {
-  const [modo, setModo] = useState('acabou');
-  const [alvo, setAlvo] = useState(null);
-  const [fechadas, setFechadas] = useState('');
-  const [tamanho, setTamanho] = useState('');
-  const [semana, setSemana] = useState({});
-  const [busy, setBusy] = useState(false);
-  const [erro, setErro] = useState('');
-  const [resultados, setResultados] = useState([]);
-  if (!doses) return null;
-
-  const mandar = async (tipo, itens) => {
-    setBusy(true); setErro('');
-    try {
-      const r = await fetch('/api/gerencia', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ acao: 'doses', tipo, itens }) });
-      const j = await r.json();
-      if (!j.ok) { setErro(j.erro || 'Não consegui conferir.'); return false; }
-      setResultados(j.resultados || []);
-      onFeito && onFeito();
-      return true;
-    } catch { setErro('Sem conexão.'); return false; }
-    finally { setBusy(false); }
-  };
-
-  const frase = (r) => {
-    const d = r.doses == null ? '' : `${String(r.doses).replace('.', ',')} ${plural(r.doses, 'dose', 'doses')}${r.doseNome ? ` de ${r.doseNome}` : ''}`;
-    if (r.estado === 'partida') return 'Primeira vez que essa garrafa é contada: o estoque foi acertado. Da próxima vez eu comparo.';
-    if (r.estado === 'bateu') return 'O que saiu da garrafa passou pela comanda.';
-    if (r.estado === 'sobrou') return `Tem ${d} a mais do que eu esperava. Avisa a dona: pode ser compra não lançada.`;
-    if (r.estado === 'pouco') return `Faltaram ${d}. Dentro do que mão pesada explica.`;
-    return `Faltaram ${d}. É mais do que mão pesada explica — conta pra dona.`;
-  };
-  const COR = { partida: C.accent, bateu: C.green, pouco: C.amber, sumiu: C.red, sobrou: '#6AA9FF' };
-  const prontos = doses.semana.filter((it) => it.embalagem && semana[it.id] && semana[it.id].cheias !== undefined && semana[it.id].nivel != null);
-  const pill = (on) => ({ border: `1px solid ${on ? C.accent : C.line}`, background: on ? C.accent : 'transparent', color: on ? '#06101F' : C.muted, borderRadius: 999, padding: '7px 13px', fontSize: 13, fontWeight: 800, cursor: 'pointer' });
-
-  return (
-    <Card data-gerencia="doses" style={{ marginBottom: 14 }}>
-      <div style={{ fontSize: 15, fontWeight: 800, marginBottom: 2 }}>Controle de doses</div>
-      <div style={{ fontSize: 12, color: C.faint, marginBottom: 10, lineHeight: 1.45 }}>Tu conta; o app compara com o que passou pela comanda. Quanto isso vale em reais, a dona vê na tela dela.</div>
-      <div style={{ display: 'flex', gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>
-        <button onClick={() => { setModo('acabou'); setErro(''); }} style={pill(modo === 'acabou')}>Acabou a garrafa</button>
-        <button onClick={() => { setModo('semana'); setErro(''); }} style={pill(modo === 'semana')}>Conferência da semana</button>
-      </div>
-      {erro && <div style={{ fontSize: 13, color: C.red, fontWeight: 700, marginBottom: 8 }}>{erro}</div>}
-      {resultados.length > 0 && (
-        <div data-resultado-doses style={{ marginBottom: 10 }}>
-          {resultados.map((r, i) => (
-            <div key={i} style={{ borderLeft: `4px solid ${COR[r.estado] || C.line}`, padding: '7px 11px', marginBottom: 6, background: C.panel2, borderRadius: 8 }}>
-              <b style={{ fontSize: 13.5 }}>{limparNome(r.nome)}</b>
-              <div data-veredito={r.estado} style={{ fontSize: 13.5, fontWeight: 900, color: COR[r.estado] || C.text }}>{SINAL[r.estado] || ''} {veredito(r)}</div>
-              <div style={{ fontSize: 12.5, color: C.text, lineHeight: 1.45 }}>{frase(r)}</div>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {modo === 'acabou' && (!alvo ? (
-        (doses.todas.length === 0) ? <Empty>Nenhuma bebida com ficha técnica pra contar ainda.</Empty> : doses.todas.map((it) => (
-          <button key={it.id} data-acabou={it.id} onClick={() => { setAlvo(it); setFechadas(''); setTamanho(''); setResultados([]); }}
-            style={{ width: '100%', display: 'flex', justifyContent: 'space-between', gap: 10, background: 'none', border: 'none', borderTop: `1px solid ${C.line}`, padding: '10px 2px', cursor: 'pointer', color: C.text, textAlign: 'left' }}>
-            <span style={{ fontSize: 14, fontWeight: 700 }}>{limparNome(it.nome)}</span>
-            <span style={{ fontSize: 12.5, fontWeight: 800, color: C.accent, flexShrink: 0 }}>Acabou ›</span>
-          </button>
-        ))
-      ) : (
-        <div data-painel="acabou">
-          <div style={{ fontSize: 15.5, fontWeight: 900, marginBottom: 8 }}>{limparNome(alvo.nome)}</div>
-          {alvo.medido && !alvo.embalagem && (
-            <div style={{ marginBottom: 10 }}>
-              <div style={{ fontSize: 12.5, color: C.amber, marginBottom: 6 }}>Guardado em {alvo.unidade}: quanto vem em cada embalagem?</div>
-              <div style={{ maxWidth: 180 }}><QtdInput value={tamanho} onChange={setTamanho} placeholder={`${alvo.unidade} por embalagem`} /></div>
-            </div>
-          )}
-          <Passo valor={fechadas} onDelta={(d) => setFechadas((v) => passo(v, d))} rotulo="Quantas FECHADAS sobraram na prateleira?" dica="lacradas — a que acabou não conta" />
-          <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
-            <Btn disabled={busy} onClick={async () => {
-              if (fechadas === '') { setErro('Diz quantas fechadas sobraram — pode ser zero.'); return; }
-              const ok = await mandar('acabou', [{ id: alvo.id, cheias: Number(fechadas), tamanho }]);
-              if (ok) setAlvo(null);
-            }}>{busy ? 'Conferindo…' : 'Conferir'}</Btn>
-            <Btn kind="ghost" onClick={() => setAlvo(null)}>Voltar</Btn>
-          </div>
-        </div>
-      ))}
-
-      {modo === 'semana' && (doses.semana.length === 0 ? <Empty>Ainda não dá pra saber quais garrafas giram mais.</Empty> : (
-        <>
-          {doses.semana.map((it) => {
-            const c = semana[it.id] || {};
-            return (
-              <div key={it.id} data-item={it.id} style={{ borderTop: `1px solid ${C.line}`, padding: '11px 0' }}>
-                <div style={{ fontSize: 14.5, fontWeight: 800 }}>{limparNome(it.nome)}</div>
-                {!it.embalagem ? (
-                  <div style={{ fontSize: 12.5, color: C.amber, marginTop: 4 }}>Marca um "Acabou" dela uma vez, que lá eu pergunto o tamanho da embalagem.</div>
-                ) : (
-                  <>
-                    <div style={{ display: 'flex', gap: 20, alignItems: 'flex-start', marginTop: 8, flexWrap: 'wrap' }}>
-                      <Passo valor={c.cheias} onDelta={(d) => setSemana((m) => ({ ...m, [it.id]: { ...(m[it.id] || {}), cheias: passo((m[it.id] || {}).cheias, d) } }))} rotulo="Garrafas FECHADAS" dica="lacradas, sem a aberta" />
-                      <Garrafa nivel={c.nivel == null ? null : c.nivel} onNivel={(n) => setSemana((m) => ({ ...m, [it.id]: { ...(m[it.id] || {}), nivel: n } }))} />
-                    </div>
-                    {resumoContado(c.cheias, c.nivel) && <div data-resumo style={{ fontSize: 12.5, fontWeight: 700, marginTop: 8 }}>= {resumoContado(c.cheias, c.nivel)}</div>}
-                  </>
-                )}
-              </div>
-            );
-          })}
-          <Btn disabled={busy || !prontos.length} onClick={async () => {
-            const ok = await mandar('semanal', prontos.map((it) => ({ id: it.id, cheias: Number(semana[it.id].cheias), nivel: semana[it.id].nivel })));
-            if (ok) setSemana({});
-          }}>{busy ? 'Conferindo…' : prontos.length ? `Conferir ${prontos.length} ${plural(prontos.length, 'garrafa', 'garrafas')}` : 'Conta pelo menos uma'}</Btn>
-        </>
-      ))}
-    </Card>
-  );
-}
-
 // OS DADOS DA GERENTE, carregados UMA vez pela tela dela e repartidos entre
-// as telas do menu (início, fiado, controle, equipe). Assim o número de
+// as telas do menu (início, fiado, equipe). Assim o número de
 // tarefas no menu e a lista no calendário são sempre o mesmo número.
 export function useGerencia() {
   const [dados, setDados] = useState(null);
@@ -275,9 +155,6 @@ const Carregando = ({ g }) => (
 // tela, com o nome em cima, em vez de tudo empilhado numa aba só.
 export function FiadosGerente({ g }) {
   return <><Carregando g={g} />{g.dados && <Fiados fiados={g.dados.fiados} />}</>;
-}
-export function DosesGerente({ g }) {
-  return <><Carregando g={g} />{g.dados && <Doses doses={g.dados.doses} onFeito={g.carregar} />}</>;
 }
 export function EquipeGerente({ g }) {
   return <Equipe equipe={g.equipe || []} />;
