@@ -1,7 +1,7 @@
 'use client';
 import React, { useState, useMemo } from 'react';
 import { C, Card, Btn, QtdInput, inputStyle } from './ui';
-import { brl, limparNome, numQtd } from '../lib/util';
+import { brl, limparNome, numQtd, paraCampo } from '../lib/util';
 import { entendeEntradaFalada } from '../lib/estoqueFala';
 import MicBtn from './MicBtn';
 
@@ -112,7 +112,7 @@ export default function EntradaPorVoz({ itens = [], onLote, onLevarPraCompras })
       produto: limparNome(l.item.nome),
       categoria: l.item.categoria || '',
       quantidade: String(l.qtd),
-      valorUnit: String(l.dinheiro.custoUnit),
+      valorUnit: paraCampo(l.dinheiro.custoUnit),
       estoqueId: l.item.id,
       conteudo: '',
       conteudoUnid: '',

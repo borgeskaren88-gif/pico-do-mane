@@ -1,7 +1,7 @@
 'use client';
 import React, { useMemo, useState } from 'react';
 import { C, Card, Btn, Label, NumInput, Select } from './ui';
-import { brl, num, numQtd, fmtDate } from '../lib/util';
+import { brl, num, numQtd, fmtDate, paraCampo } from '../lib/util';
 import { fatorEntre, chaveNome } from '../lib/estoque';
 import { porcoesFritasPorDia, contaDoOleo, litrosParaMl, duracaoDoGalao, duracaoPelaTroca, oleoNoMes } from '../lib/fritadeira';
 import ListaDePratos from './ListaDePratos';
@@ -89,7 +89,7 @@ export default function AjudanteFritadeira({ cardapio = [], estoque = [], fichas
     const novas = [...fichas];
     for (const c of marcados) {
       const atual = fichaDe(c.id).filter((i) => i.estoqueId !== oleo.id);
-      const itens = [...atual, { estoqueId: oleo.id, qtd: String(conta.mlPorPorcao), unidade: 'ml' }];
+      const itens = [...atual, { estoqueId: oleo.id, qtd: paraCampo(conta.mlPorPorcao), unidade: 'ml' }];
       const i = novas.findIndex((f) => f.cardapioId === c.id);
       if (i >= 0) novas[i] = { ...novas[i], itens };
       else novas.push({ cardapioId: c.id, itens });

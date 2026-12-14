@@ -1,7 +1,7 @@
 'use client';
 import React, { useState, useMemo } from 'react';
 import { C, Card, Btn, Field, NumInput, TextInput, Select } from './ui';
-import { brl, num, uid, fmtDate, limparNome, CATEGORIAS_DESPESA, FONTES_RECEITA } from '../lib/util';
+import { brl, num, uid, fmtDate, limparNome, CATEGORIAS_DESPESA, FONTES_RECEITA, paraCampo } from '../lib/util';
 
 // LANÇAR O QUE ESQUECI — direto na tela do saldo.
 //
@@ -46,7 +46,7 @@ export default function LancarEsquecido({ receitas = [], despesas = [], onReceit
     if (!(num(valor) > 0)) { setErro('Digita o valor.'); return; }
     if (!categoria) { setErro(ehDespesa ? 'Escolhe a categoria da despesa.' : 'Escolhe a fonte da receita.'); return; }
     if (!data) { setErro('Escolhe a data.'); return; }
-    const novo = { id: uid(), criadoEm: new Date().toISOString(), data, categoria, descricao: descricao.trim(), valor: String(valor).trim(), obs: '' };
+    const novo = { id: uid(), criadoEm: new Date().toISOString(), data, categoria, descricao: descricao.trim(), valor: paraCampo(valor).trim(), obs: '' };
     aoMudar([novo, ...(Array.isArray(lista) ? lista : [])]);
     setFeitos((f) => [{ id: novo.id, tipo, data, descricao: novo.descricao || categoria, valor: num(valor) }, ...f].slice(0, 5));
     // Fica aberto pra o próximo: limpa o que muda a cada lançamento, guarda o que se repete.

@@ -1,7 +1,7 @@
 'use client';
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { C, Card, Btn, Field, TextInput, NumInput, Select, Empty, Resumo, SecTitle, PageTitle, inputStyle, QtdInput } from './ui';
-import { brl, num, fmtDate, limparNome, todayISO, diaOperacional, CATEGORIAS_PRODUTO, numQtd } from '../lib/util';
+import { brl, num, fmtDate, limparNome, todayISO, diaOperacional, CATEGORIAS_PRODUTO, numQtd, paraCampo } from '../lib/util';
 import { analisarAbastecimento } from '../lib/abastecimento';
 import PainelAbastecimento from './PainelAbastecimento';
 import EstoqueCartoes from './EstoqueCartoes';
@@ -417,9 +417,9 @@ export default function Estoque({ itens = [], carregado = true, onAcao, compras 
   const editar = (it) => {
     setAvisoSalvar('');
     setEditId(it.id);
-    setNovo({ nome: it.nome || '', categoria: it.categoria || '', unidade: it.unidade || 'un', saldo: '', minimo: String(it.minimo ?? ''), custo: String(it.custo ?? ''), conteudo: String(it.conteudo ?? ''), conteudoUnid: it.conteudoUnid || '', validade: it.validade || '',
-      sepAtivo: !!(it.separar && it.separar.brutoId), sepBrutoId: it.separar?.brutoId || '', sepGramas: String(it.separar?.gramas ?? ''),
-      sepUnidade: it.separar?.unidade || 'g', sepMinLinha: String(it.separar?.minLinha ?? '5'), sepMinSalva: String(it.separar?.minSalva ?? '5') });
+    setNovo({ nome: it.nome || '', categoria: it.categoria || '', unidade: it.unidade || 'un', saldo: '', minimo: paraCampo(it.minimo ?? ''), custo: paraCampo(it.custo ?? ''), conteudo: paraCampo(it.conteudo ?? ''), conteudoUnid: it.conteudoUnid || '', validade: it.validade || '',
+      sepAtivo: !!(it.separar && it.separar.brutoId), sepBrutoId: it.separar?.brutoId || '', sepGramas: paraCampo(it.separar?.gramas ?? ''),
+      sepUnidade: it.separar?.unidade || 'g', sepMinLinha: paraCampo(it.separar?.minLinha ?? '5'), sepMinSalva: paraCampo(it.separar?.minSalva ?? '5') });
     // Leva ela ATE O FORMULARIO, nao pro topo da pagina.
     //
     // O formulario fica abaixo de todos os avisos, e `scrollTo(0)` subia pra

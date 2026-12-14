@@ -1,7 +1,7 @@
 'use client';
 import React, { useState, useMemo } from 'react';
 import { C, Card, Btn, Field, Select, NumInput, Empty, SecTitle, PageTitle, inputStyle } from './ui';
-import { num, uid } from '../lib/util';
+import { num, uid, paraCampo } from '../lib/util';
 import { UNIDADES, detalheProducao } from '../lib/estoque';
 import { CATEGORIAS_CARDAPIO } from './Cardapio';
 import AjudanteFritadeira from './AjudanteFritadeira';
@@ -84,7 +84,7 @@ export default function FichasTecnicas({ cardapio = [], estoque = [], fichas = [
     const atual = fichaDe(cardapioId);
     // Se o ingrediente já está na ficha, substitui a quantidade.
     const semEle = atual.filter((x) => x.estoqueId !== ing.estoqueId);
-    setFicha(cardapioId, [...semEle, { estoqueId: ing.estoqueId, qtd: String(ing.qtd), unidade }]);
+    setFicha(cardapioId, [...semEle, { estoqueId: ing.estoqueId, qtd: paraCampo(ing.qtd), unidade }]);
     setIng({ estoqueId: '', qtd: '', unidade: '' });
   };
   const removerIngrediente = (cardapioId, estoqueId) => {
