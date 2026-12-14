@@ -77,6 +77,8 @@ export default function BrainHoje({
   const contasUrgentes = contas.filter((g) => g.vencimento <= hoje);
   const totalUrgente = contasUrgentes.reduce((s, g) => s + g.total, 0);
   const totalSemana = contas.reduce((s, g) => s + g.total, 0);
+  // Vermelho é conta vencida; a que vence hoje é amarelo, como no resto do app.
+  const corContas = contas.some((g) => g.vencimento < hoje) ? C.red : contasUrgentes.length ? C.amber : null;
 
   // A linha do "agora" entra antes do primeiro compromisso com hora que ainda
   // não chegou — como no Google Agenda.
@@ -176,9 +178,9 @@ export default function BrainHoje({
         </Card>
 
         {contas.length > 0 && (
-          <Card data-contas-hoje style={{ padding: '14px 14px 8px', ...(contasUrgentes.length ? { borderColor: C.red } : {}) }}>
+          <Card data-contas-hoje style={{ padding: '14px 14px 8px', ...(corContas ? { borderColor: corContas } : {}) }}>
             {titulo(
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, color: contasUrgentes.length ? C.red : C.text }}><Icone nome="dinheiro" tam={16} />Contas a pagar</span>,
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, color: corContas || C.text }}><Icone nome="dinheiro" tam={16} />Contas a pagar</span>,
               contasUrgentes.length ? `${brl(totalUrgente)} pra pagar` : `${brl(totalSemana)} na semana`,
             )}
             {contas.map((g) => {
