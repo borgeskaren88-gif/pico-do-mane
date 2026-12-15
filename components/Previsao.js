@@ -1,10 +1,11 @@
 'use client';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { C, Empty, PageTitle, Icone } from './ui';
-import { diaOperacional, uid, fmtDate } from '../lib/util';
+import { diaOperacional, uid, fmtDate, addDays as addDias } from '../lib/util';
 import useReservas from '../lib/useReservas';
 import {
   montarSerie, preverDias, preverItens, preparoDosItens, quantidadeParaLista, DIA_CURTO, diaDaSemana,
+  perfilHorario, ritmoDeHoje, esperadoDasComandas, datasPassadas, projecaoDoMes, acertosDoFaro, horaDoSlot,
 } from '../lib/previsaoDemanda';
 
 // PREVISÃO DE MOVIMENTO.
@@ -18,6 +19,15 @@ import {
 // pessoas vêm, a reserva e o feriado de cada dia, o que deve sair de cada
 // item, o que falta pro preparo (com um toque pra pôr na Lista de Compras) e
 // quanto a previsão tem acertado. A conta mora em lib/previsaoDemanda.js.
+//
+// E o que ela aprende (o "mais inteligente"):
+//   - o RITMO DE HOJE: o que já fechou nas comandas + o que num dia normal
+//     ainda falta. Às 21h erra ~32%, contra ~50% da previsão da manhã;
+//   - QUANDO A CASA ENCHE: mesas abertas ao mesmo tempo, hora a hora;
+//   - os FERIADOS E VÉSPERAS que o bar já viveu, com um toque pra usar;
+//   - o TEU FARO: "+20%, tem jogo", "vou fechar" — e depois mostra quem chegou
+//     mais perto, a conta ou o faro;
+//   - o MÊS: como deve fechar, contra a meta.
 
 const TAB = { fontVariantNumeric: 'tabular-nums' };
 const reais = (v) => 'R$ ' + (Math.round((Number(v) || 0) / 10) * 10).toLocaleString('pt-BR');
@@ -29,30 +39,78 @@ const reaisCurto = (v) => {
 const inteiro = (x) => String(Math.max(0, Math.round(Number(x) || 0)));
 const umaCasa = (x) => { const r = Math.round((Number(x) || 0) * 10) / 10; return Number.isInteger(r) ? String(r) : r.toFixed(1).replace('.', ','); };
 const pct = (x) => `${Math.round(Math.abs(x) * 100)}%`;
-const COR_FERIADO = { feriado: C.roxo, vespera: C.amber, data: C.accent };
+const COR_FERIADO = { feriado: C.roxo, vespera: C.amber, data: C.accent, especial: C.roxo };
+const MESES_LONGOS = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+const FATORES = [[0.8, '−20%'], [1.2, '+20%'], [1.5, '+50%']];
+const fatorTxt = (f) => `${f >= 1 ? '+' : '−'}${Math.round(Math.abs(f - 1) * 100)}%`;
+const horaTxt = (h) => `${h}h`;
+const DIA_LONGO_DE = (iso) => ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'][diaDaSemana(iso)];
 const fimDeSemana = (d) => d === 'sábado' || d === 'domingo';
 const noDia = (d) => `${fimDeSemana(d) ? 'no' : 'na'} ${d}`; // "no sábado", "na sexta"
+const numDia = (d) => `${fimDeSemana(d) ? 'Num' : 'Numa'} ${d}`; // "Num sábado", "Numa sexta"
 const osUltimos = (d) => `${fimDeSemana(d) ? 'os últimos' : 'as últimas'} ${d}s`; // "os últimos sábados"
 
-export default function Previsao({ vendas = [], receitas = [], cardapio = [], fichas = [], estoque = [], onRepor, naLista, onVerLista }) {
+export default function Previsao({ vendas = [], receitas = [], cardapio = [], fichas = [], estoque = [], metas = null, ajustes = {}, onAjustes, onRecarregar, onRepor, naLista, onVerLista }) {
   const reservas = useReservas();
   const hoje = useMemo(() => diaOperacional(), []);
+  // O relógio do ritmo de hoje: de 2 em 2 minutos relê as comandas fechadas.
+  const [agora, setAgora] = useState(() => Date.now());
+  // A função de reler nasce de novo a cada desenho do painel: fica guardada
+  // numa referência, senão o relógio recomeçava do zero e podia nunca tocar.
+  const recarregar = useRef(onRecarregar);
+  recarregar.current = onRecarregar;
+  useEffect(() => {
+    const t = setInterval(() => { setAgora(Date.now()); if (recarregar.current && !document.hidden) recarregar.current(); }, 120000);
+    return () => clearInterval(t);
+  }, []);
+  const aj = ajustes && typeof ajustes === 'object' && !Array.isArray(ajustes) ? ajustes : {};
   const serie = useMemo(() => montarSerie({ receitas, vendas, cardapio }), [receitas, vendas, cardapio]);
-  const prev = useMemo(() => preverDias({ serie, reservas, hoje }), [serie, reservas, hoje]);
+  const prev = useMemo(() => preverDias({ serie, reservas, hoje, ajustes: aj }), [serie, reservas, hoje, aj]);
+  const mes = useMemo(() => projecaoDoMes({ serie, receitas, metas, hoje, reservas, ajustes: aj }), [serie, receitas, metas, hoje, reservas, aj]);
+  const faro = useMemo(() => acertosDoFaro(aj, serie.valor, hoje), [aj, serie, hoje]);
   const temHistorico = !!serie.primeiro;
 
   const primeiroAberto = (prev.dias.find((d) => d.abre !== false && d.esperado > 0) || prev.dias[0]).data;
   const [sel, setSel] = useState('');
   const dia = prev.dias.find((d) => d.data === sel) || prev.dias.find((d) => d.data === primeiroAberto);
-  const [periodo, setPeriodo] = useState('dia'); // 'dia' | 'semana'
+  const [periodo, setPeriodo] = useState('dia'); // 'dia' | 'fds' | 'semana'
   const [todosItens, setTodosItens] = useState(false);
   const [recado, setRecado] = useState('');
   useEffect(() => { if (!recado) return undefined; const t = setTimeout(() => setRecado(''), 6000); return () => clearTimeout(t); }, [recado]);
 
   const diasAbertos = prev.dias.filter((d) => d.abre !== false && d.esperado > 0).map((d) => d.data);
-  const itensDoDia = useMemo(() => preverItens({ serie, hoje, datas: [dia.data] }), [serie, hoje, dia.data]);
-  const itensDaSemana = useMemo(() => (periodo === 'semana' ? preverItens({ serie, hoje, datas: diasAbertos }) : []), [serie, hoje, periodo, diasAbertos.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
-  const preparo = useMemo(() => preparoDosItens(periodo === 'semana' ? itensDaSemana : itensDoDia, { fichas, estoque }), [periodo, itensDaSemana, itensDoDia, fichas, estoque]);
+  // Fim de semana: a próxima sexta, sábado e domingo (dos 7 dias), se abrirem.
+  const diasFds = prev.dias.filter((d) => d.abre !== false && d.esperado > 0 && [5, 6, 0].includes(diaDaSemana(d.data))).map((d) => d.data);
+  // Dia que ela marcou "vou fechar": nada sai, nada pra preparar.
+  const fechadoPorEla = !!(dia.ajuste && dia.ajuste.fechado);
+  const itensDoDia = useMemo(() => (fechadoPorEla ? [] : preverItens({ serie, hoje, datas: [dia.data], ajustes: aj })), [serie, hoje, dia.data, aj, fechadoPorEla]);
+  const datasPeriodo = periodo === 'semana' ? diasAbertos : periodo === 'fds' ? diasFds : null;
+  const itensDoPeriodo = useMemo(() => (datasPeriodo ? preverItens({ serie, hoje, datas: datasPeriodo, ajustes: aj }) : []), [serie, hoje, periodo, (datasPeriodo || []).join(','), aj]); // eslint-disable-line react-hooks/exhaustive-deps
+  const preparo = useMemo(() => preparoDosItens(datasPeriodo ? itensDoPeriodo : itensDoDia, { fichas, estoque }), [datasPeriodo, itensDoPeriodo, itensDoDia, fichas, estoque]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Quando a casa enche (o dia escolhido) e o ritmo de hoje.
+  const perfil = useMemo(() => perfilHorario({ serie, alvo: dia.data, hoje }), [serie, dia.data, hoje]);
+  const perfilHoje = useMemo(() => perfilHorario({ serie, alvo: hoje, hoje }), [serie, hoje]);
+  const ritmo = useMemo(() => ritmoDeHoje({ serie, hoje, agora, perfil: perfilHoje, esperadoComandas: esperadoDasComandas({ serie, hoje, alvo: hoje, ajustes: aj }) }), [serie, hoje, agora, perfilHoje, aj]);
+  // Os feriados/vésperas desse tipo que o bar já viveu.
+  const historico = useMemo(() => (dia.feriado ? datasPassadas({ serie, hoje, tipo: dia.feriado.tipo }) : null), [serie, hoje, dia.feriado]);
+
+  // O faro dela. Guarda o número da conta na hora (previstoAntes) pra depois
+  // comparar quem chegou mais perto. Ajuste de mais de 4 meses atrás sai.
+  const ajustar = (mudanca) => {
+    if (!onAjustes) return;
+    const limite = addDias(hoje, -120);
+    const novo = {};
+    for (const [d, a] of Object.entries(aj)) if (d >= limite) novo[d] = a;
+    const antes = novo[dia.data] || {};
+    const junto = { ...antes, ...mudanca, previstoAntes: Math.round(dia.conta), em: Date.now() };
+    if (junto.fechado) { delete junto.abrir; delete junto.fator; }
+    const neutro = !junto.fechado && !junto.abrir && !(Number(junto.fator) > 0 && Number(junto.fator) !== 1) && !String(junto.nota || '').trim();
+    if (neutro) delete novo[dia.data]; else novo[dia.data] = junto;
+    onAjustes(novo);
+  };
+  const [nota, setNota] = useState('');
+  useEffect(() => { setNota((aj[dia.data] && aj[dia.data].nota) || ''); }, [dia.data]); // eslint-disable-line react-hooks/exhaustive-deps
   const faltam = preparo.filter((x) => x.falta > 0.001);
   const jaNaLista = (nome) => !!(naLista && naLista.has(String(nome || '').trim().toLowerCase()));
   const faltamFora = faltam.filter((x) => !jaNaLista(x.nome));
@@ -97,6 +155,32 @@ export default function Previsao({ vendas = [], receitas = [], cardapio = [], fi
         <Empty>Ainda não há histórico pra prever.<br />Conforme tu fores lançando o caixa e fechando comandas, a previsão vai aparecendo.</Empty>
       ) : (
         <>
+          {/* ---------- O MÊS ---------- */}
+          {mes.total > 0 && (
+            <div className="pv-card" data-pv-mes>
+              <div className="pv-lbl" style={{ marginBottom: 4 }}>{MESES_LONGOS[Number(mes.ym.slice(5)) - 1]}</div>
+              <div style={{ fontSize: 15, fontWeight: 700, lineHeight: 1.4 }}>
+                Deve fechar em <b style={{ fontSize: 22, fontWeight: 800, ...TAB }} data-pv-mes-total>~{reaisCurto(mes.total)}</b>
+              </div>
+              <div style={{ fontSize: 12.5, color: C.muted, marginTop: 4, lineHeight: 1.5, ...TAB }}>
+                Já entrou {reaisCurto(mes.realizado)}{mes.diasAbertos > 0 ? <> · faltam {mes.diasAbertos} {mes.diasAbertos === 1 ? 'dia aberto' : 'dias abertos'} (~{reaisCurto(mes.futuro)})</> : null}
+              </div>
+              {mes.meta > 0 && (
+                <>
+                  <div style={{ position: 'relative', height: 8, borderRadius: 999, background: C.panel2, marginTop: 10, overflow: 'hidden' }}>
+                    <span style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: Math.min(100, (mes.realizado / mes.meta) * 100) + '%', background: C.accent, borderRadius: 999 }} />
+                    <span style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: Math.min(100, (mes.total / mes.meta) * 100) + '%', background: `color-mix(in srgb, ${mes.total >= mes.meta ? C.green : C.amber} 40%, transparent)`, borderRadius: 999 }} />
+                  </div>
+                  <div data-pv-mes-meta={mes.total >= mes.meta ? 'bate' : 'falta'} style={{ fontSize: 13, marginTop: 7, lineHeight: 1.5, color: mes.total >= mes.meta ? C.green : C.amber, fontWeight: 700 }}>
+                    {mes.total >= mes.meta
+                      ? <>Meta de {reaisCurto(mes.meta)}: nesse ritmo, passa uns {reaisCurto(mes.sobra)}.</>
+                      : <>Meta de {reaisCurto(mes.meta)}: nesse ritmo faltam uns {reaisCurto(mes.falta)}{mes.porDiaAMais > 0 ? <> — dá ~{reais(mes.porDiaAMais)} a mais em cada dia aberto</> : null}.</>}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
           {/* ---------- OS PRÓXIMOS 7 DIAS ---------- */}
           <div className="pv-card" data-pv-semana>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
@@ -124,17 +208,19 @@ export default function Previsao({ vendas = [], receitas = [], cardapio = [], fi
                     <span style={{ fontSize: 12, fontWeight: 800, color: on ? C.accent : C.muted }}>{d.rotulo}</span>
                     {d.rotulo === 'Hoje' || d.rotulo === 'Amanhã' ? <span style={{ fontSize: 10.5, color: C.faint, marginTop: -2 }}>{DIA_CURTO[diaDaSemana(d.data)]} {fmtDate(d.data).slice(0, 5)}</span> : null}
                     {fecha ? (
-                      <span style={{ fontSize: 12, color: C.faint, marginTop: 4 }} data-pv-fecha>costuma fechar</span>
+                      <span style={{ fontSize: 12, color: C.faint, marginTop: 4 }} data-pv-fecha>{d.ajuste && d.ajuste.fechado ? 'vais fechar' : 'costuma fechar'}</span>
                     ) : d.esperado > 0 ? (
                       <>
                         <span style={{ fontSize: 15.5, fontWeight: 800, ...TAB }} data-pv-valor>{reaisCurto(d.esperado)}</span>
                         {d.pessoas >= 1 && <span style={{ fontSize: 11, color: C.faint, ...TAB }}>~{inteiro(d.pessoas)} pessoas</span>}
+                        {d.data === hoje && ritmo && ritmo.projecao > 0 && <span data-pv-ritmo-faixa style={{ fontSize: 11, color: C.green, fontWeight: 700, ...TAB }}>ritmo: ~{reaisCurto(ritmo.projecao)}</span>}
                       </>
                     ) : (
                       <span style={{ fontSize: 12, color: C.faint, marginTop: 4 }}>sem histórico</span>
                     )}
                     <span style={{ display: 'flex', flexDirection: 'column', gap: 3, marginTop: 2 }}>
                       {d.feriado && <span className="pv-tag" data-pv-feriado style={{ color: COR_FERIADO[d.feriado.tipo], background: `color-mix(in srgb, ${COR_FERIADO[d.feriado.tipo]} 14%, transparent)` }}>{d.feriado.nome}</span>}
+                      {d.ajuste && !d.ajuste.fechado && d.ajuste.fator !== 1 && <span className="pv-tag" data-pv-faro-tag style={{ color: C.accent, background: `color-mix(in srgb, ${C.accent} 14%, transparent)` }}>teu faro {fatorTxt(d.ajuste.fator)}</span>}
                       {d.reservas.n > 0 && <span className="pv-tag" data-pv-reservas style={{ color: C.green, background: `color-mix(in srgb, ${C.green} 14%, transparent)` }}><Icone nome="calendario" tam="11px" />{d.reservas.n} {d.reservas.n === 1 ? 'reserva' : 'reservas'}</span>}
                     </span>
                     {!fecha && d.esperado > 0 && <span className="pv-barra"><i style={{ height: Math.max(8, (d.esperado / maxDia) * 100) + '%' }} /></span>}
@@ -151,7 +237,9 @@ export default function Previsao({ vendas = [], receitas = [], cardapio = [], fi
             </div>
             {dia.abre === false && (
               <div style={{ fontSize: 13, color: C.muted, marginTop: 6, lineHeight: 1.5 }} data-pv-aviso-fecha>
-                Nas últimas semanas o bar quase não abriu {noDia(dia.diaSemana)}. Se for abrir, a conta abaixo é do que costumava dar quando abria.
+                {dia.ajuste && dia.ajuste.fechado
+                  ? 'Tu marcaste que vais fechar: esse dia não entra no total, no mês nem no preparo.'
+                  : <>Nas últimas semanas o bar quase não abriu {noDia(dia.diaSemana)}. Se for abrir, toca em &quot;Vou abrir&quot; — a conta abaixo é do que costumava dar quando abria.</>}
               </div>
             )}
             {dia.esperado > 0 ? (
@@ -160,11 +248,21 @@ export default function Previsao({ vendas = [], receitas = [], cardapio = [], fi
                   <span style={{ fontSize: 30, fontWeight: 800, color: C.accent, ...TAB }} data-pv-esperado>~{reais(dia.esperado)}</span>
                   <span style={{ fontSize: 13, color: C.muted, ...TAB }} data-pv-entre>normalmente entre {reais(dia.baixo)} e {reais(dia.alto)}</span>
                 </div>
+                {dia.ajuste && dia.ajuste.fator !== 1 && !dia.ajuste.fechado && (
+                  <div data-pv-com-faro style={{ fontSize: 12.5, color: C.accent, marginTop: 2, ...TAB }}>já com o teu {fatorTxt(dia.ajuste.fator)}{dia.ajuste.nota ? ` (${dia.ajuste.nota})` : ''} — a conta sozinha dava ~{reais(dia.conta)}</div>
+                )}
                 <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', fontSize: 13, color: C.muted, marginTop: 6, ...TAB }}>
                   {dia.pessoas >= 1 && <span data-pv-pessoas><Icone nome="pessoa" tam="13px" /> ~{inteiro(dia.pessoas)} pessoas</span>}
                   {dia.mesas >= 1 && <span data-pv-mesas><Icone nome="mesas" tam="13px" /> ~{inteiro(dia.mesas)} mesas</span>}
-                  {dia.agora > 0 && <span data-pv-agora style={{ color: C.text, fontWeight: 700 }}>Até agora: {reais(dia.agora)} nas comandas</span>}
                 </div>
+                {dia.data === hoje && ritmo && ritmo.feito > 0 && (
+                  <div data-pv-ritmo style={{ marginTop: 12, fontSize: 13, lineHeight: 1.55, borderRadius: 10, padding: '10px 12px', background: `color-mix(in srgb, ${C.green} 10%, transparent)` }}>
+                    <b>Ritmo de hoje.</b> Já fecharam <b style={TAB}>{reais(ritmo.feito)}</b> nas comandas.{' '}
+                    {ritmo.projecao > 0
+                      ? <>{numDia(dia.diaSemana)} normal, a essa hora já fechou uns {pct(ritmo.fatia)} do movimento. Juntando o que já entrou com o que costuma vir depois, as comandas de hoje devem fechar em <b style={{ ...TAB, color: C.green }} data-pv-ritmo-valor>~{reais(ritmo.projecao)}</b>.</>
+                      : <>Ainda é cedo pra ler o ritmo — volta mais tarde, quando a casa já tiver girado.</>}
+                  </div>
+                )}
                 {dia.base.length > 0 && (
                   <div style={{ marginTop: 12 }} data-pv-base>
                     <div style={{ fontSize: 12, color: C.faint, marginBottom: 6 }}>De onde vem: {osUltimos(dia.diaSemana)} (os mais recentes pesam mais){prev.tendencia.fator !== 1 ? `, ${prev.tendencia.fator > 1 ? 'com um ajuste pra cima' : 'com um ajuste pra baixo'} pela tendência` : ''}</div>
@@ -180,12 +278,86 @@ export default function Previsao({ vendas = [], receitas = [], cardapio = [], fi
               <div style={{ fontSize: 13, color: C.muted, marginTop: 6 }}>Ainda não tem histórico desse dia da semana.</div>
             )}
 
+            {onAjustes && (
+              <div data-pv-faro style={{ marginTop: 14, borderTop: `1px solid ${C.hair}`, paddingTop: 12 }}>
+                <div style={{ fontSize: 12.5, color: C.muted, marginBottom: 8 }}>Sabe de algo que a conta não sabe? Ajusta pelo teu faro:</div>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  {dia.costuma === false && !(dia.ajuste && dia.ajuste.abrir) ? (
+                    <button type="button" className="pv-pill" data-pv-faro-btn="abrir" onClick={() => ajustar({ abrir: true, fechado: false })}>Vou abrir</button>
+                  ) : (
+                    <button type="button" className={`pv-pill${dia.ajuste && dia.ajuste.fechado ? ' on' : ''}`} data-pv-faro-btn="fechar" onClick={() => ajustar(dia.ajuste && dia.ajuste.fechado ? { fechado: false } : { fechado: true })}>Vou fechar</button>
+                  )}
+                  {!(dia.ajuste && dia.ajuste.fechado) && FATORES.map(([f, rot]) => {
+                    const on = dia.ajuste && Math.abs(dia.ajuste.fator - f) < 1e-9;
+                    return <button key={f} type="button" className={`pv-pill${on ? ' on' : ''}`} data-pv-faro-btn={String(f)} onClick={() => ajustar({ fator: on ? 1 : f })}>{rot}</button>;
+                  })}
+                  {dia.ajuste && <button type="button" className="pv-link" data-pv-faro-btn="tirar" onClick={() => { setNota(''); ajustar({ fator: 1, fechado: false, abrir: false, nota: '' }); }}>Tirar ajuste</button>}
+                </div>
+                {dia.ajuste && (
+                  <input
+                    data-pv-faro-nota value={nota} maxLength={80} placeholder="Por quê? (jogo, show, chuva, evento…)"
+                    onChange={(e) => setNota(e.target.value)}
+                    onBlur={() => { if ((nota || '') !== ((aj[dia.data] && aj[dia.data].nota) || '')) ajustar({ nota }); }}
+                    onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+                    style={{ marginTop: 8, width: '100%', boxSizing: 'border-box', background: C.panel2, border: `1px solid ${C.line}`, borderRadius: 9, color: C.text, padding: '8px 10px', fontSize: 14, font: 'inherit' }}
+                  />
+                )}
+              </div>
+            )}
+
+            {perfil && perfil.ocupacao && perfil.pico && dia.abre !== false && (() => {
+              const oc = perfil.ocupacao;
+              const max = perfil.pico.mesas;
+              let a = oc.findIndex((x) => x >= 0.05 * max), b = 23 - [...oc].reverse().findIndex((x) => x >= 0.05 * max);
+              a = Math.max(0, a); b = Math.min(23, Math.max(a, b));
+              const slots = [];
+              for (let i = a; i <= b; i++) slots.push(i);
+              return (
+                <div data-pv-horario style={{ marginTop: 14, borderTop: `1px solid ${C.hair}`, paddingTop: 12 }}>
+                  <div style={{ fontSize: 14, fontWeight: 800, marginBottom: 3 }}>Quando a casa enche</div>
+                  <div data-pv-horario-txt style={{ fontSize: 12.5, color: C.muted, lineHeight: 1.5, marginBottom: 10 }}>
+                    Começa a encher às {horaTxt(perfil.comeca)}; o pico é das {horaTxt(perfil.janela.de)} às {horaTxt(perfil.janela.ate)}, com ~{inteiro(max)} {Math.round(max) === 1 ? 'mesa aberta' : 'mesas abertas'} ao mesmo tempo ({osUltimos(DIA_LONGO_DE(dia.data))}).
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'flex-end', gap: 3, height: 64 }}>
+                    {slots.map((i) => (
+                      <div key={i} style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3, height: '100%', justifyContent: 'flex-end' }}>
+                        <span data-pv-hora={horaDoSlot(i)} style={{ width: '100%', borderRadius: '4px 4px 1px 1px', height: Math.max(2, (oc[i] / max) * 46) + 'px', background: i === perfil.pico.slot ? C.accent : `color-mix(in srgb, ${C.accent} 45%, transparent)` }} />
+                        <span style={{ fontSize: 9.5, color: C.faint, ...TAB }}>{horaDoSlot(i)}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
+
             {dia.feriado && (
               <div data-pv-feriado-aviso style={{ marginTop: 12, fontSize: 13, lineHeight: 1.5, borderRadius: 10, padding: '9px 11px', background: `color-mix(in srgb, ${COR_FERIADO[dia.feriado.tipo]} 10%, transparent)`, color: C.text }}>
                 <b>{dia.feriado.nome}.</b> {dia.anoPassado && dia.anoPassado.valor > 0
                   ? <>No ano passado ({fmtDate(dia.anoPassado.data)}) entrou {reais(dia.anoPassado.valor)}. </>
-                  : <>Ainda não tem histórico dessa data. </>}
-                {dia.feriado.tipo === 'data' ? 'Data comercial pode mudar o movimento — ajusta pelo teu faro.' : 'Feriado foge do normal — ajusta pelo teu faro.'}
+                  : !(historico && historico.lista.length > 0) ? <>Ainda não tem histórico dessa data. </> : null}
+                {dia.feriado.tipo === 'data' ? 'Data comercial pode mudar o movimento — ajusta pelo teu faro.' : dia.feriado.tipo === 'vespera' ? 'Véspera de feriado costuma fugir do normal — ajusta pelo teu faro.' : 'Feriado foge do normal — ajusta pelo teu faro.'}
+                {historico && historico.lista.length > 0 && (
+                  <div data-pv-historico style={{ marginTop: 8 }}>
+                    {dia.feriado.tipo === 'feriado' && historico.emDiaDeAbrir > 0 && (
+                      <div>Dos {historico.emDiaDeAbrir} {historico.emDiaDeAbrir === 1 ? 'feriado que caiu' : 'feriados que caíram'} em dia de abrir, o bar abriu em {historico.abriuEmDiaDeAbrir}.</div>
+                    )}
+                    {historico.mediana != null && (
+                      <div data-pv-historico-mediana>
+                        {dia.feriado.tipo === 'vespera' ? 'Nas últimas' : 'Nos últimos'} {historico.n} {dia.feriado.tipo === 'vespera' ? 'vésperas de feriado' : dia.feriado.tipo === 'feriado' ? 'feriados abertos' : 'datas assim'}, entrou em geral <b>{pct(historico.mediana - 1)} {historico.mediana >= 1 ? 'a mais' : 'a menos'}</b> que num dia normal{dia.conta > 0 ? <> — se repetir, ~{reais(dia.conta * historico.mediana)}</> : null}.
+                        {onAjustes && dia.conta > 0 && Math.abs(historico.mediana - 1) >= 0.05 && !(dia.ajuste && Math.abs(dia.ajuste.fator - Math.round(historico.mediana * 100) / 100) < 1e-9) && (
+                          <> <button type="button" className="pv-link" data-pv-usar-historico onClick={() => ajustar({ fator: Math.round(historico.mediana * 100) / 100, fechado: false, nota: dia.feriado.tipo === 'vespera' ? 'como nas últimas vésperas' : 'como nos últimos feriados' })}>Usar isso</button></>
+                        )}
+                      </div>
+                    )}
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
+                      {historico.lista.slice(-5).reverse().map((x) => (
+                        <span key={x.data} style={{ fontSize: 11.5, border: `1px solid ${C.hair}`, borderRadius: 8, padding: '3px 7px', color: C.muted, ...TAB }}>
+                          {fmtDate(x.data).slice(0, 5)} {x.abriu ? <b style={{ color: C.text }}>{reaisCurto(x.valor)}</b> : 'fechado'}{x.abriu && x.normal > 0 ? ` (${(x.valor / x.normal).toFixed(1).replace('.', ',')}×)` : ''}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
@@ -235,13 +407,14 @@ export default function Previsao({ vendas = [], receitas = [], cardapio = [], fi
           <div className="pv-card" data-pv-preparo>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 10 }}>
               <span style={{ fontSize: 15, fontWeight: 800 }}>Preparo e compras</span>
-              <span style={{ display: 'flex', gap: 6 }}>
+              <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 <button type="button" data-pv-periodo="dia" className={`pv-pill${periodo === 'dia' ? ' on' : ''}`} onClick={() => setPeriodo('dia')}>Só {dia.rotulo === 'Hoje' || dia.rotulo === 'Amanhã' ? dia.rotulo.toLowerCase() : DIA_CURTO[diaDaSemana(dia.data)].toLowerCase()}</button>
+                {diasFds.length > 0 && <button type="button" data-pv-periodo="fds" className={`pv-pill${periodo === 'fds' ? ' on' : ''}`} onClick={() => setPeriodo('fds')}>Fim de semana</button>}
                 <button type="button" data-pv-periodo="semana" className={`pv-pill${periodo === 'semana' ? ' on' : ''}`} onClick={() => setPeriodo('semana')}>Os 7 dias</button>
               </span>
             </div>
             {preparo.length === 0 ? (
-              <div style={{ fontSize: 13, color: C.faint, lineHeight: 1.5 }}>Monta as fichas técnicas dos pratos e drinks pra ver aqui os ingredientes que vão ser usados.</div>
+              <div style={{ fontSize: 13, color: C.faint, lineHeight: 1.5 }} data-pv-preparo-vazio>{!datasPeriodo && fechadoPorEla ? 'Tu marcaste que vais fechar nesse dia — nada pra preparar.' : 'Monta as fichas técnicas dos pratos e drinks pra ver aqui os ingredientes que vão ser usados.'}</div>
             ) : (
               <>
                 <div style={{ fontSize: 13, color: faltam.length ? C.text : C.green, fontWeight: 700, marginBottom: 8 }} data-pv-faltam={faltam.length}>
@@ -293,6 +466,12 @@ export default function Previsao({ vendas = [], receitas = [], cardapio = [], fi
                 {' '}num <b style={{ color: C.text }}>dia sozinho</b>{res.erroSemana != null && res.erroDia > res.erroSemana + 0.02 ? <> o erro é maior, uns <b style={{ color: C.text, ...TAB }}>{pct(res.erroDia)}</b> — chuva, jogo e evento mexem muito num dia só.</> : <>, uns <b style={{ color: C.text, ...TAB }}>{pct(res.erroDia)}</b>.</>}
                 {Math.abs(res.vies) >= 0.05 && <> No geral tem ficado <b style={{ color: C.text }}>{pct(res.vies)} {res.vies < 0 ? 'abaixo' : 'acima'}</b> do real{res.vies < 0 && prev.tendencia.mudanca > 0 ? ' (o bar está crescendo mais rápido que a média acompanha)' : ''}.</>}
               </div>
+              {faro.n > 0 && (
+                <div data-pv-faro-acerto style={{ fontSize: 13, lineHeight: 1.5, marginBottom: 10, borderRadius: 10, padding: '9px 11px', background: `color-mix(in srgb, ${C.accent} 10%, transparent)` }}>
+                  <b>Teu faro:</b> nos {faro.n} {faro.n === 1 ? 'dia que tu ajustaste' : 'dias que tu ajustaste'}, chegou mais perto do real que a conta em <b>{faro.faroMelhor}</b>.
+                  {' '}{faro.lista.slice(-3).reverse().map((x) => `${fmtDate(x.data).slice(0, 5)}: conta ${reaisCurto(x.conta)}, faro ${reaisCurto(x.faro)}, real ${reaisCurto(x.real)}`).join(' · ')}
+                </div>
+              )}
               {recentes.map((x) => {
                 const dif = (x.real - x.previsto) / x.previsto;
                 return (
