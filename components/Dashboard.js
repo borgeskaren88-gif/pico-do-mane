@@ -1208,7 +1208,7 @@ export default function Dashboard() {
         {tab === 'notificacoes' && <Notificacoes />}
         {tab === 'widget' && <Widget />}
         {tab === 'precificacao' && <Precificacao cardapio={cardapio} fichas={fichas} estoque={estoque} compras={compras} vendas={vendas} onCardapio={upd.cardapio} onAcaoEstoque={estoqueAcao} />}
-        {tab === 'previsao' && <Previsao vendas={vendas} cardapio={cardapio} fichas={fichas} estoque={estoque} />}
+        {tab === 'previsao' && <Previsao vendas={vendas} receitas={receitas} cardapio={cardapio} fichas={fichas} estoque={estoque} onRepor={reporLista} naLista={new Set(listaCompras.filter((i) => !i.comprado).map((i) => (i.nome || '').trim().toLowerCase()))} onVerLista={() => { setSubAbast('lista'); setTab('abastecimento'); if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'auto' }); }} />}
         {tab === 'despesarapida' && <DespesaRapida dados={despesas} onChange={upd.despesas} textoInicial={despesaInicial} />}
         {tab === 'acessos' && <Acessos />}
         {tab === 'assinatura' && (<><PageTitle sub="Teste grátis, mensalidade e pagamento">Assinatura</PageTitle><Assinatura /></>)}
