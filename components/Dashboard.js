@@ -187,6 +187,11 @@ export default function Dashboard() {
   // A meta de faturamento do mês e os dias em que o bar abre. Não é lista: é
   // um objetinho { padrao, diasSemana, '2026-10': ... }.
   const [metas, setMetas] = useState(null);
+  // Os ajustes que ela faz na Previsão pelo próprio faro ("sábado tem jogo:
+  // +20%", "dia 24 vou fechar"). Objetinho { 'AAAA-MM-DD': { fator, fechado,
+  // abrir, nota, previstoAntes } } — o previstoAntes deixa ver depois se o faro
+  // ou a conta chegou mais perto.
+  const [previsaoAjustes, setPrevisaoAjustes] = useState({});
   // As conferências de caixa: "no dia tal eu contei e tinha tanto". É a âncora
   // do saldo que atravessa os meses (lib/saldo.js). Lista curta, uma por vez
   // que ela confere — mora no painel junto com as outras listas pequenas.
@@ -306,6 +311,7 @@ export default function Dashboard() {
       setListaCozinha(arr(salvo && salvo.listaCozinha));
       setListasModelo(arr(salvo && salvo.listasModelo));
       setMetas((salvo && typeof salvo.metas === 'object' && salvo.metas) || null);
+      setPrevisaoAjustes((salvo && salvo.previsaoAjustes && typeof salvo.previsaoAjustes === 'object' && !Array.isArray(salvo.previsaoAjustes) && salvo.previsaoAjustes) || {});
       setConferenciasCaixa(arr(salvo && salvo.conferenciasCaixa));
       setControleDoses((salvo && typeof salvo.controleDoses === 'object' && salvo.controleDoses) || null);
       setNegocio(lerNegocio(salvo || {}));
@@ -470,6 +476,7 @@ export default function Dashboard() {
     mei: (v) => { setMei(v); salvarTudo({ mei: v }); },
     fritadeira: (v) => { setFritadeira(v); salvarTudo({ fritadeira: v }); },
     metas: (v) => { setMetas(v); salvarTudo({ metas: v }); },
+    previsaoAjustes: (v) => { setPrevisaoAjustes(v); salvarTudo({ previsaoAjustes: v }); },
     conferenciasCaixa: (v) => { setConferenciasCaixa(v); salvarTudo({ conferenciasCaixa: v }); },
     controleDoses: (v) => { setControleDoses(v); salvarTudo({ controleDoses: v }); },
     negocio: (v) => { setNegocio(v); salvarTudo({ negocio: v }); },
@@ -1208,7 +1215,7 @@ export default function Dashboard() {
         {tab === 'notificacoes' && <Notificacoes />}
         {tab === 'widget' && <Widget />}
         {tab === 'precificacao' && <Precificacao cardapio={cardapio} fichas={fichas} estoque={estoque} compras={compras} vendas={vendas} onCardapio={upd.cardapio} onAcaoEstoque={estoqueAcao} />}
-        {tab === 'previsao' && <Previsao vendas={vendas} cardapio={cardapio} fichas={fichas} estoque={estoque} />}
+        {tab === 'previsao' && <Previsao vendas={vendas} receitas={receitas} cardapio={cardapio} fichas={fichas} estoque={estoque} metas={metas} ajustes={previsaoAjustes} onAjustes={upd.previsaoAjustes} onRecarregar={carregarVendas} onRepor={reporLista} naLista={new Set(listaCompras.filter((i) => !i.comprado).map((i) => (i.nome || '').trim().toLowerCase()))} onVerLista={() => { setSubAbast('lista'); setTab('abastecimento'); if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'auto' }); }} />}
         {tab === 'despesarapida' && <DespesaRapida dados={despesas} onChange={upd.despesas} textoInicial={despesaInicial} />}
         {tab === 'acessos' && <Acessos />}
         {tab === 'assinatura' && (<><PageTitle sub="Teste grátis, mensalidade e pagamento">Assinatura</PageTitle><Assinatura /></>)}
