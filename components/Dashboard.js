@@ -1136,19 +1136,25 @@ export default function Dashboard() {
             {subAbast === 'lista' && (
               <>
                 <div style={{ display: 'inline-flex', background: C.panel2, border: `1px solid ${C.line}`, borderRadius: 10, padding: 2, gap: 2, marginBottom: 14 }}>
-                  {[['minha', 'Minha lista'], ['cozinha', 'Da cozinha']].map(([v, rot]) => (
-                    <button key={v} onClick={() => setQualLista(v)} style={{
-                      border: 'none', cursor: 'pointer', borderRadius: 8, padding: '6px 14px', fontSize: 13, fontWeight: 700,
-                      background: qualLista === v ? C.accent : 'transparent', color: qualLista === v ? C.onAccent : C.muted,
-                    }}>{rot}</button>
-                  ))}
+                  {[['minha', 'Minha lista', listaCompras], ['cozinha', 'Da cozinha', listaCozinha]].map(([v, rot, l]) => {
+                    // Quantos itens em aberto em cada uma: dá pra ver que a
+                    // cozinha pediu coisa sem precisar abrir a lista dela.
+                    const n = l.filter((i) => i && !i.comprado).length;
+                    return (
+                      <button key={v} data-qual-lista={v} onClick={() => setQualLista(v)} style={{
+                        border: 'none', cursor: 'pointer', borderRadius: 8, padding: '6px 14px', fontSize: 13, fontWeight: 700,
+                        background: qualLista === v ? C.accent : 'transparent', color: qualLista === v ? C.onAccent : C.muted,
+                      }}>{rot}{n > 0 && <span style={{ fontWeight: 600, opacity: 0.8 }}> · {n}</span>}</button>
+                    );
+                  })}
                 </div>
                 <ListaCompras key={qualLista}
                   itens={qualLista === 'cozinha' ? listaCozinha : listaCompras}
-                  modelos={listasModelo} cotacoes={cotacoes} compras={compras} despesas={despesas} estoque={estoque} onAplicar={aplicarLista}
+                  outraLista={qualLista === 'cozinha' ? listaCompras : listaCozinha}
+                  modelos={listasModelo} cotacoes={cotacoes} compras={compras} despesas={despesas} estoque={estoque} fichas={fichas} cardapio={cardapio} onAplicar={aplicarLista}
                   tarefasCozinha={tarefasCozinha} onTarefasCozinha={upd.tarefasCozinha}
                   subtitulo={qualLista === 'cozinha' ? 'O que a cozinha pediu pra repor' : 'O que falta repor no bar'}
-                  mostrarTarefasCozinha={qualLista === 'cozinha'} />
+                  mostrarTarefasCozinha={qualLista === 'cozinha'} sugerir={qualLista === 'minha'} />
               </>
             )}
 
