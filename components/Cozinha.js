@@ -2,6 +2,7 @@
 import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { C, Card, Btn, Field, TextInput, NumInput, Empty, SecTitle, PageTitle, LogoMark, pageBg } from './ui';
+import Comandas from './Comandas';
 import AvisoReservas from './AvisoReservas';
 import ReservasLista from './ReservasLista';
 import { uid, num, fmtDate } from '../lib/util';
@@ -27,7 +28,10 @@ export default function Cozinha({ embutido = false, so = '' }) {
   // `so`: a gerente abre UMA tela da cozinha pelo menu dela (ex.: a lista de
   // compras). Aí a barra de abas e os avisos daqui somem — o menu e os avisos
   // da tela dela já fazem esse papel.
-  const aba = so || abaInterna; // 'ponto' | 'compras' | 'reservas' | 'porcoes' | 'estoque' | 'garrafas'
+  const aba = so || abaInterna; // 'ponto' | 'central' | 'compras' | 'porcoes' | 'estoque' | 'fichas' | 'garrafas'
+  // Dentro da Central: as comandas abertas (com as cores do tempo sem pedir)
+  // ou as reservas.
+  const [subCentral, setSubCentral] = useState('comandas');
   const [itens, setItens] = useState([]);
   const [tarefas, setTarefas] = useState([]);
   const [carregando, setCarregando] = useState(true);
@@ -155,7 +159,7 @@ export default function Cozinha({ embutido = false, so = '' }) {
         {!so && (<>
         <AvisoReservas />
         <AbasEquipe embutido={embutido} aba={aba} onAba={setAba}
-          abas={[['ponto', 'Ponto', 'relogio'], ['compras', 'Compras', 'carrinho'], ['reservas', 'Reservas', 'calendario'], ['porcoes', 'Porções', 'panela'], ['estoque', 'Estoque', 'caixa'], ['fichas', 'Fichas', 'ficha'], ['garrafas', 'Garrafas', 'garrafa']]} />
+          abas={[['ponto', 'Ponto', 'relogio'], ['central', 'Central', 'mesas'], ['compras', 'Compras', 'carrinho'], ['porcoes', 'Porções', 'panela'], ['estoque', 'Estoque', 'caixa'], ['fichas', 'Fichas', 'ficha'], ['garrafas', 'Garrafas', 'garrafa']]} />
 
         {/* A cozinha é quem mais aperta: termina o prato e avisa daqui. */}
         <PedidoPronto />
@@ -211,7 +215,25 @@ export default function Cozinha({ embutido = false, so = '' }) {
         </div>
         </>)}
 
-        {aba === 'reservas' && <ReservasLista sub="O que já está marcado, pra cozinha se preparar. Quem anota é a Mari." />}
+        {/* A CENTRAL DE OPERAÇÕES, a mesma de todos os acessos: a cozinha vê
+            as comandas abertas e há quanto tempo cada uma está sem pedir, e
+            também abre, lança e fecha comanda — às vezes quem está na cozinha
+            é quem atende. O caixa fica com quem abre o turno. As reservas
+            moram aqui dentro (no celular, o menu de baixo não tem espaço pra
+            mais uma aba). */}
+        {aba === 'central' && (<>
+          <PageTitle sub="Comandas e reservas — a mesma tela do atendimento (o caixa é de quem abre o turno)">Central de Operações</PageTitle>
+          <div style={{ display: 'flex', flexWrap: 'wrap', background: C.panel2, border: `1px solid ${C.line}`, borderRadius: 10, padding: 2, gap: 2, marginBottom: 14 }}>
+            {[['comandas', 'Comandas'], ['reservas', 'Reservas']].map(([v, rotulo]) => (
+              <button key={v} data-sub={v} onClick={() => setSubCentral(v)} style={{
+                flexShrink: 0, border: 'none', cursor: 'pointer', borderRadius: 8, padding: '6px 14px', fontSize: 13, fontWeight: 700,
+                background: subCentral === v ? C.accent : 'transparent', color: subCentral === v ? C.onAccent : C.muted, whiteSpace: 'nowrap',
+              }}>{rotulo}</button>
+            ))}
+          </div>
+          {subCentral === 'comandas' && <Comandas papel="cozinha" />}
+          {subCentral === 'reservas' && <ReservasLista sub="O que já está marcado, pra cozinha se preparar. Quem anota é a Mari." />}
+        </>)}
 
         {aba === 'porcoes' && <PorcoesCozinha />}
 

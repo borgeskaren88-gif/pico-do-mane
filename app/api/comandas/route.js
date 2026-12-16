@@ -20,7 +20,9 @@ const PREFIXO = 'comanda:';
 // painel. Serve pra uma coisa só, e é a que faltava — desfazer.
 const CORTESIA = 'cortesia:';
 
-// Só a dona e o garçom mexem em comandas. A cozinha não (ela não vê valores).
+// Quem mexe em comandas: todo mundo que tem a Central de Operações — e hoje
+// são todos os acessos, a cozinha inclusive ("quero a central de operações em
+// todos os logins"). Às vezes quem está na cozinha é quem atende.
 function papel() {
   const p = papelDaSessao(cookies().get(nomeCookie())?.value);
   // A gerente faz tudo que o atendimento faz nas comandas. O que é só da dona
@@ -30,7 +32,10 @@ function papel() {
   // lança e fecha comanda. Caixa ele não abre (a rota do caixa não o deixa
   // entrar), e o que é só da dona continua só da dona — cada checagem abaixo
   // já olha `p !== 'dona'`.
-  return p === 'dona' || p === 'garcom' || p === 'gerente' || p === 'reservas' ? p : null;
+  // A COZINHA entra do mesmo jeito que o diretor de criação: abre, lança e
+  // fecha comanda; o caixa continua fechado pra ela (a rota do caixa não a
+  // deixa entrar).
+  return p === 'dona' || p === 'garcom' || p === 'gerente' || p === 'reservas' || p === 'cozinha' ? p : null;
 }
 
 const txt = (v, max) => String(v == null ? '' : v).slice(0, max).trim();
@@ -790,7 +795,7 @@ export async function POST(request) {
         const it = novos.find((x) => x.id === itemId);
         await notificarSaidaSemVenda(sb, {
           titulo: `${motivo}: ${limparNome(it?.nome)}`,
-          descricao: `${qtd} ${it?.unidade || 'un'} · ${quem ? `${quem} · ` : ''}lançado pel${p === 'dona' ? 'a dona' : p === 'gerente' ? 'a gerência' : p === 'reservas' ? 'o diretor de criação' : 'o atendimento'}`,
+          descricao: `${qtd} ${it?.unidade || 'un'} · ${quem ? `${quem} · ` : ''}lançado pel${p === 'dona' ? 'a dona' : p === 'gerente' ? 'a gerência' : p === 'reservas' ? 'o diretor de criação' : p === 'cozinha' ? 'a cozinha' : 'o atendimento'}`,
           valor: qtd * num(it?.custo),
         });
       } catch (e) { /* push nunca quebra a baixa */ }
@@ -876,7 +881,7 @@ export async function POST(request) {
         }]);
       } catch (e) { /* o histórico é um luxo; a baixa já aconteceu */ }
       try { await notificarEstoqueCritico(sb, estoque, novoEstoque); } catch (e) { /* push nunca quebra a baixa */ }
-      try { await notificarSaidaSemVenda(sb, { titulo: `${motivoBase}: ${nomeCompleto}`, descricao: `${qtd} ${qtd === 1 ? 'unidade' : 'unidades'}${quem ? ` · ${quem}` : ''} · lançado pel${p === 'dona' ? 'a dona' : p === 'gerente' ? 'a gerência' : 'o atendimento'}` }); } catch (e) { /* push nunca quebra a baixa */ }
+      try { await notificarSaidaSemVenda(sb, { titulo: `${motivoBase}: ${nomeCompleto}`, descricao: `${qtd} ${qtd === 1 ? 'unidade' : 'unidades'}${quem ? ` · ${quem}` : ''} · lançado pel${p === 'dona' ? 'a dona' : p === 'gerente' ? 'a gerência' : p === 'reservas' ? 'o diretor de criação' : p === 'cozinha' ? 'a cozinha' : 'o atendimento'}` }); } catch (e) { /* push nunca quebra a baixa */ }
       return NextResponse.json({ ok: true, prato: nomeCompleto, quem, id: idCortesia });
     }
 
