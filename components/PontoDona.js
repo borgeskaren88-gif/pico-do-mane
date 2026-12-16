@@ -2,6 +2,8 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { C, Card, Btn, Empty, SecTitle, PageTitle, KPI } from './ui';
 import RelogioPonto from './RelogioPonto';
+import PontoLocal from './PontoLocal';
+import { textoDoLocal, localPedeAtencao, horarioDaBatida, horarioTxt } from '../lib/localBar';
 import { fmtDate, todayISO, mesLabel, brl, num } from '../lib/util';
 import { pagoNaFolha, abatidoNaFolha, situacaoDoPagamento, periodoDaData, rotuloDoPeriodo, fechamentoValido, turnoEsquecido, saldoDaPessoa, saldoAcumulado, emReais, valorHoraDoMes, diasDeEscalaDoMes, horasJornada as horasJornadaLib, horasDoTurno, fmtHoras, recadoDoSaldo, aPagarNoMes, saldoAntesDoMes, alternadoValido, diasPorSemana, proximosAlternados } from '../lib/ponto';
 
@@ -47,12 +49,14 @@ export default function PontoDona() {
   const [lancarAberto, setLancarAberto] = useState(false);
   const [lanc, setLanc] = useState({ nome: '', setor: 'cozinha', data: '', entrada: '16:00', saida: '00:00' });
   const [msgLanc, setMsgLanc] = useState('');
+  // Onde fica o bar (só a dona recebe). Sem ele, o ponto não pede localização.
+  const [localBar, setLocalBar] = useState(null);
 
   const carregar = useCallback(async () => {
     try {
       const r = await fetch('/api/ponto', { cache: 'no-store' });
       const j = await r.json();
-      if (j.ok) { setRegistros(Array.isArray(j.registros) ? j.registros : []); setJornadas(j.jornadas && typeof j.jornadas === 'object' ? j.jornadas : {}); setFech(fechamentoValido(j.config && j.config.fechamentoDia)); setPix(j.pix && typeof j.pix === 'object' ? j.pix : {}); setPagamentos(Array.isArray(j.pagamentos) ? j.pagamentos : []); }
+      if (j.ok) { setRegistros(Array.isArray(j.registros) ? j.registros : []); setJornadas(j.jornadas && typeof j.jornadas === 'object' ? j.jornadas : {}); setFech(fechamentoValido(j.config && j.config.fechamentoDia)); setPix(j.pix && typeof j.pix === 'object' ? j.pix : {}); setPagamentos(Array.isArray(j.pagamentos) ? j.pagamentos : []); setLocalBar(j.localBar || null); }
     } catch { /* offline */ }
     finally { setCarregado(true); }
   }, []);
@@ -207,8 +211,9 @@ export default function PontoDona() {
     return [...set].sort().reverse().slice(0, 12);
   }, [registros, fech, periodoAtual]);
 
+  const doMesSel = useMemo(() => registros.filter((r) => periodoDaData(r.data, fech) === ym), [registros, fech, ym]);
   const pessoas = useMemo(() => {
-    const doMes = registros.filter((r) => periodoDaData(r.data, fech) === ym);
+    const doMes = doMesSel;
     const map = new Map();
     for (const r of doMes) {
       // O EXTRA É OUTRA PESSOA, mesmo com o mesmo nome. Um "João" que veio
@@ -241,7 +246,7 @@ export default function PontoDona() {
       g.antes = saldoAntesDoMes(todosDela, jornadas[g.papel], ym, hojeISO, fech);
     }
     return [...map.values()].sort((a, b) => b.horas - a.horas);
-  }, [registros, ym, jornadas, fech, pagamentos]);
+  }, [registros, doMesSel, ym, jornadas, fech, pagamentos]);
 
   const totalHoras = pessoas.reduce((s, p) => s + p.horas, 0);
   // Soma da equipe pro relógio grande: só entra quem tem jornada configurada,
@@ -671,11 +676,15 @@ export default function PontoDona() {
           {trabalhandoAgora.map((r) => (
             <div key={r.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 14, padding: '4px 0' }}>
               <span style={{ fontWeight: 700 }}>{r.nome}{rotuloSetor(r.papel) ? <span style={{ color: C.faint, fontWeight: 500 }}> · {rotuloSetor(r.papel)}</span> : null}</span>
-              <span style={{ color: C.muted }}>desde {fmtDate(r.data)} {horaBR(r.entrada)}</span>
+              <span style={{ color: C.muted, textAlign: 'right' }}>desde {fmtDate(r.data)} {horaBR(r.entrada)}
+                {localPedeAtencao(r.localEntrada) && <span data-agora-local style={{ display: 'block', fontSize: 11.5, fontWeight: 700, color: r.localEntrada.status === 'fora' ? C.red : C.amber }}>📍 {textoDoLocal(r.localEntrada)}</span>}
+              </span>
             </div>
           ))}
         </Card>
       )}
+
+      {carregado && <PontoLocal registros={doMesSel} jornadas={jornadas} localBar={localBar} onLocalBar={setLocalBar} folha={nomeFolha(ym)} />}
 
       <SecTitle>Por pessoa</SecTitle>
       <div style={{ display: 'flex', gap: 6, marginBottom: 10, flexWrap: 'wrap' }}>
@@ -734,6 +743,10 @@ export default function PontoDona() {
                   // "saiu 2h antes, toda vez" aparece — no total do mês isso
                   // sumia dentro da soma.
                   const dif = t && t.esperado != null && !t.aberto ? t.diff : null;
+                  // Onde bateu e se bateu muito fora da escala. Turno lançado à
+                  // mão não tem batida, então não tem nem um nem outro.
+                  const hr = r.manual ? null : horarioDaBatida(r, jornadas[r.papel]);
+                  const locs = [['Entrada', r.localEntrada], ['Saída', r.localSaida]].filter(([, l]) => l && typeof l === 'object');
                   return (
                   <Card key={r.id} style={{ marginBottom: 6, padding: '10px 14px' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
@@ -747,6 +760,18 @@ export default function PontoDona() {
                         )}
                         {t && t.extra && (
                           <span style={{ display: 'block', fontSize: 11, fontWeight: 700, color: C.accent, marginTop: 2 }}>dia fora da escala — contou tudo como extra</span>
+                        )}
+                        {hr && (hr.entrouAntes || hr.saiuDepois) ? (
+                          <span data-turno-horario style={{ display: 'block', fontSize: 11, fontWeight: 700, color: C.amber, marginTop: 2 }}>
+                            {[hr.entrouAntes ? `entrou ${horarioTxt('entrada', hr.entrouAntes, hr.escalaEntrada, hr.escalaSaida)}` : '', hr.saiuDepois ? `saiu ${horarioTxt('saida', hr.saiuDepois, hr.escalaEntrada, hr.escalaSaida)}` : ''].filter(Boolean).join(' · ')}
+                          </span>
+                        ) : null}
+                        {locs.length > 0 && (
+                          <span data-turno-local style={{ display: 'block', fontSize: 11, fontWeight: 600, marginTop: 2 }}>
+                            📍 {locs.map(([rot, l], i) => (
+                              <React.Fragment key={rot}>{i > 0 ? <span style={{ color: C.faint }}> · </span> : null}<span style={{ color: C.faint }}>{rot}: </span><span style={{ color: l.status === 'fora' ? C.red : l.status === 'sem' ? C.amber : l.status === 'bar' ? C.green : C.faint, fontWeight: 700 }}>{textoDoLocal(l)}</span></React.Fragment>
+                            ))}
+                          </span>
                         )}
                       </span>
                       <span style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>

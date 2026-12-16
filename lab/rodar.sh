@@ -25,7 +25,11 @@ sleep 1
 # chave de IA no servidor; o teste dele pede uma chave de mentira aqui. Ligar
 # isso pra todos os testes mudaria a tela de todos — então é só pra quem pede.
 EXTRA=$(grep -h "^// LAB_ENV: " "$@" 2>/dev/null | sed 's#^// LAB_ENV: ##' | tr '\n' ' ')
-( cd "$AQUI/.." && env $EXTRA SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_SERVICE_ROLE_KEY=chave-de-mentira \
+# O TEMPO (CPTEC/NASA) NUNCA SAI PRA INTERNET NO LABORATÓRIO: por padrão os
+# endereços apontam pra uma porta fechada (a busca falha na hora e a tela segue
+# sem o tempo). O teste do clima troca pelos do servidor de mentira dele, com
+# LAB_ENV — que vem depois e por isso vale.
+( cd "$AQUI/.." && env CLIMA_CPTEC_URL=http://127.0.0.1:9/cptec CLIMA_NASA_URL=http://127.0.0.1:9/nasa $EXTRA SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_SERVICE_ROLE_KEY=chave-de-mentira \
   APP_PASSWORD=Teste@123 SESSION_SECRET=um-texto-longo-e-aleatorio-so-pra-teste \
   NEGOCIO_UNICO=pico-do-mane nohup npx next start -p 3100 > "lab/app.log" 2>&1 & )
 sleep 6

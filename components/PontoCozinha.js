@@ -2,6 +2,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { C, Card, Btn, Field, TextInput, Empty, SecTitle, KPI } from './ui';
 import { mesLabel, fmtDate } from '../lib/util';
+import { lerLocalDoCelular } from '../lib/localBar';
 import { saldoDaPessoa, recadoDoSaldo, horasDoTurno, fmtHoras, periodoDaData, rotuloDoPeriodo, fechamentoValido, turnoEsquecido } from '../lib/ponto';
 
 const norm = (s) => (s || '').trim().toLowerCase();
@@ -21,12 +22,14 @@ export default function PontoCozinha() {
   const [erro, setErro] = useState('');
   const [carregado, setCarregado] = useState(false);
   const [verTurnos, setVerTurnos] = useState({});
+  const [localLigado, setLocalLigado] = useState(false);
+  const [lendoLocal, setLendoLocal] = useState(false);
 
   const carregar = useCallback(async () => {
     try {
       const r = await fetch('/api/ponto', { cache: 'no-store' });
       const j = await r.json();
-      if (j.ok) { setRegistros(Array.isArray(j.registros) ? j.registros : []); setJornadas(j.jornadas && typeof j.jornadas === 'object' ? j.jornadas : {}); setPapel(j.papel || ''); setFech(fechamentoValido(j.config && j.config.fechamentoDia)); }
+      if (j.ok) { setRegistros(Array.isArray(j.registros) ? j.registros : []); setJornadas(j.jornadas && typeof j.jornadas === 'object' ? j.jornadas : {}); setPapel(j.papel || ''); setFech(fechamentoValido(j.config && j.config.fechamentoDia)); setLocalLigado(!!(j.config && j.config.localLigado)); }
     } catch { /* offline */ }
     finally { setCarregado(true); }
   }, []);
@@ -119,16 +122,23 @@ export default function PontoCozinha() {
     if (!n) { setErro('Escreva seu nome primeiro.'); return; }
     setBusy(true); setErro(''); setMsg('');
     try {
-      const r = await fetch('/api/ponto', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ acao, nome: n }) });
+      let local;
+      // Nunca segura a batida: se a pessoa nega, o celular demora ou não tem
+      // GPS, o ponto vai assim mesmo, marcado "sem localização" pra dona.
+      if (localLigado) { setLendoLocal(true); local = await lerLocalDoCelular(); setLendoLocal(false); }
+      const r = await fetch('/api/ponto', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(local ? { acao, nome: n, local } : { acao, nome: n }) });
       const j = await r.json();
       if (!j.ok) { setErro(j.erro || 'Não consegui registrar.'); }
       else {
         const dd = (j.esqueceuAntes && j.esqueceuAntes[0] && j.esqueceuAntes[0].data) ? `${j.esqueceuAntes[0].data.slice(8, 10)}/${j.esqueceuAntes[0].data.slice(5, 7)}` : '';
-        setMsg(acao === 'entrada' ? `Entrada registrada — bom trabalho, ${n}! 👋${dd ? ` O turno de ${dd} ficou sem saída: avisa a dona pra corrigir.` : ''}` : `Saída registrada. Até logo, ${n}! 👋`);
+        // A pessoa vê o mesmo que a dona vai ver — sem surpresa depois.
+        const st = j.local && j.local.status;
+        const onde = st === 'bar' ? ' 📍 No bar.' : st === 'fora' ? ' 📍 Pela localização, você não estava no bar — a dona vai ver assim.' : st === 'incerto' ? ' 📍 O sinal do celular estava fraco; a localização ficou incerta.' : st === 'sem' ? ' 📍 Foi sem localização — a dona vai ver assim. Se puder, deixa o celular mostrar a localização na próxima.' : '';
+        setMsg((acao === 'entrada' ? `Entrada registrada — bom trabalho, ${n}! 👋${dd ? ` O turno de ${dd} ficou sem saída: avisa a dona pra corrigir.` : ''}` : `Saída registrada. Até logo, ${n}! 👋`) + onde);
         setNome(''); await carregar();
       }
     } catch { setErro('Sem conexão.'); }
-    finally { setBusy(false); }
+    finally { setBusy(false); setLendoLocal(false); }
   };
 
   return (
@@ -136,6 +146,13 @@ export default function PontoCozinha() {
       <Card style={{ marginBottom: 14, background: C.panel2 }}>
         <div style={{ fontSize: 15, fontWeight: 800, marginBottom: 4 }}>Ponto</div>
         <div style={{ fontSize: 13, color: C.muted, lineHeight: 1.5 }}>Ao chegar, escreva seu nome e toque em <b style={{ color: C.text }}>Entrada</b>. Ao ir embora, toque em <b style={{ color: C.text }}>Saída</b>.</div>
+        {/* Transparência: quem bate precisa saber que a localização é lida, quando
+            e o que fica guardado. */}
+        {localLigado && (
+          <div data-aviso-local style={{ fontSize: 12, color: C.faint, lineHeight: 1.5, marginTop: 8 }}>
+            📍 Na hora de bater, o celular mostra a localização <b>uma vez</b>, só pra saber se você está no bar. Fica guardado só “no bar” ou a distância até o bar — nunca o lugar onde você estava. Se não quiser mostrar, o ponto vale do mesmo jeito.
+          </div>
+        )}
       </Card>
 
       {msg && <Card style={{ marginBottom: 12, borderColor: C.green }}><div style={{ color: C.green, fontSize: 14, fontWeight: 700 }}>{msg}</div></Card>}
@@ -169,10 +186,10 @@ export default function PontoCozinha() {
         {abertoDoNome ? (
           <>
             <div style={{ fontSize: 13, color: C.amber, fontWeight: 700, marginBottom: 8 }}>Entrada às {horaBR(abertoDoNome.entrada)} — em trabalho.</div>
-            <Btn kind="danger" onClick={() => bater('saida')} disabled={busy}>{busy ? '…' : 'Registrar Saída'}</Btn>
+            <Btn kind="danger" onClick={() => bater('saida')} disabled={busy}>{busy ? (lendoLocal ? 'Vendo a localização…' : '…') : 'Registrar Saída'}</Btn>
           </>
         ) : (
-          <Btn kind="ok" onClick={() => bater('entrada')} disabled={busy}>{busy ? '…' : 'Registrar Entrada'}</Btn>
+          <Btn kind="ok" onClick={() => bater('entrada')} disabled={busy}>{busy ? (lendoLocal ? 'Vendo a localização…' : '…') : 'Registrar Entrada'}</Btn>
         )}
       </Card>
 
