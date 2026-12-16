@@ -341,6 +341,7 @@ export default function Comandas({ papel = 'dona' }) {
   // quem passa pelo salão ver de longe qual mesa ninguém atende faz tempo.
   const [agora, setAgora] = useState(() => Date.now());
   useEffect(() => { const t = setInterval(() => setAgora(Date.now()), 30000); return () => clearInterval(t); }, []);
+  const tempoDaComanda = (c) => tempoParado(c, agora);
 
   // AS RESERVAS DE HOJE QUE TÊM MESA GUARDADA. A mesa livre aparece roxa,
   // com a hora e o nome, pra ninguém sentar outro grupo nela.
@@ -648,7 +649,7 @@ export default function Comandas({ papel = 'dona' }) {
 
   // Formata o horário de abertura (HH:MM).
   const horaAbertura = (iso) => { if (!iso) return ''; const d = new Date(iso); return isNaN(d.getTime()) ? '' : d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); };
-  const rotuloPapel = (x) => (x === 'garcom' ? 'Garçom' : x === 'dona' ? nomeDoPapel('dona') : '');
+  const rotuloPapel = (x) => (x === 'garcom' ? 'Garçom' : x === 'dona' ? nomeDoPapel('dona') : x === 'cozinha' ? nomeDoPapel('cozinha') : '');
 
   const cardapioGrupos = useMemo(() => {
     const ordem = [...categoriasDoCardapio(cats, cardapio), ''];
@@ -1347,19 +1348,36 @@ export default function Comandas({ papel = 'dona' }) {
             ) : lista.length === 0 ? (
               <Empty>Nenhuma pulseira ou nome com “{buscaPulseira}”.</Empty>
             ) : (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 10 }}>
-                {lista.map((c) => (
-                  <button key={c.id} data-pulseira={c.mesa} onClick={() => setSelId(c.id)} disabled={busy}
-                    style={{ cursor: 'pointer', borderRadius: 18, padding: '14px 12px', minHeight: 104, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 3, border: 'none', background: C.accent, boxShadow: C.cardShadow, color: C.onAccent }}>
-                    <span style={{ fontSize: 9, fontWeight: 800, letterSpacing: '.1em', textTransform: 'uppercase', color: `color-mix(in srgb, ${C.onAccent} 72%, transparent)` }}>Pulseira</span>
-                    <span style={{ fontSize: 24, fontWeight: 800, lineHeight: 1 }}>{c.mesa}</span>
-                    {c.nome && <span style={{ fontSize: 12, fontWeight: 700, maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.nome}</span>}
-                    <span style={{ fontSize: 14, fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>{verValores ? brl(contaDe(c).total) : 'R$ •••'}</span>
-                    {c.pessoas > 0 && <span style={{ fontSize: 9, fontWeight: 700, color: `color-mix(in srgb, ${C.onAccent} 72%, transparent)` }}>{c.pessoas} pessoa{c.pessoas === 1 ? '' : 's'}</span>}
-                  </button>
-                ))}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: '14px 10px', paddingTop: 6 }}>
+                {lista.map((c) => {
+                  // As MESMAS cores do mapa de mesas: 30 min sem pedir fica
+                  // amarela, 1 hora fica vermelha. Na pulseira também tem gente
+                  // esperando — só não tem número de mesa.
+                  const { parado, nivel, aberta } = tempoDaComanda(c);
+                  const escuroSobreAzul = `color-mix(in srgb, ${C.onAccent} 72%, transparent)`;
+                  return (
+                    <button key={c.id} data-pulseira={c.mesa} data-parado={nivel || undefined} onClick={() => setSelId(c.id)} disabled={busy}
+                      style={{
+                        position: 'relative', cursor: 'pointer', borderRadius: 18, padding: '14px 12px', minHeight: 104, minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 3, border: 'none', background: C.accent, boxShadow: C.cardShadow, color: C.onAccent,
+                        outline: nivel === 'vermelho' ? `3px solid ${C.red}` : nivel === 'amarelo' ? `3px solid ${C.amber}` : 'none',
+                        outlineOffset: 2,
+                      }}>
+                      <span style={{ fontSize: 9, fontWeight: 800, letterSpacing: '.1em', textTransform: 'uppercase', color: escuroSobreAzul }}>Pulseira</span>
+                      <span style={{ fontSize: 24, fontWeight: 800, lineHeight: 1 }}>{c.mesa}</span>
+                      {c.nome && <span style={{ fontSize: 12, fontWeight: 700, maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.nome}</span>}
+                      <span style={{ fontSize: 14, fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>{verValores ? brl(contaDe(c).total) : 'R$ •••'}</span>
+                      {(c.pessoas > 0 || aberta != null) && (
+                        <span style={{ fontSize: 9.5, fontWeight: 700, color: escuroSobreAzul, whiteSpace: 'nowrap' }}>
+                          {[c.pessoas > 0 ? `${c.pessoas} pessoa${c.pessoas === 1 ? '' : 's'}` : '', aberta != null ? duracao(aberta) : ''].filter(Boolean).join(' · ')}
+                        </span>
+                      )}
+                      {nivel && <EtiquetaParado nivel={nivel} parado={parado} />}
+                    </button>
+                  );
+                })}
               </div>
             )}
+            {comandas.length > 0 && <LegendaTempo />}
           </div>
         );
       })() : (
@@ -1370,13 +1388,7 @@ export default function Comandas({ papel = 'dona' }) {
             const ocupada = !!c;
             const total = ocupada ? contaDe(c).total : 0;
             const escuroSobreAzul = `color-mix(in srgb, ${C.onAccent} 72%, transparent)`;
-            // Quanto tempo sem pedir. Comanda antiga (de antes de o app
-            // guardar a hora do pedido) que já tem item não entra: sem a hora
-            // de verdade, pintar de vermelho seria chute.
-            const minDe = (iso) => { const t = Date.parse(iso || ''); return Number.isFinite(t) ? Math.max(0, Math.floor((agora - t) / 60000)) : null; };
-            const parado = !ocupada ? null : c.pedidoEm ? minDe(c.pedidoEm) : ((c.itens || []).length === 0 ? minDe(c.abertaEm) : null);
-            const aberta = ocupada ? minDe(c.abertaEm) : null;
-            const nivel = parado == null ? '' : parado >= 60 ? 'vermelho' : parado >= 30 ? 'amarelo' : '';
+            const { parado, nivel, aberta } = ocupada ? tempoDaComanda(c) : { parado: null, nivel: '', aberta: null };
             const reserva = !ocupada ? reservasHoje.get(m) : null;
             return (
               <button key={m} data-mesa={m} data-parado={nivel || undefined} data-reservada={reserva ? '1' : undefined}
@@ -1409,23 +1421,12 @@ export default function Comandas({ papel = 'dona' }) {
                     {[c.pessoas > 0 ? `${c.pessoas} pessoa${c.pessoas === 1 ? '' : 's'}` : '', aberta != null ? duracao(aberta) : ''].filter(Boolean).join(' · ')}
                   </span>
                 )}
-                {/* A etiqueta do tempo parado fica pendurada na borda de cima,
-                    por fora do texto da mesa: de longe se vê a cor, de perto
-                    se lê quanto tempo. */}
-                {ocupada && nivel && (
-                  <span style={{ position: 'absolute', top: -9, left: '50%', transform: 'translateX(-50%)', fontSize: 9.5, fontWeight: 900, letterSpacing: '.03em', borderRadius: 999, padding: '2px 8px', background: nivel === 'vermelho' ? C.red : C.amber, color: nivel === 'vermelho' ? '#FFFFFF' : '#06101F', whiteSpace: 'nowrap', boxShadow: '0 1px 3px rgba(0,0,0,.18)' }}>
-                    {duracao(parado)} sem pedir
-                  </span>
-                )}
+                {ocupada && nivel && <EtiquetaParado nivel={nivel} parado={parado} />}
               </button>
             );
           })}
         </div>
-        <div data-legenda-mesas style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 14px', marginTop: 12, fontSize: 11.5, color: C.muted }}>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><i style={{ width: 10, height: 10, borderRadius: 3, outline: `2px solid ${C.amber}`, outlineOffset: 1, display: 'inline-block' }} />30 min sem pedir</span>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><i style={{ width: 10, height: 10, borderRadius: 3, outline: `2px solid ${C.red}`, outlineOffset: 1, display: 'inline-block' }} />1 hora sem pedir</span>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><i style={{ width: 10, height: 10, borderRadius: 3, background: `color-mix(in srgb, ${C.roxo} 25%, ${C.panel})`, border: `1px solid ${C.roxo}`, display: 'inline-block' }} />reservada hoje</span>
-        </div>
+        <LegendaTempo comReserva />
         </>
       )}
 
@@ -1464,6 +1465,39 @@ function duracao(min) {
   const m = Math.max(0, Math.floor(Number(min) || 0));
   if (m < 60) return `${m} min`;
   return `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}`;
+}
+
+// Quanto tempo a comanda está sem pedir, e a cor disso (30 min amarela, 1 hora
+// vermelha). Vale igual pra mesa e pra pulseira. Comanda antiga (de antes de o
+// app guardar a hora do pedido) que já tem item não pinta: sem a hora de
+// verdade, pintar de vermelho seria chute.
+function tempoParado(c, agora) {
+  const minDe = (iso) => { const t = Date.parse(iso || ''); return Number.isFinite(t) ? Math.max(0, Math.floor((agora - t) / 60000)) : null; };
+  const parado = !c ? null : c.pedidoEm ? minDe(c.pedidoEm) : ((c.itens || []).length === 0 ? minDe(c.abertaEm) : null);
+  const aberta = c ? minDe(c.abertaEm) : null;
+  const nivel = parado == null ? '' : parado >= 60 ? 'vermelho' : parado >= 30 ? 'amarelo' : '';
+  return { parado, nivel, aberta };
+}
+
+// A etiqueta do tempo parado fica pendurada na borda de cima, por fora do
+// texto: de longe se vê a cor, de perto se lê quanto tempo.
+function EtiquetaParado({ nivel, parado }) {
+  return (
+    <span data-etiqueta-parado style={{ position: 'absolute', top: -9, left: '50%', transform: 'translateX(-50%)', fontSize: 9.5, fontWeight: 900, letterSpacing: '.03em', borderRadius: 999, padding: '2px 8px', background: nivel === 'vermelho' ? C.red : C.amber, color: nivel === 'vermelho' ? '#FFFFFF' : '#06101F', whiteSpace: 'nowrap', boxShadow: '0 1px 3px rgba(0,0,0,.18)' }}>
+      {duracao(parado)} sem pedir
+    </span>
+  );
+}
+
+function LegendaTempo({ comReserva = false }) {
+  const item = { display: 'inline-flex', alignItems: 'center', gap: 6 };
+  return (
+    <div data-legenda-mesas style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 14px', marginTop: 12, fontSize: 11.5, color: C.muted }}>
+      <span style={item}><i style={{ width: 10, height: 10, borderRadius: 3, outline: `2px solid ${C.amber}`, outlineOffset: 1, display: 'inline-block' }} />30 min sem pedir</span>
+      <span style={item}><i style={{ width: 10, height: 10, borderRadius: 3, outline: `2px solid ${C.red}`, outlineOffset: 1, display: 'inline-block' }} />1 hora sem pedir</span>
+      {comReserva && <span style={item}><i style={{ width: 10, height: 10, borderRadius: 3, background: `color-mix(in srgb, ${C.roxo} 25%, ${C.panel})`, border: `1px solid ${C.roxo}`, display: 'inline-block' }} />reservada hoje</span>}
+    </div>
+  );
 }
 
 const estBtn = { width: 30, height: 30, borderRadius: 8, border: `1px solid var(--c-line)`, background: 'transparent', color: 'var(--c-text)', fontSize: 18, fontWeight: 800, cursor: 'pointer', lineHeight: 1 };
