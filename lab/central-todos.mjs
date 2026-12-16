@@ -153,7 +153,10 @@ await conferirCores(coz, 'cozinha');
 cobra('a cozinha vê o "+ Nova comanda"', (await coz.locator('button:has-text("Nova comanda")').count()) >= 1);
 cobra('e não vê o que é só da dona (configurar mesa/pulseira)', !/Como abrir a comanda/.test(limpa(await coz.locator('body').innerText())));
 await coz.locator('[data-sub="reservas"]').click(); await coz.waitForTimeout(1800);
-cobra('em Reservas aparece a do Carlos', /Carlos Mendes/.test(limpa(await coz.locator('body').innerText())));
+// O aviso lá de cima também mostra a reserva de hoje — então confere a LISTA
+// (o texto dela e o Carlos aparecendo mais de uma vez), não só o nome.
+{ const t = limpa(await coz.locator('body').innerText());
+  cobra('em Reservas aparece a lista, com a do Carlos', /pra cozinha se preparar/.test(t) && (t.match(/Carlos Mendes/g) || []).length >= 2, String((t.match(/Carlos Mendes/g) || []).length)); }
 await coz.locator('[data-sub="comandas"]').click(); await coz.waitForTimeout(1500);
 
 console.log('\n### O QUE A COZINHA PODE (E NÃO PODE) FAZER NA COMANDA');
