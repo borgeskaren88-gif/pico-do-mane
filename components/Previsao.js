@@ -7,6 +7,7 @@ import {
   montarSerie, preverDias, preverItens, preparoDosItens, quantidadeParaLista, DIA_CURTO, diaDaSemana,
   perfilHorario, ritmoDeHoje, esperadoDasComandas, datasPassadas, projecaoDoMes, acertosDoFaro, horaDoSlot,
 } from '../lib/previsaoDemanda';
+import { iconeDoTempo, efeitoDaChuva } from '../lib/clima';
 
 // PREVISÃO DE MOVIMENTO.
 //
@@ -27,7 +28,9 @@ import {
 //   - os FERIADOS E VÉSPERAS que o bar já viveu, com um toque pra usar;
 //   - o TEU FARO: "+20%, tem jogo", "vou fechar" — e depois mostra quem chegou
 //     mais perto, a conta ou o faro;
-//   - o MÊS: como deve fechar, contra a meta.
+//   - o MÊS: como deve fechar, contra a meta;
+//   - o TEMPO: a previsão do CPTEC em cada dia e, quando vem chuva, quanto a
+//     chuva forte já tirou do movimento dela (lib/clima.js) — com "Usar isso".
 
 const TAB = { fontVariantNumeric: 'tabular-nums' };
 const reais = (v) => 'R$ ' + (Math.round((Number(v) || 0) / 10) * 10).toLocaleString('pt-BR');
@@ -94,6 +97,20 @@ export default function Previsao({ vendas = [], receitas = [], cardapio = [], fi
   const ritmo = useMemo(() => ritmoDeHoje({ serie, hoje, agora, perfil: perfilHoje, esperadoComandas: esperadoDasComandas({ serie, hoje, alvo: hoje, ajustes: aj }) }), [serie, hoje, agora, perfilHoje, aj]);
   // Os feriados/vésperas desse tipo que o bar já viveu.
   const historico = useMemo(() => (dia.feriado ? datasPassadas({ serie, hoje, tipo: dia.feriado.tipo }) : null), [serie, hoje, dia.feriado]);
+
+  // O tempo (CPTEC) e a chuva dos dias passados (NASA), pela /api/clima. Se
+  // não vier, a Previsão fica como era.
+  const [clima, setClima] = useState(null);
+  useEffect(() => {
+    let vivo = true;
+    fetch('/api/clima', { cache: 'no-store' }).then((r) => r.json()).then((j) => { if (vivo && j && j.ok) setClima(j); }).catch(() => {});
+    return () => { vivo = false; };
+  }, []);
+  const tempoDe = useMemo(() => new Map(((clima && clima.previsao && clima.previsao.dias) || []).map((t) => [t.data, t])), [clima]);
+  const chuva = useMemo(() => (clima && clima.chuva && clima.chuva.dias ? efeitoDaChuva({ serie, hoje, chuva: clima.chuva.dias }) : null), [clima, serie, hoje]);
+  const forte = chuva && chuva.faixas.forte && chuva.faixas.forte.mediana != null ? chuva.faixas.forte : null;
+  const fraca = chuva && chuva.faixas.fraca && chuva.faixas.fraca.mediana != null ? chuva.faixas.fraca : null;
+  const tempo = tempoDe.get(dia.data) || null;
 
   // O faro dela. Guarda o número da conta na hora (previstoAntes) pra depois
   // comparar quem chegou mais perto. Ajuste de mais de 4 meses atrás sai.
@@ -219,6 +236,11 @@ export default function Previsao({ vendas = [], receitas = [], cardapio = [], fi
                       <span style={{ fontSize: 12, color: C.faint, marginTop: 4 }}>sem histórico</span>
                     )}
                     <span style={{ display: 'flex', flexDirection: 'column', gap: 3, marginTop: 2 }}>
+                      {tempoDe.get(d.data) && (() => {
+                        const t = tempoDe.get(d.data);
+                        const cor = t.nivel >= 2 ? C.accent : C.muted;
+                        return <span className="pv-tag" data-pv-tempo={t.codigo} title={t.desc} style={{ color: cor, background: `color-mix(in srgb, ${cor} 12%, transparent)` }}>{iconeDoTempo(t)} {t.nivel >= 2 ? 'chuva' : t.nivel === 1 ? 'pode chover' : t.max != null ? `${t.max}°` : t.desc}</span>;
+                      })()}
                       {d.feriado && <span className="pv-tag" data-pv-feriado style={{ color: COR_FERIADO[d.feriado.tipo], background: `color-mix(in srgb, ${COR_FERIADO[d.feriado.tipo]} 14%, transparent)` }}>{d.feriado.nome}</span>}
                       {d.ajuste && !d.ajuste.fechado && d.ajuste.fator !== 1 && <span className="pv-tag" data-pv-faro-tag style={{ color: C.accent, background: `color-mix(in srgb, ${C.accent} 14%, transparent)` }}>teu faro {fatorTxt(d.ajuste.fator)}</span>}
                       {d.reservas.n > 0 && <span className="pv-tag" data-pv-reservas style={{ color: C.green, background: `color-mix(in srgb, ${C.green} 14%, transparent)` }}><Icone nome="calendario" tam="11px" />{d.reservas.n} {d.reservas.n === 1 ? 'reserva' : 'reservas'}</span>}
@@ -228,6 +250,13 @@ export default function Previsao({ vendas = [], receitas = [], cardapio = [], fi
                 );
               })}
             </div>
+            {clima && (clima.previsao || forte) && (
+              <div data-pv-clima-rodape style={{ fontSize: 11.5, color: C.faint, marginTop: 10, lineHeight: 1.5 }}>
+                {forte && <><span data-pv-chuva-resumo>☔ Nos teus dias de chuva forte ({forte.n}) entrou em geral {pct(forte.mediana - 1)} {forte.mediana >= 1 ? 'a mais' : 'a menos'}.</span>{' '}</>}
+                {clima.previsao ? <>Tempo: CPTEC/INPE{clima.cidade ? `, ${clima.cidade}` : ''}{clima.previsao.em ? ` · buscado às ${new Date(clima.previsao.em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' })}` : ''}. </> : null}
+                {clima.chuva ? <>Chuva dos dias passados: NASA POWER{clima.ondeMede === 'cidade' ? ' (medida no centro da cidade — marcando o local do bar no Ponto, fica mais certinho)' : ''}.</> : null}
+              </div>
+            )}
           </div>
 
           {/* ---------- O DIA ESCOLHIDO ---------- */}
@@ -235,6 +264,11 @@ export default function Previsao({ vendas = [], receitas = [], cardapio = [], fi
             <div style={{ fontSize: 17, fontWeight: 800, marginBottom: 2 }}>
               {dia.rotulo === 'Hoje' || dia.rotulo === 'Amanhã' ? `${dia.rotulo}, ${dia.diaSemana}` : dia.diaSemana.charAt(0).toUpperCase() + dia.diaSemana.slice(1)} {fmtDate(dia.data).slice(0, 5)}
             </div>
+            {tempo && (
+              <div data-pv-tempo-dia style={{ fontSize: 13, color: C.muted, ...TAB }}>
+                {iconeDoTempo(tempo)} {tempo.desc}{tempo.min != null && tempo.max != null ? ` · ${tempo.min}° a ${tempo.max}°` : ''}
+              </div>
+            )}
             {dia.abre === false && (
               <div style={{ fontSize: 13, color: C.muted, marginTop: 6, lineHeight: 1.5 }} data-pv-aviso-fecha>
                 {dia.ajuste && dia.ajuste.fechado
@@ -329,6 +363,27 @@ export default function Previsao({ vendas = [], receitas = [], cardapio = [], fi
                 </div>
               );
             })()}
+
+            {tempo && tempo.nivel >= 1 && dia.abre !== false && dia.esperado > 0 && (tempo.nivel >= 2 ? (forte || chuva) : fraca) && (
+              <div data-pv-chuva style={{ marginTop: 12, fontSize: 13, lineHeight: 1.5, borderRadius: 10, padding: '9px 11px', background: `color-mix(in srgb, ${C.accent} 9%, transparent)`, color: C.text }}>
+                {tempo.nivel >= 2 ? (
+                  forte ? (
+                    <>
+                      <b>Previsão de {tempo.desc.toLowerCase()}.</b> Nos dias de <b>chuva forte</b> com o bar aberto ({forte.n}), entrou em geral <b data-pv-chuva-forte>{pct(forte.mediana - 1)} {forte.mediana >= 1 ? 'a mais' : 'a menos'}</b> que num dia normal{dia.conta > 0 ? <> — se vier forte, ~{reais(dia.conta * forte.mediana)}</> : null}.
+                      {fraca && <> Chuva fraca {Math.abs(fraca.mediana - 1) < 0.1 ? 'quase não mudou o movimento' : <>deu {pct(fraca.mediana - 1)} {fraca.mediana >= 1 ? 'a mais' : 'a menos'}</>}.</>}
+                      {' '}A previsão não diz se vai ser forte — vai pelo teu faro.
+                      {onAjustes && dia.conta > 0 && Math.abs(forte.mediana - 1) >= 0.05 && !(dia.ajuste && Math.abs(dia.ajuste.fator - Math.round(forte.mediana * 100) / 100) < 1e-9) && (
+                        <> <button type="button" className="pv-link" data-pv-usar-chuva onClick={() => ajustar({ fator: Math.round(forte.mediana * 100) / 100, fechado: false, nota: 'chuva forte' })}>Usar isso</button></>
+                      )}
+                    </>
+                  ) : (
+                    <><b>Previsão de {tempo.desc.toLowerCase()}.</b> Ainda não teve dias de chuva forte suficientes com o bar aberto pra dizer quanto ela mexe no teu movimento — vai pelo teu faro.</>
+                  )
+                ) : (
+                  <><b>{tempo.desc}.</b> Nos dias de chuva fraca ({fraca.n}), o movimento {Math.abs(fraca.mediana - 1) < 0.1 ? 'ficou perto do normal' : <>deu {pct(fraca.mediana - 1)} {fraca.mediana >= 1 ? 'a mais' : 'a menos'}</>}.</>
+                )}
+              </div>
+            )}
 
             {dia.feriado && (
               <div data-pv-feriado-aviso style={{ marginTop: 12, fontSize: 13, lineHeight: 1.5, borderRadius: 10, padding: '9px 11px', background: `color-mix(in srgb, ${COR_FERIADO[dia.feriado.tipo]} 10%, transparent)`, color: C.text }}>

@@ -5,6 +5,7 @@ import { bancoDaSessao } from '../../../lib/negocioAtual';
 import { notificarPonto } from '../../../lib/push';
 import { num } from '../../../lib/util';
 import { alternadoValido, fechamentoValido, turnoEsquecido } from '../../../lib/ponto';
+import { avaliarBatida, barValido, coordValida, raioValido, alertaDaBatida } from '../../../lib/localBar';
 
 export const dynamic = 'force-dynamic';
 
@@ -38,6 +39,22 @@ function papel() {
   return p === 'dona' || p === 'cozinha' || p === 'garcom' || p === 'extra' || p === 'gerente' || p === 'diretor' ? p : null;
 }
 
+// ONDE FICA O BAR (a dona marca uma vez, estando lá). Linha própria, fora do
+// painel: só o servidor e a dona leem.
+async function lerLocalBar(sb) {
+  const { data } = await sb.from('pdm_dados').select('valor').eq('chave', 'localBar').maybeSingle();
+  return barValido(data?.valor) ? data.valor : null;
+}
+
+// O aviso que vai junto no celular da dona quando a batida pede atenção:
+// fora do bar, sem localização, ou muito fora do horário da escala.
+async function textoDoAlerta(sb, reg, tipo) {
+  try {
+    const { data: jr } = await sb.from('pdm_dados').select('valor').eq('chave', 'jornadas').maybeSingle();
+    return alertaDaBatida(reg, tipo, jr?.valor?.[reg.papel]);
+  } catch { return alertaDaBatida(reg, tipo, null); }
+}
+
 async function lerRegistros(sb) {
   const { data, error } = await sb.from('pdm_dados').select('valor').like('chave', PREFIXO + '%');
   if (error) throw error;
@@ -52,8 +69,15 @@ export async function GET() {
     // Privacidade: cada setor vê só o próprio ponto (cozinha ↔ atendimento). A
     // dona vê todos. Registros antigos sem "papel" (feitos antes da privacidade)
     // aparecem pra qualquer setor, pra não sumir com turno aberto de ninguém.
+    // ONDE cada um bateu é assunto da dona: o colega do mesmo setor vê o
+    // horário, não a distância de onde o outro estava.
     const registros = (await lerRegistros(sb))
       .filter((r) => p === 'dona' || !r.papel || r.papel === p)
+      .map((r) => {
+        if (p === 'dona' || !r || (!r.localEntrada && !r.localSaida)) return r;
+        const { localEntrada, localSaida, ...resto } = r; // eslint-disable-line no-unused-vars
+        return resto;
+      })
       .sort((a, b) => (b.entrada || '').localeCompare(a.entrada || ''));
     // Jornada esperada por setor (dona configura): { cozinha:{dias,entrada,saida}, garcom:{...} }.
     const { data: jr } = await sb.from('pdm_dados').select('valor').eq('chave', 'jornadas').maybeSingle();
@@ -85,7 +109,10 @@ export async function GET() {
     // O dia em que a folha fecha (1 = mês do calendário). Não é segredo: todo
     // mundo que bate ponto precisa dele pra saber de que folha está olhando.
     const { data: cf } = await sb.from('pdm_dados').select('valor').eq('chave', 'pontoConfig').maybeSingle();
-    const config = { fechamentoDia: fechamentoValido(cf?.valor?.fechamentoDia) };
+    // localLigado: o celular de quem bate só pede a localização quando a dona
+    // já marcou onde fica o bar.
+    const bar = await lerLocalBar(sb);
+    const config = { fechamentoDia: fechamentoValido(cf?.valor?.fechamentoDia), localLigado: !!bar };
     // A CHAVE PIX de cada pessoa: só a dona lê (e só ela escreve). Fica numa linha
     // à parte — a gerente e a equipe não recebem nem a própria, nem a dos outros.
     let pix;
@@ -99,7 +126,8 @@ export async function GET() {
       const { data: pg } = await sb.from('pdm_dados').select('valor').eq('chave', 'pontoPagamentos').maybeSingle();
       pagamentos = Array.isArray(pg?.valor?.lista) ? pg.valor.lista : [];
     }
-    return NextResponse.json({ ok: true, registros, jornadas, config, papel: p, ...(pix ? { pix } : {}), ...(pagamentos ? { pagamentos } : {}), ...(equipeHoje ? { equipeHoje } : {}) });
+    const localBar = p === 'dona' && bar ? { lat: bar.lat, lng: bar.lng, raio: raioValido(bar.raio), precisao: bar.precisao || 0, em: bar.em || '' } : null;
+    return NextResponse.json({ ok: true, registros, jornadas, config, papel: p, ...(localBar ? { localBar } : {}), ...(pix ? { pix } : {}), ...(pagamentos ? { pagamentos } : {}), ...(equipeHoje ? { equipeHoje } : {}) });
   } catch (e) {
     return NextResponse.json({ ok: false, erro: e?.message || 'Erro ao carregar o ponto.' }, { status: 500 });
   }
@@ -129,12 +157,15 @@ export async function POST(request) {
         if (!v.esquecido) await sb.from('pdm_dados').upsert({ chave: PREFIXO + v.id, valor: { ...v, esquecido: true }, atualizado_em: new Date().toISOString() }, { onConflict: 'chave' });
       }
       const reg = { id: uid(), nome: nomeCanonico(nome), entrada: new Date().toISOString(), saida: null, data: hojeBrasil(), papel: p };
+      const local = avaliarBatida(await lerLocalBar(sb), body?.local);
+      if (local) reg.localEntrada = local;
       const { error } = await sb.from('pdm_dados').upsert({ chave: PREFIXO + reg.id, valor: reg, atualizado_em: new Date().toISOString() }, { onConflict: 'chave' });
       if (error) throw error;
       // A dona recebe na hora quem bateu o ponto. Quando é ela mesma batendo,
       // não faz sentido avisar.
-      if (p !== 'dona') await notificarPonto(sb, reg, 'entrada');
-      return NextResponse.json({ ok: true, registro: reg, ...(esquecidos.length ? { esqueceuAntes: esquecidos.map((v) => ({ id: v.id, data: v.data, entrada: v.entrada })) } : {}) });
+      if (p !== 'dona') await notificarPonto(sb, reg, 'entrada', await textoDoAlerta(sb, reg, 'entrada'));
+      const { localEntrada: _le, ...regSemLocal } = reg; // eslint-disable-line no-unused-vars
+      return NextResponse.json({ ok: true, registro: p === 'dona' ? reg : regSemLocal, ...(local ? { local } : {}), ...(esquecidos.length ? { esqueceuAntes: esquecidos.map((v) => ({ id: v.id, data: v.data, entrada: v.entrada })) } : {}) });
     }
 
     if (acao === 'saida') {
@@ -151,10 +182,14 @@ export async function POST(request) {
       }
       vivos.sort((a, b) => (b.entrada || '').localeCompare(a.entrada || ''));
       const reg = { ...vivos[0], saida: new Date().toISOString() };
+      const local = avaliarBatida(await lerLocalBar(sb), body?.local);
+      if (local) reg.localSaida = local;
       const { error } = await sb.from('pdm_dados').upsert({ chave: PREFIXO + reg.id, valor: reg, atualizado_em: new Date().toISOString() }, { onConflict: 'chave' });
       if (error) throw error;
-      if (p !== 'dona') await notificarPonto(sb, reg, 'saida');
-      return NextResponse.json({ ok: true, registro: reg });
+      if (p !== 'dona') await notificarPonto(sb, reg, 'saida', await textoDoAlerta(sb, reg, 'saida'));
+      // Quem bateu recebe de volta só o próprio "onde"; o turno dos outros, não.
+      const { localEntrada, localSaida, ...semLocal } = reg; // eslint-disable-line no-unused-vars
+      return NextResponse.json({ ok: true, registro: p === 'dona' ? reg : semLocal, ...(local ? { local } : {}) });
     }
 
     // MARCAR COMO PAGO (só a dona): guarda quem, de qual folha, quanto foi pago, quanto
@@ -225,6 +260,30 @@ export async function POST(request) {
       const { error } = await sb.from('pdm_dados').upsert({ chave: 'pontoPix', valor: mapa, atualizado_em: new Date().toISOString() }, { onConflict: 'chave' });
       if (error) throw error;
       return NextResponse.json({ ok: true, pix: mapa });
+    }
+
+    // ONDE FICA O BAR (só a dona): ela marca estando lá. Também muda o raio, ou
+    // desliga (aí ninguém mais tem a localização pedida na hora de bater).
+    if (acao === 'local') {
+      if (p !== 'dona') return NextResponse.json({ ok: false, erro: 'Só a dona marca onde fica o bar.' }, { status: 403 });
+      if (body?.desligar) {
+        const { error } = await sb.from('pdm_dados').delete().eq('chave', 'localBar');
+        if (error) throw error;
+        return NextResponse.json({ ok: true, localBar: null });
+      }
+      const atual = await lerLocalBar(sb);
+      const temCoord = body?.lat != null || body?.lng != null;
+      const lat = Number(body?.lat), lng = Number(body?.lng);
+      const precisao = Math.round(Math.max(0, Number(body?.precisao) || 0));
+      if (temCoord && !coordValida(lat, lng)) return NextResponse.json({ ok: false, erro: 'Não consegui ler a localização. Tenta de novo.' }, { status: 400 });
+      if (temCoord && precisao > 1000) return NextResponse.json({ ok: false, erro: 'O sinal do celular está fraco demais pra marcar o bar. Chega perto da porta e tenta de novo.' }, { status: 400 });
+      if (!temCoord && !atual) return NextResponse.json({ ok: false, erro: 'Marca primeiro onde fica o bar.' }, { status: 400 });
+      const novo = temCoord
+        ? { lat: Math.round(lat * 1e6) / 1e6, lng: Math.round(lng * 1e6) / 1e6, precisao, raio: raioValido(body?.raio ?? atual?.raio), em: new Date().toISOString() }
+        : { ...atual, raio: raioValido(body?.raio) };
+      const { error } = await sb.from('pdm_dados').upsert({ chave: 'localBar', valor: novo, atualizado_em: new Date().toISOString() }, { onConflict: 'chave' });
+      if (error) throw error;
+      return NextResponse.json({ ok: true, localBar: novo });
     }
 
     // O dia em que a folha fecha (só a dona). 1 = mês do calendário; de 2 a 28,
