@@ -10,7 +10,7 @@ import { C, Card, Btn } from './ui';
 
 const O_QUE_VE = {
   garcom: 'Comandas, mesas, caixa e cardápio. Não vê o financeiro do bar.',
-  cozinha: 'Pedidos, Central de Operações (comandas e reservas), lista de compras, porções, fichas e ponto. Não abre caixa nem vê o financeiro do bar.',
+  cozinha: 'Pedidos, lista de compras, porções, fichas e ponto. Não vê dinheiro.',
   gerente: 'Tudo do Atendimento e da Cozinha, a meta em porcentagem e o fiado. Não vê lucro, despesas nem salários.',
 };
 

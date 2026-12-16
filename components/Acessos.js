@@ -18,7 +18,7 @@ import LoginsEquipe from './LoginsEquipe';
 // nada. O login da cozinha continua existindo pra quem vier depois.
 
 const RECADOS = {
-  cozinha: 'Quem entra por aqui vê a lista de compras, as tarefas, as porções e bate o ponto. Também atende na Central de Operações (abre, lança e fecha comanda). Não abre caixa e não vê o financeiro do bar.',
+  cozinha: 'Quem entra por aqui vê a lista de compras, as tarefas, as porções e bate o ponto. Não vê dinheiro.',
   garcom: 'Quem entra por aqui abre e fecha comanda e vê o cardápio. Não vê o financeiro do bar.',
   reservas: 'O Diretor de Criação. Marca as reservas de mesa, atende na Central de Operações (abre, lança e fecha comanda; vê e cadastra clientes) e consulta as fichas técnicas. Não abre caixa, não apaga cliente e não vê financeiro, custos nem estoque.',
   gerente: 'Pra quem gerencia o bar com você. Faz o que o Atendimento e a Cozinha fazem, vê a meta em porcentagem, cobra o fiado e abre o acesso do Extra. Não vê lucro, despesas, custos nem salários. Nasce fechado: cria a senha pra abrir.',

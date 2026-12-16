@@ -1,18 +1,17 @@
 // "Agora vamos lá as cores das mesas quero que apareça em todos os logins,
 // inclusive quero a central de operações em todos os logins."
 //
+// Depois: "A cozinha não precisa ter o central de operação."
+//
 // O que este teste guarda:
 //   - NA PULSEIRA (o modo do bar da casa) as comandas ganham as MESMAS cores do
 //     mapa de mesas: 30 min sem pedir fica amarela, 1 hora fica vermelha, com
 //     a etiqueta "X sem pedir" e a legenda. Antes a pulseira era toda azul;
-//   - as cores aparecem na Central de TODOS os acessos: dona, gerente,
-//     reservas, atendimento e cozinha;
-//   - a COZINHA ganhou a Central de Operações (Comandas + Reservas), no menu de
-//     baixo, sem passar de 7 abas e sem nada vazar pro lado;
-//   - a cozinha abre, lança e fecha comanda como o diretor de criação: o caixa
-//     continua fechado pra ela, configurar e cancelar comanda com consumo
-//     continuam só da dona;
-//   - no modo mesa a cozinha também vê o mapa com as cores e a mesa reservada.
+//   - as cores aparecem na Central de todos os acessos que têm a Central:
+//     dona, gerente, reservas e atendimento;
+//   - a COZINHA não tem a Central: menu de sempre (com Reservas), e as
+//     comandas e o caixa continuam fechados pra ela;
+//   - no modo mesa as cores e a mesa reservada continuam.
 import { chromium } from 'playwright';
 
 const BASE = 'http://127.0.0.1:3100';
@@ -132,7 +131,9 @@ await gar.locator('[data-aba-equipe="comandas"]').click(); await gar.waitForTime
 await conferirCores(gar, 'atendimento');
 
 // ---------------------------------------------------------------- cozinha
-console.log('\n### A COZINHA (celular)');
+// "A cozinha não precisa ter o central de operação": ela continua com as telas
+// dela (e as Reservas no menu de baixo), sem as comandas.
+console.log('\n### A COZINHA (celular): SEM A CENTRAL');
 const coz = await novo(CEL);
 await entrar(coz, 'cozinha', '1234');
 const nav = await coz.evaluate(() => {
@@ -141,53 +142,30 @@ const nav = await coz.evaluate(() => {
   const bts = [...n.querySelectorAll('[data-aba-equipe]')].map((x) => { const r = x.getBoundingClientRect(); return { v: x.getAttribute('data-aba-equipe'), l: r.left, r: r.right }; });
   return { pos: getComputedStyle(n).position, abas: bts.map((x) => x.v), sobra: n.scrollWidth - n.clientWidth, cabe: bts.every((x) => x.l >= -1 && x.r <= window.innerWidth + 1) };
 });
-cobra('o menu da cozinha tem a Central, logo depois do Ponto', !!nav && nav.abas[0] === 'ponto' && nav.abas[1] === 'central', JSON.stringify(nav?.abas));
-cobra('continua com 7 abas, todas à vista no celular', !!nav && nav.abas.length === 7 && nav.sobra <= 1 && nav.cabe && nav.pos === 'fixed', JSON.stringify(nav));
-cobra('as Reservas foram pra dentro da Central (não somem: viram sub-aba)', !!nav && !nav.abas.includes('reservas'));
-await coz.locator('[data-aba-equipe="central"]').click(); await coz.waitForTimeout(2500);
-const corpoC = limpa(await coz.locator('body').innerText());
-cobra('o título é "Central de Operações"', /Central de Operações/.test(corpoC), corpoC.slice(0, 120));
-const subs = await coz.locator('[data-sub]').evaluateAll((els) => els.map((e) => e.getAttribute('data-sub')));
-cobra('as sub-abas são Comandas e Reservas (sem Caixa)', JSON.stringify(subs) === JSON.stringify(['comandas', 'reservas']), JSON.stringify(subs));
-await conferirCores(coz, 'cozinha');
-cobra('a cozinha vê o "+ Nova comanda"', (await coz.locator('button:has-text("Nova comanda")').count()) >= 1);
-cobra('e não vê o que é só da dona (configurar mesa/pulseira)', !/Como abrir a comanda/.test(limpa(await coz.locator('body').innerText())));
-await coz.locator('[data-sub="reservas"]').click(); await coz.waitForTimeout(1800);
-// O aviso lá de cima também mostra a reserva de hoje — então confere a LISTA
-// (o texto dela e o Carlos aparecendo mais de uma vez), não só o nome.
+cobra('o menu da cozinha é o de sempre (com Reservas, sem Central)', !!nav && JSON.stringify(nav.abas) === JSON.stringify(['ponto', 'compras', 'reservas', 'porcoes', 'estoque', 'fichas', 'garrafas']), JSON.stringify(nav?.abas));
+cobra('7 abas, todas à vista no celular', !!nav && nav.sobra <= 1 && nav.cabe && nav.pos === 'fixed', JSON.stringify(nav));
+cobra('nenhuma "Central de Operações" na tela da cozinha', !/Central de Operações/.test(limpa(await coz.locator('body').innerText())));
+await coz.locator('[data-aba-equipe="reservas"]').click(); await coz.waitForTimeout(1800);
 { const t = limpa(await coz.locator('body').innerText());
-  cobra('em Reservas aparece a lista, com a do Carlos', /pra cozinha se preparar/.test(t) && (t.match(/Carlos Mendes/g) || []).length >= 2, String((t.match(/Carlos Mendes/g) || []).length)); }
-await coz.locator('[data-sub="comandas"]').click(); await coz.waitForTimeout(1500);
-
-console.log('\n### O QUE A COZINHA PODE (E NÃO PODE) FAZER NA COMANDA');
-const ab = await pedir(coz, '/api/comandas', { acao: 'abrir', mesa: '120', nome: 'Joana', telefone: '48988887777', pessoas: 3 });
-cobra('a cozinha abre uma pulseira', ab.status === 200 && ab.j?.comanda?.abertaPor === 'cozinha', JSON.stringify(ab.j).slice(0, 120));
-const idNova = ab.j?.comanda?.id;
-const add = await pedir(coz, '/api/comandas', { acao: 'add', comandaId: idNova, cardapioId: 'hk' });
-const salva = idNova ? await lerChave(`comanda:${idNova}`) : null;
-cobra('e lança um item (conta como pedido)', add.status === 200 && salva?.itens?.length === 1 && Date.now() - Date.parse(salva?.pedidoEm || 0) < 60000, JSON.stringify(salva?.itens));
-const cfg = await pedir(coz, '/api/comandas', { acao: 'config', modoComanda: 'mesa' });
-cobra('configurar o modo continua só da dona', cfg.status === 403, String(cfg.status));
-const canc = await pedir(coz, '/api/comandas', { acao: 'cancelar', comandaId: idNova });
-cobra('cancelar comanda com consumo continua só da dona', canc.status === 403, String(canc.status));
-cobra('o caixa continua fechado pra cozinha', (await pedir(coz, '/api/caixa')).status === 401);
-const lista = await pedir(coz, '/api/comandas');
-cobra('a cozinha lê as comandas', lista.status === 200 && (lista.j?.comandas || []).length >= 6, String(lista.status));
+  cobra('as Reservas continuam no menu dela', /pra cozinha se preparar/.test(t) && (t.match(/Carlos Mendes/g) || []).length >= 2, String((t.match(/Carlos Mendes/g) || []).length)); }
+cobra('a cozinha não lê as comandas', (await pedir(coz, '/api/comandas')).status === 401);
+cobra('nem abre comanda', (await pedir(coz, '/api/comandas', { acao: 'abrir', mesa: '120', nome: 'Joana', telefone: '48988887777', pessoas: 3 })).status === 401);
+cobra('e o caixa continua fechado pra ela', (await pedir(coz, '/api/caixa')).status === 401);
 
 // ---------------------------------------------------------------- modo mesa
-console.log('\n### NO MODO MESA, A COZINHA TAMBÉM VÊ O MAPA COM AS CORES');
+console.log('\n### NO MODO MESA AS CORES CONTINUAM (atendimento)');
 for (const p of ['comanda:']) await fetch(`${BANCO}?chave=like.${MARCA}${p}*`, { method: 'DELETE' });
 await semente('mesa');
 const mesa = (n, extra) => [`comanda:m${n}`, { id: `m${n}`, mesa: String(n), pessoas: 2, status: 'aberta', abertaEm: atras(150), itens: [{ id: `i${n}`, cardapioId: 'hk', nome: 'Heineken', qtd: 2, preco: 14 }], ...extra }];
 await gravar([mesa(2, { pedidoEm: atras(70) }), mesa(3, { pedidoEm: atras(35) }), mesa(5, { pedidoEm: atras(5) })]);
-await coz.reload({ waitUntil: 'domcontentloaded' }); await coz.waitForTimeout(3000);
-await coz.locator('[data-aba-equipe="central"]').click(); await coz.waitForTimeout(2500);
-const mapa = await coz.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-mapa-mesas] [data-mesa]')].map((x) => [x.getAttribute('data-mesa'), { parado: x.getAttribute('data-parado') || '', reservada: x.getAttribute('data-reservada') || '' }])));
+await gar.reload({ waitUntil: 'domcontentloaded' }); await gar.waitForTimeout(3000);
+await gar.locator('[data-aba-equipe="comandas"]').click(); await gar.waitForTimeout(2500);
+const mapa = await gar.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-mapa-mesas] [data-mesa]')].map((x) => [x.getAttribute('data-mesa'), { parado: x.getAttribute('data-parado') || '', reservada: x.getAttribute('data-reservada') || '' }])));
 cobra('mesa 2 vermelha, 3 amarela, 5 sem cor', mapa['2']?.parado === 'vermelho' && mapa['3']?.parado === 'amarelo' && mapa['5'] && !mapa['5'].parado, JSON.stringify([mapa['2'], mapa['3'], mapa['5']]));
 cobra('a mesa 4 aparece guardada pra reserva de hoje', mapa['4']?.reservada === '1', JSON.stringify(mapa['4']));
-const legM = await coz.locator('[data-legenda-mesas]').innerText().catch(() => '');
+const legM = await gar.locator('[data-legenda-mesas]').innerText().catch(() => '');
 cobra('no modo mesa a legenda tem também a reservada', /reservada hoje/.test(legM), legM);
-cobra('a tela da cozinha não vaza pro lado', (await vaza(coz)) <= 0, `${await vaza(coz)}px`);
+cobra('a tela não vaza pro lado', (await vaza(gar)) <= 0, `${await vaza(gar)}px`);
 
 await b.close();
 console.log(`\n${ruim === 0 ? 'TUDO OK' : `${ruim} PROBLEMA(S)`}`);
