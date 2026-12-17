@@ -173,7 +173,7 @@ export default function Gerente() {
             <BotaoAtualizar />
           </div>
 
-          <div style={{ maxWidth: 760, margin: '0 auto', padding: '18px calc(16px + env(safe-area-inset-right)) calc(60px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left))' }}>
+          <div style={{ maxWidth: tela === 'dashboard' ? 1180 : 760, margin: '0 auto', padding: '18px calc(16px + env(safe-area-inset-right)) calc(60px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left))' }}>
             {/* Em qualquer tela: avisar que o prato saiu, e lembrar do ponto. */}
             <PedidoPronto />
             {tela !== 'ponto' && !diretor && <LembretePonto onIr={() => ir('ponto')} />}

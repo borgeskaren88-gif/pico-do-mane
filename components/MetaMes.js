@@ -39,7 +39,7 @@ const ESTADOS = {
 //
 // O risco no anel é a parte que ninguém pede e todo mundo usa: estar com a
 // cor passando do risco é estar adiantada, sem precisar entender conta nenhuma.
-function Relogio({ pct, pace, cor, tamanho = 76 }) {
+export function Relogio({ pct, pace, cor, tamanho = 76 }) {
   const r = (tamanho - 10) / 2;
   const volta = 2 * Math.PI * r;
   const cheio = Math.max(0, Math.min(1, pct));

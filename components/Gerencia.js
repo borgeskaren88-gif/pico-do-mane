@@ -1,12 +1,13 @@
 'use client';
 import React, { useCallback, useEffect, useState } from 'react';
-import { C, Card, Btn, Empty } from './ui';
+import { C, Card, Btn, Empty, KPI } from './ui';
 import { brl } from '../lib/util';
 import Acessos from './Acessos';
 import CalendarioTarefas from './CalendarioTarefas';
 import AvisoReservas from './AvisoReservas';
 import AvisoPorcoes from './AvisoPorcoes';
 import MedidorMeta from './MedidorMeta';
+import { Relogio } from './MetaMes';
 import { useNomeDoPapel } from './useNomeDoPapel';
 
 // AS TELAS DA GERENTE — o que ela vê e o resto da equipe não.
@@ -33,6 +34,8 @@ const RECADO_META = {
   'fechou-abaixo': 'O mês fechou abaixo da meta.',
 };
 
+const corDaMeta = (meta) => (meta.bateu || meta.estado === 'adiantada' || meta.estado === 'no-ritmo' ? C.green : meta.estado === 'muito-atras' || meta.estado === 'fechou-abaixo' ? C.red : C.amber);
+
 function Meta({ meta }) {
   if (!meta) return null;
   if (meta.semMeta) {
@@ -43,7 +46,7 @@ function Meta({ meta }) {
       </Card>
     );
   }
-  const cor = meta.bateu || meta.estado === 'adiantada' || meta.estado === 'no-ritmo' ? C.green : meta.estado === 'muito-atras' || meta.estado === 'fechou-abaixo' ? C.red : C.amber;
+  const cor = corDaMeta(meta);
   return (
     <Card data-gerencia="meta" style={{ marginBottom: 14 }}>
       <div style={{ fontSize: 11.5, color: C.muted, textTransform: 'uppercase', letterSpacing: '.06em', marginBottom: 6 }}>Meta do mês</div>
@@ -187,107 +190,304 @@ function agoraBR() {
 // dia e o de ontem; o resto é operação (salão, o que falta, reservas, o que mais
 // saiu — em quantidade, nunca em reais).
 const mm = (n) => (n >= 60 ? `${Math.floor(n / 60)}h${String(n % 60).padStart(2, '0')}` : `${n} min`);
-function Barra({ pct, cor }) {
+
+// O DESENHO — o mesmo do Dashboard da dona.
+//
+// "Vamos pôr no perfil do Diretor operacional um Dashboard mais parecido com o
+// meu do CEO, digo de layout." Era uma coluna estreita de cartões empilhados,
+// cada um com um título azul, e nada de cabeçalho: no computador sobrava tela
+// dos dois lados e o que importa no meio do serviço ficava no terceiro rolar.
+//
+// Agora é a mesma ordem de leitura da dona: cabeçalho com o dia e o Ocultar;
+// "Pra olhar agora" com o relógio da meta do lado; e duas camadas — o Hoje
+// (quadradinhos, reservas, o que falta) e o Movimento (números do salão,
+// comparação com ontem, e o gráfico recolhido) — que no computador ficam lado
+// a lado.
+//
+// O DESENHO MUDOU, O QUE ELE VÊ NÃO. Continua só o total do dia (e o de
+// ontem, pra comparar) e a meta em porcentagem. Nada de mês em reais, lucro,
+// despesa, custo ou salário — o servidor nem manda.
+const LBL = { fontSize: 11, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '.08em', color: C.faint, margin: '0 2px 10px' };
+const TAB = { fontVariantNumeric: 'tabular-nums' };
+
+function Tile({ rotulo, onClick, children, ...resto }) {
   return (
-    <div style={{ height: 6, borderRadius: 3, background: C.line, overflow: 'hidden' }}>
-      <div style={{ height: '100%', width: `${Math.max(0, Math.min(100, pct))}%`, background: cor || C.accent, borderRadius: 3 }} />
-    </div>
+    <button onClick={onClick} {...resto}
+      style={{ textAlign: 'left', background: C.panel, border: `1px solid ${C.cardBorder}`, borderRadius: 14, boxShadow: C.cardShadow, padding: '11px 12px', cursor: 'pointer', color: C.text, fontFamily: 'inherit', minWidth: 0 }}>
+      <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '.06em', color: C.faint, fontWeight: 800, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{rotulo}</div>
+      <div style={{ fontSize: 17, fontWeight: 800, marginTop: 5, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{children}</div>
+    </button>
+  );
+}
+
+// A linha inteira leva pra tela do assunto; o "›" só avisa que leva.
+function Leva({ onClick, children, style, ...resto }) {
+  return (
+    <button onClick={onClick} {...resto}
+      style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, width: '100%', background: 'none', border: 'none', margin: 0, padding: 0, textAlign: 'left', cursor: 'pointer', color: 'inherit', fontFamily: 'inherit', ...style }}>
+      {children}
+      <span aria-hidden="true" style={{ flexShrink: 0, color: C.faint, fontSize: 19, fontWeight: 800, lineHeight: 1 }}>›</span>
+    </button>
+  );
+}
+
+// O relógio da meta no canto, igual ao da dona — mas só em porcentagem.
+// Um toque abre o medidor completo logo abaixo.
+function MetaCanto({ meta, aberto, onClick }) {
+  if (!meta) return null;
+  const caixa = { flex: '1 1 104px', minWidth: 104, borderRadius: 18, alignSelf: 'stretch', marginBottom: 14, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 6, padding: '10px 8px' };
+  if (meta.semMeta) {
+    return (
+      <div data-meta-canto style={{ ...caixa, border: `1px dashed ${C.line}`, color: C.faint, fontSize: 11.5, fontWeight: 700, textAlign: 'center', lineHeight: 1.3 }}>
+        Meta do mês<br />ainda não definida
+      </div>
+    );
+  }
+  const cor = corDaMeta(meta);
+  return (
+    <button data-meta-canto onClick={onClick} aria-expanded={aberto} title="Meta do mês"
+      style={{ ...caixa, cursor: 'pointer', background: C.panel, border: `1px solid ${aberto ? cor : `${cor}66`}`, color: C.text, fontFamily: 'inherit' }}>
+      <Relogio pct={(meta.pct || 0) / 100} pace={(meta.pctDevia || 0) / 100} cor={cor} tamanho={62} />
+      <span style={{ fontSize: 11.5, fontWeight: 800, lineHeight: 1.2, textAlign: 'center' }}>{TITULO_META[meta.estado] || ''}</span>
+      <span style={{ fontSize: 10, color: C.faint, textTransform: 'uppercase', letterSpacing: '.06em', fontWeight: 700 }}>Meta</span>
+    </button>
   );
 }
 
 export function DashboardDiretor({ g, onIr }) {
   const { dados, erro } = g;
   const d = dados && dados.dashboard;
-  if (!d) return <div data-dashboard-diretor>{erro && <div style={{ fontSize: 13, color: C.red, marginBottom: 10 }}>{erro}</div>}<Empty>{dados ? 'O dashboard não carregou agora. Tenta de novo daqui a pouco.' : 'Carregando…'}</Empty></div>;
+  const [mostrar, setMostrar] = useState(true);
+  const [verMeta, setVerMeta] = useState(false);
+  const [detalhes, setDetalhes] = useState(false);
+  const [caixa, setCaixa] = useState(null);
+
+  // O Ocultar e o "abrir/fechar" ficam lembrados, como no Dashboard da dona.
+  useEffect(() => {
+    try {
+      setMostrar(localStorage.getItem('picoos-dir-ocultar') !== '1');
+      setDetalhes(localStorage.getItem('picoos-dir-detalhes') === '1');
+    } catch { /* ignora */ }
+  }, []);
+  const trocarMostrar = () => setMostrar((m) => {
+    try { localStorage.setItem('picoos-dir-ocultar', m ? '1' : '0'); } catch { /* ignora */ }
+    return !m;
+  });
+  const guardarDetalhes = (aberto) => {
+    setDetalhes(aberto);
+    try { localStorage.setItem('picoos-dir-detalhes', aberto ? '1' : '0'); } catch { /* ignora */ }
+  };
+
+  // Caixa aberto ou fechado: a versão leve só lê as linhas de caixa.
+  useEffect(() => {
+    let vivo = true;
+    fetch('/api/caixa?leve=1').then((r) => r.json()).then((j) => { if (vivo && j && j.ok) setCaixa(!!j.aberto); }).catch(() => {});
+    return () => { vivo = false; };
+  }, []);
+
+  const ir = (tela, sub) => onIr && onIr(tela, sub);
+  const t = agoraBR();
+  const ola = t.hora >= 5 && t.hora < 12 ? 'Bom dia' : t.hora >= 12 && t.hora < 18 ? 'Boa tarde' : 'Boa noite';
+  const oculto = (txt) => (mostrar ? txt : 'R$ ••••');
+
+  const cabecalho = (
+    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, marginBottom: 16 }}>
+      <div style={{ minWidth: 0 }}>
+        <div style={{ fontSize: 12, color: C.faint, textTransform: 'uppercase', letterSpacing: '.06em' }}>{DIAS_EXT[t.semana]}, {t.dia} de {MESES_EXT[t.mes]}</div>
+        <div data-dash-titulo style={{ fontSize: 26, fontWeight: 900, marginTop: 2 }}>Dashboard</div>
+        <div style={{ fontSize: 13, color: C.muted, marginTop: 3 }}>{ola} · o dia de hoje no bar</div>
+      </div>
+      <button data-ocultar onClick={trocarMostrar} title={mostrar ? 'Ocultar valores' : 'Mostrar valores'}
+        style={{ flexShrink: 0, background: 'transparent', border: `1px solid ${C.line}`, color: C.muted, borderRadius: 10, padding: '7px 12px', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>
+        {mostrar ? 'Ocultar' : 'Mostrar'}
+      </button>
+    </div>
+  );
+
+  if (!d) {
+    return (
+      <div data-dashboard-diretor>
+        {cabecalho}
+        {erro && <div style={{ fontSize: 13, color: C.red, marginBottom: 10 }}>{erro}</div>}
+        <Empty>{dados ? 'O dashboard não carregou agora. Tenta de novo daqui a pouco.' : 'Carregando…'}</Empty>
+      </div>
+    );
+  }
+
   const v = d.vendido; const o = d.ontem; const s = d.salao;
   const subiu = o.vs != null && o.vs >= 0;
   const maxQtd = Math.max(1, ...d.maisVendidos.map((x) => x.qtd));
   const maxMov = Math.max(1, ...d.movimento.map((x) => x.comandas));
-  const titulo = (t) => <div style={{ fontSize: 12, color: C.accent, fontWeight: 800, letterSpacing: '.08em', textTransform: 'uppercase', marginBottom: 8 }}>{t}</div>;
+  const temDetalhes = d.movimento.length > 0 || d.maisVendidos.length > 0;
+  const hojeISO = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
+  const tarefasHoje = ((dados && dados.tarefas) || []).filter((x) => x.data === hojeISO && !x.feito).length;
+
+  // PRA OLHAR AGORA: o que pede uma ação, cada linha levando pra tela certa.
+  const olhar = [];
+  if (d.falta.total > 0) {
+    olhar.push({ id: 'falta', cor: d.falta.comprar > 0 ? C.red : C.amber, ir: () => ir('estoque'),
+      titulo: `${d.falta.total} ${plural(d.falta.total, 'item', 'itens')} pra repor${d.falta.comprar > 0 ? ` (${d.falta.comprar} já acabou)` : ''}` });
+  }
+  if (s.maisAntiga) {
+    olhar.push({ id: 'mesa', cor: s.maisAntiga.minutos >= 120 ? C.amber : C.accent, ir: () => ir('salao', 'comandas'),
+      titulo: `Mesa mais antiga: mesa ${s.maisAntiga.numero}, aberta há ${mm(s.maisAntiga.minutos)}` });
+  }
+  if (tarefasHoje > 0) {
+    olhar.push({ id: 'tarefas', cor: C.accent, ir: () => ir('inicio'), titulo: `${tarefasHoje} ${plural(tarefasHoje, 'tarefa', 'tarefas')} pra hoje` });
+  }
+  if (d.reservas.total > 0) {
+    olhar.push({ id: 'reservas', cor: C.green, ir: () => ir('reservas'),
+      titulo: `${d.reservas.total} ${plural(d.reservas.total, 'reserva', 'reservas')} hoje · ${d.reservas.pessoas} ${plural(d.reservas.pessoas, 'pessoa', 'pessoas')}` });
+  }
+
+  const textoOntem = o.vs == null
+    ? (o.total > 0 ? `Ontem: ${oculto(brl(o.total))}` : 'Ontem não teve vendas pra comparar.')
+    : `${subiu ? '▲' : '▼'} ${Math.abs(o.vs)}% ${subiu ? 'acima' : 'abaixo'} de ontem (${oculto(brl(o.total))})`;
+
   return (
     <div data-dashboard-diretor>
-      <Card data-dash="vendido" style={{ marginBottom: 14 }}>
-        {titulo('Vendido hoje')}
-        <div data-dash-total style={{ fontSize: 38, fontWeight: 900, fontVariantNumeric: 'tabular-nums', lineHeight: 1.05 }}>{brl(v.total)}</div>
-        <div style={{ fontSize: 13, color: C.muted, marginTop: 6, lineHeight: 1.5 }}>
-          {v.comandas === 0 ? 'Nenhuma comanda fechada ainda.' : (
-            <>
-              <b style={{ color: C.text }}>{v.comandas}</b> {v.comandas === 1 ? 'comanda' : 'comandas'} · ticket médio <b style={{ color: C.text }}>{brl(v.ticketMedio)}</b>
-              {v.ticketPorPessoa != null && <> · <b style={{ color: C.text }}>{brl(v.ticketPorPessoa)}</b> por pessoa ({v.pessoas} {v.pessoas === 1 ? 'pessoa' : 'pessoas'})</>}
-            </>
-          )}
-        </div>
-        <div data-dash-ontem style={{ fontSize: 13, marginTop: 8, color: o.vs == null ? C.faint : subiu ? C.green : C.red, fontWeight: 700 }}>
-          {o.vs == null ? (o.total > 0 ? `Ontem: ${brl(o.total)}` : 'Ontem não teve vendas pra comparar.') : `${subiu ? '▲' : '▼'} ${Math.abs(o.vs)}% ${subiu ? 'acima' : 'abaixo'} de ontem (${brl(o.total)})`}
-        </div>
-      </Card>
+      {cabecalho}
+      {erro && <div style={{ fontSize: 13, color: C.red, marginBottom: 10 }}>{erro}</div>}
 
-      <Card data-dash="salao" style={{ marginBottom: 14 }}>
-        {titulo('Agora no salão')}
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-          {[[`${s.mesasOcupadas}/${s.mesasTotal}`, 'mesas ocupadas'], [String(s.pessoas), s.pessoas === 1 ? 'pessoa no bar' : 'pessoas no bar'], [String(s.equipe), s.equipe === 1 ? 'pessoa no turno' : 'pessoas no turno']].map(([n, rot]) => (
-            <div key={rot} style={{ flex: '1 1 28%', minWidth: 0 }}>
-              <div style={{ fontSize: 26, fontWeight: 900, fontVariantNumeric: 'tabular-nums', lineHeight: 1.1 }}>{n}</div>
-              <div style={{ fontSize: 11.5, color: C.faint }}>{rot}</div>
+      {/* O RESUMO E O RELÓGIO, LADO A LADO — o mesmo truque do 999 da dona:
+          dividindo a linha, o resumo engole a folga; sozinho (celular), o
+          relógio ocupa a linha inteira em vez de deixar um buraco. */}
+      <div style={{ display: 'flex', gap: 12, alignItems: 'stretch', flexWrap: 'wrap', marginBottom: 2 }}>
+        <div style={{ flex: '999 1 260px', minWidth: 0 }}>
+          <Card data-pra-olhar style={{ padding: 0, overflow: 'hidden', marginBottom: 14, height: 'calc(100% - 14px)' }}>
+            <div style={{ padding: '10px 13px 8px' }}>
+              <div style={{ fontSize: 11, fontWeight: 900, letterSpacing: '.09em', color: C.faint, marginBottom: 2 }}>PRA OLHAR AGORA</div>
+              {olhar.length === 0 ? (
+                <div style={{ fontSize: 13.5, fontWeight: 700, color: C.green, padding: '6px 0' }}>Tudo em ordem por aqui ✓</div>
+              ) : olhar.map((x) => (
+                <button key={x.id} data-olhar={x.id} onClick={x.ir}
+                  style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', minWidth: 0, textAlign: 'left', background: 'none', border: 'none', padding: '6px 0', cursor: 'pointer', fontFamily: 'inherit' }}>
+                  <span style={{ width: 7, height: 7, borderRadius: 999, background: x.cor, flexShrink: 0 }} />
+                  <span style={{ flex: 1, minWidth: 0, fontSize: 13.5, fontWeight: 700, color: C.text, lineHeight: 1.3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{x.titulo}</span>
+                  <span aria-hidden="true" style={{ flexShrink: 0, color: C.faint, fontSize: 16, fontWeight: 800, lineHeight: 1 }}>›</span>
+                </button>
+              ))}
             </div>
-          ))}
+          </Card>
         </div>
-        {s.maisAntiga && <div style={{ fontSize: 12.5, color: C.muted, marginTop: 10 }}>Mesa mais antiga: <b style={{ color: C.text }}>mesa {s.maisAntiga.numero}</b>, aberta há {mm(s.maisAntiga.minutos)}.</div>}
-      </Card>
+        <MetaCanto meta={dados.meta} aberto={verMeta} onClick={() => setVerMeta((x) => !x)} />
+      </div>
+      {verMeta && <Meta meta={dados.meta} />}
 
-      <Card data-dash="falta" style={{ marginBottom: 14 }}>
-        {titulo('O que falta')}
-        {d.falta.total === 0 ? <div style={{ fontSize: 13.5, color: C.green, fontWeight: 700 }}>Estoque em dia ✓</div> : (
-          <>
-            <div style={{ fontSize: 14, lineHeight: 1.5 }}><b style={{ color: d.falta.comprar > 0 ? C.red : C.amber }}>{d.falta.total} {d.falta.total === 1 ? 'item' : 'itens'}</b> pra repor{d.falta.comprar > 0 ? ` (${d.falta.comprar} já acabou)` : ''}: <span style={{ color: C.muted }}>{d.falta.nomes.join(', ')}{d.falta.total > d.falta.nomes.length ? '…' : ''}</span></div>
-            {onIr && <div style={{ marginTop: 10 }}><Btn small onClick={() => onIr('estoque')}>Ver no estoque</Btn></div>}
-          </>
-        )}
-      </Card>
+      <style>{`
+.dd-camadas{display:grid;grid-template-columns:minmax(0,1fr);gap:0 18px;align-items:start}
+@media (min-width:1150px){.dd-camadas{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+.dd-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:12px}
+.dd-tiles>[data-tile=vendido]{grid-column:1/-1}
+@media (min-width:1150px){.dd-tiles{grid-template-columns:repeat(3,minmax(0,1fr))}.dd-tiles>[data-tile=vendido]{grid-column:auto}}
+.dd-det>summary{list-style:none;cursor:pointer}
+.dd-det>summary::-webkit-details-marker{display:none}
+`}</style>
+      <div className="dd-camadas">
+        <section data-camada="hoje">
+          <div style={LBL}>Hoje</div>
+          <div className="dd-tiles">
+            <Tile rotulo="Vendido hoje" data-tile="vendido" data-dash="vendido" onClick={() => ir('salao', 'caixa')}>
+              <span data-dash-total style={TAB}>{oculto(brl(v.total))}</span>
+            </Tile>
+            <Tile rotulo="Mesas abertas" data-tile="mesas" onClick={() => ir('salao', 'comandas')}>
+              <span style={TAB}>{s.mesasOcupadas}/{s.mesasTotal}</span>
+              {s.pessoas > 0 && <span style={{ fontSize: 12, fontWeight: 700, color: C.muted }}> · {s.pessoas} pess.</span>}
+            </Tile>
+            <Tile rotulo="Caixa" data-tile="caixa" onClick={() => ir('salao', 'caixa')}>
+              <span style={{ color: caixa ? C.green : C.muted }}>{caixa == null ? '…' : caixa ? 'Aberto' : 'Fechado'}</span>
+            </Tile>
+          </div>
 
-      <Card data-dash="reservas" style={{ marginBottom: 14 }}>
-        {titulo('Reservas de hoje')}
-        {d.reservas.total === 0 ? <div style={{ fontSize: 13.5, color: C.faint }}>Nenhuma reserva pra hoje.</div> : (
-          <>
-            <div style={{ fontSize: 13, color: C.muted, marginBottom: 6 }}>{d.reservas.total} {d.reservas.total === 1 ? 'reserva' : 'reservas'} · {d.reservas.pessoas} {d.reservas.pessoas === 1 ? 'pessoa' : 'pessoas'}</div>
+          {d.falta.total > 0 && (
+            <Card data-dash="falta" style={{ marginBottom: 12, borderColor: d.falta.comprar > 0 ? C.red : C.amber, background: C.raised }}>
+              <div style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: '.07em', color: d.falta.comprar > 0 ? C.red : C.amber, fontWeight: 700, marginBottom: 6 }}>O que falta</div>
+              <div style={{ fontSize: 14, lineHeight: 1.5 }}>
+                <b>{d.falta.total} {plural(d.falta.total, 'item', 'itens')}</b> pra repor{d.falta.comprar > 0 ? ` (${d.falta.comprar} já acabou)` : ''}: <span style={{ color: C.muted }}>{d.falta.nomes.join(', ')}{d.falta.total > d.falta.nomes.length ? '…' : ''}</span>
+              </div>
+              <div style={{ marginTop: 10 }}><Btn small onClick={() => ir('estoque')}>Ver no estoque</Btn></div>
+            </Card>
+          )}
+
+          <Card data-dash="reservas" style={{ marginBottom: 14 }}>
+            <Leva onClick={() => ir('reservas')} style={{ marginBottom: d.reservas.total ? 6 : 0 }}>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: '.07em', color: C.faint, fontWeight: 800 }}>Reservas de hoje</div>
+                <div style={{ fontSize: 13, color: d.reservas.total ? C.muted : C.faint, marginTop: 4 }}>
+                  {d.reservas.total === 0 ? 'Nenhuma reserva pra hoje.' : `${d.reservas.total} ${plural(d.reservas.total, 'reserva', 'reservas')} · ${d.reservas.pessoas} ${plural(d.reservas.pessoas, 'pessoa', 'pessoas')}`}
+                </div>
+              </div>
+            </Leva>
             {d.reservas.lista.map((r, i) => (
-              <div key={i} style={{ display: 'flex', gap: 10, fontSize: 13.5, padding: '4px 0', borderTop: i ? `1px solid ${C.line}` : 'none' }}>
-                <span style={{ color: C.accent, fontWeight: 800, minWidth: 44, fontVariantNumeric: 'tabular-nums' }}>{r.hora || '—'}</span>
-                <span>{r.ocasiao === 'Aniversário' ? '🎂 ' : ''}{r.nome} · {r.pessoas} {r.pessoas === 1 ? 'pessoa' : 'pessoas'}</span>
+              <div key={i} style={{ display: 'flex', gap: 10, fontSize: 13.5, padding: '5px 0', borderTop: `1px solid ${C.line}` }}>
+                <span style={{ color: C.accent, fontWeight: 800, minWidth: 44, ...TAB }}>{r.hora || '—'}</span>
+                <span style={{ minWidth: 0 }}>{r.ocasiao === 'Aniversário' ? '🎂 ' : ''}{r.nome} · {r.pessoas} {plural(r.pessoas, 'pessoa', 'pessoas')}</span>
               </div>
             ))}
-          </>
-        )}
-      </Card>
+          </Card>
+        </section>
 
-      <Card data-dash="mais-vendidos" style={{ marginBottom: 14 }}>
-        {titulo('O que mais saiu hoje')}
-        {d.maisVendidos.length === 0 ? <div style={{ fontSize: 13.5, color: C.faint }}>Ainda não saiu nada.</div> : d.maisVendidos.map((x) => (
-          <div key={x.nome} style={{ marginBottom: 8 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13.5, marginBottom: 3 }}><span>{x.nome}</span><b style={{ fontVariantNumeric: 'tabular-nums' }}>{x.qtd}</b></div>
-            <Barra pct={(x.qtd / maxQtd) * 100} />
+        <section data-camada="movimento">
+          <div style={LBL}>Movimento</div>
+          <div data-dash="salao" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 10 }}>
+            <KPI titulo="Comandas" valor={String(v.comandas)} sub={v.comandas === 0 ? 'nenhuma fechada ainda' : plural(v.comandas, 'fechada hoje', 'fechadas hoje')} />
+            <KPI titulo="Ticket médio" valor={v.comandas ? oculto(brl(v.ticketMedio)) : '—'} sub="por comanda" />
+            <KPI titulo="Por pessoa" valor={v.ticketPorPessoa != null ? oculto(brl(v.ticketPorPessoa)) : '—'} sub={v.pessoas ? `${v.pessoas} ${plural(v.pessoas, 'pessoa', 'pessoas')}` : 'sem pessoas marcadas'} />
+            <KPI titulo="Equipe no turno" valor={String(s.equipe)} sub={`${s.pessoas} ${plural(s.pessoas, 'pessoa', 'pessoas')} no bar`} />
           </div>
-        ))}
-      </Card>
+          <Card style={{ marginBottom: 12, padding: '12px 15px' }}>
+            <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '.07em', color: C.faint, fontWeight: 800 }}>Comparado a ontem</div>
+            <div data-dash-ontem style={{ fontSize: 14, marginTop: 6, color: o.vs == null ? C.faint : subiu ? C.green : C.red, fontWeight: 800 }}>{textoOntem}</div>
+          </Card>
 
-      {d.movimento.length > 0 && (
-        <Card data-dash="movimento" style={{ marginBottom: 14 }}>
-          {titulo('Movimento por hora')}
-          <div style={{ display: 'flex', alignItems: 'flex-end', gap: 4, height: 80 }}>
-            {d.movimento.map((m) => (
-              <div key={m.hora} title={`${m.hora}h: ${m.comandas} ${m.comandas === 1 ? 'comanda' : 'comandas'}`} style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end', height: '100%' }}>
-                <div style={{ width: '100%', height: `${(m.comandas / maxMov) * 100}%`, minHeight: m.comandas ? 3 : 0, background: C.accent, borderRadius: 3 }} />
-              </div>
-            ))}
-          </div>
-          <div style={{ display: 'flex', gap: 4, marginTop: 4 }}>
-            {d.movimento.map((m) => <div key={m.hora} style={{ flex: 1, minWidth: 0, textAlign: 'center', fontSize: 9.5, color: C.faint }}>{m.hora}h</div>)}
-          </div>
-          <div style={{ fontSize: 11.5, color: C.faint, marginTop: 6 }}>Comandas fechadas em cada hora.</div>
-        </Card>
-      )}
+          {/* O RESTO, RECOLHIDO — gráfico e ranking são pra quando dá tempo. */}
+          {temDetalhes && (
+            <details className="dd-det" data-detalhes-dia open={detalhes} onToggle={(e) => guardarDetalhes(e.currentTarget.open)}
+              style={{ background: C.panel, border: `1px solid ${C.cardBorder}`, borderRadius: 16, boxShadow: C.cardShadow, marginBottom: 14, overflow: 'hidden' }}>
+              <summary style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '14px 16px', fontSize: 14, fontWeight: 800 }}>
+                <span>{[d.movimento.length > 0 && 'Movimento por hora', d.maisVendidos.length > 0 && 'mais vendidos'].filter(Boolean).join(' e ').replace(/^./, (c) => c.toUpperCase())}</span>
+                <span aria-hidden="true" style={{ color: C.faint, fontSize: 12, fontWeight: 800 }}>{detalhes ? 'fechar' : 'abrir'}</span>
+              </summary>
+              {detalhes && (
+                <div style={{ padding: '0 16px 14px' }}>
+                  {d.movimento.length > 0 && (
+                    <div data-dash="movimento" style={{ marginBottom: d.maisVendidos.length ? 16 : 0 }}>
+                      <div style={{ display: 'flex', alignItems: 'flex-end', gap: 4, height: 80 }}>
+                        {d.movimento.map((m) => (
+                          <div key={m.hora} title={`${m.hora}h: ${m.comandas} ${plural(m.comandas, 'comanda', 'comandas')}`} style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end', height: '100%' }}>
+                            <div style={{ width: '100%', height: `${(m.comandas / maxMov) * 100}%`, minHeight: m.comandas ? 3 : 0, background: C.accent, borderRadius: 3 }} />
+                          </div>
+                        ))}
+                      </div>
+                      <div style={{ display: 'flex', gap: 4, marginTop: 4 }}>
+                        {d.movimento.map((m) => <div key={m.hora} style={{ flex: 1, minWidth: 0, textAlign: 'center', fontSize: 9.5, color: C.faint }}>{m.hora}h</div>)}
+                      </div>
+                      <div style={{ fontSize: 11.5, color: C.faint, marginTop: 6 }}>Comandas fechadas em cada hora.</div>
+                    </div>
+                  )}
+                  {d.maisVendidos.length > 0 && (
+                    <div data-dash="mais-vendidos">
+                      <div style={{ ...LBL, margin: '0 0 6px' }}>O que mais saiu hoje</div>
+                      {d.maisVendidos.map((x) => (
+                        <div key={x.nome} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '6px 0' }}>
+                          <span style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{x.nome}</span>
+                          <span style={{ flex: '0 0 90px', height: 5, borderRadius: 999, background: C.hair, overflow: 'hidden' }}><i style={{ display: 'block', height: '100%', width: `${Math.max(6, (x.qtd / maxQtd) * 100)}%`, background: C.muted, borderRadius: 999 }} /></span>
+                          <b style={{ flex: '0 0 34px', textAlign: 'right', fontSize: 15, fontWeight: 800, ...TAB }}>{x.qtd}</b>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </details>
+          )}
+        </section>
+      </div>
 
-      {dados && <Meta meta={dados.meta} />}
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+        <Btn kind="ghost" onClick={() => ir('salao', 'comandas')}>Comandas</Btn>
+        <Btn kind="ghost" onClick={() => ir('salao', 'caixa')}>Caixa</Btn>
+      </div>
     </div>
   );
 }
