@@ -16,8 +16,9 @@ const txtDif = (d) => (d == null ? '—' : Math.abs(d) < 0.005 ? 'bateu' : `${d 
 
 // Uma forma de pagamento: o que o sistema diz, e o campo pro que a maquininha
 // (ou o banco) diz. A diferença aparece na hora, como já era na gaveta.
-export function LinhaConferir({ forma, sistema, valor, onChange, dica }) {
-  const tem = String(valor ?? '').trim() !== '';
+// Às cegas (a equipe fechando), só o campo: nem o sistema, nem se bateu.
+export function LinhaConferir({ forma, sistema, valor, onChange, dica, cego = false }) {
+  const tem = !cego && String(valor ?? '').trim() !== '';
   const dif = tem ? Math.round((num(valor) - (Number(sistema) || 0)) * 100) / 100 : null;
   const estado = dif == null ? '' : Math.abs(dif) < 0.005 ? 'bateu' : dif < 0 ? 'falta' : 'sobra';
   return (
@@ -25,7 +26,7 @@ export function LinhaConferir({ forma, sistema, valor, onChange, dica }) {
       <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: 14, fontWeight: 800 }}>{forma}</div>
-          <div style={{ fontSize: 11.5, color: C.faint }}>no sistema: <b style={{ color: C.muted, ...TAB }}>{brl(sistema || 0)}</b></div>
+          {!cego && <div style={{ fontSize: 11.5, color: C.faint }}>no sistema: <b style={{ color: C.muted, ...TAB }}>{brl(sistema || 0)}</b></div>}
         </div>
         <div style={{ width: 130, flexShrink: 0 }}><NumInput value={valor} onChange={onChange} placeholder={dica} /></div>
       </div>
@@ -78,7 +79,8 @@ export function TabelaConferencia({ linhas = [] }) {
       <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1.1fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1fr)', gap: '0 8px', fontSize: 10.5, color: C.faint, textTransform: 'uppercase', letterSpacing: '.06em', fontWeight: 800, paddingBottom: 4 }}>
         <span>Forma</span><span style={{ textAlign: 'right' }}>Sistema</span><span style={{ textAlign: 'right' }}>Conferido</span><span style={{ textAlign: 'right' }}>Diferença</span>
       </div>
-      {linhas.map((l) => (
+      {/* Forma sem venda e sem conferência ("Crédito R$ 0,00 · não conferiu") é só ruído. */}
+      {linhas.filter((l) => l && (l.dif != null || Number(l.sistema) > 0.005)).map((l) => (
         <div key={l.forma} data-linha-conf={l.forma} style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1.1fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1fr)', gap: '0 8px', borderTop: `1px solid ${C.line}` }}>
           <span style={{ ...cel, fontWeight: 700 }}>{l.forma}</span>
           <span style={{ ...cel, textAlign: 'right', color: C.muted }}>{brl(l.sistema)}</span>
