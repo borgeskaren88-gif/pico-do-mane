@@ -1,0 +1,283 @@
+// "TEM SIDO BEM DIFÍCIL ACHAR OS FUROS NA HORA DE FECHAR O CAIXA, TEM SEMPRE
+// FECHADO COM MAIS E EU ACABO NÃO ACHANDO AONDE ESTÁ O ERRO."
+//
+// O QUE ESTE TESTE GUARDA (inspirado no que Toast, Square e os sistemas
+// brasileiros de caixa fazem):
+//
+//   - CONFERÊNCIA FORMA POR FORMA: dinheiro, Pix, crédito, débito — sistema ×
+//     maquininha/banco. Antes só a gaveta era conferida, e o bar é quase todo
+//     Pix e cartão.
+//   - O DETETIVE: sobra no Pix + falta igual no Débito = forma trocada, com a
+//     conta suspeita; sobra do tamanho de um fiado em aberto; dos 10% de uma
+//     conta sem serviço; falta do tamanho do fundo de troco; conta aberta que
+//     já recebeu parcial.
+//   - SANGRIA E SUPRIMENTO entram na conta da gaveta, com motivo, e só a dona
+//     apaga.
+//   - O EXTRATO linha por linha, com filtro por forma e a soma.
+//   - CONTAR POR NOTA soma sozinho.
+//   - CONFERIR DEPOIS: a dona digita a maquininha no caixa já fechado.
+//   - O PADRÃO das noites: em que forma a diferença mora.
+//   - E O ATENDIMENTO não vê as pistas (citam cliente de fiado) nem apaga nada.
+import { chromium } from 'playwright';
+
+const BASE = 'http://127.0.0.1:3100';
+const BANCO = 'http://127.0.0.1:54321/rest/v1/pdm_dados';
+const MARCA = process.env.LAB_MARCA || '';
+let ruim = 0;
+const cobra = (r, ok, e = '') => { if (!ok) ruim++; console.log(`  ${ok ? 'ok  ' : 'RUIM'}  ${r}${e ? `  [${e}]` : ''}`); };
+const limpa = (s) => String(s || '').replace(/[\u00a0\u202f]/g, ' ').replace(/\s+/g, ' ').trim();
+const painel = async () => (await (await fetch(`${BANCO}?select=valor&chave=eq.${MARCA}painel`)).json())[0]?.valor || {};
+const gravarLinhas = (linhas) => fetch(BANCO, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(linhas.map(([k, v]) => ({ chave: `${MARCA}${k}`, valor: v }))) });
+const caixas = async () => (await (await fetch(`${BANCO}?select=valor&chave=like.${MARCA}caixa:*`)).json()).map((x) => x.valor);
+
+// ---------------------------------------------------------------------------
+console.log('\n### AS REGRAS DO DETETIVE (sem tela)');
+const L = await import('../lib/caixaConferencia.js');
+const esp = L.esperadoPorForma({ saldoInicial: 100, movimentos: [{ tipo: 'sangria', valor: 30 }, { tipo: 'suprimento', valor: 20 }] }, { Dinheiro: 50, Pix: 10, 'Crédito': 5, 'Débito': 0 }, { Dinheiro: 0, Pix: 7 });
+cobra('gaveta = fundo + dinheiro + troco posto − sangria (100+50+20−30 = 140)', esp.Dinheiro === 140 && esp.Pix === 17, JSON.stringify(esp));
+const lc = L.limparConferido({ Dinheiro: '1.234,50', Pix: '', 'Crédito': '0', 'Débito': null });
+cobra('em branco não é zero; "1.234,50" vira 1234.5; "0" é zero', lc.Dinheiro === 1234.5 && !('Pix' in lc) && lc['Crédito'] === 0 && !('Débito' in lc), JSON.stringify(lc));
+const vendasT = [
+  { id: 'a', mesa: '5', fechadaEm: '2026-12-17T23:10:00Z', total: 47, subtotal: 42.73, servico: 4.27, pagamentos: [{ forma: 'Débito', valor: 47 }] },
+  { id: 'b', mesa: 'Balcão', balcao: true, fechadaEm: '2026-12-17T23:20:00Z', total: 84, subtotal: 84, servico: 0, pagamentos: [{ forma: 'Crédito', valor: 84 }] },
+  { id: 'c', mesa: '7', nome: 'Igor', fechadaEm: '2026-12-17T23:30:00Z', total: 60, subtotal: 54.55, servico: 5.45, fiado: 60, pagamentos: [{ forma: 'Fiado', valor: 60 }] },
+];
+const linhasDe = (conf, esperado = { Dinheiro: 130, Pix: 120, 'Crédito': 84, 'Débito': 47 }) => L.compararFormas(esperado, conf).linhas;
+const tipos = (ps) => ps.map((x) => x.tipo);
+let ps = L.pistasDoCaixa({ linhas: linhasDe({ Pix: 167, 'Débito': 0 }), vendas: vendasT });
+cobra('Pix +47 e Débito −47 → "forma trocada", apontando a mesa 5', ps[0]?.tipo === 'forma-trocada' && ps[0].itens.some((i) => i.rotulo === 'Mesa 5' && i.valor === 47) && ps.length === 1, JSON.stringify(ps.map((x) => [x.tipo, x.itens.map((i) => i.rotulo)])));
+ps = L.pistasDoCaixa({ linhas: linhasDe({ Pix: 155 }), vendas: vendasT, fiadosAbertos: [{ nome: 'Bruna', aberto: 35, desde: '2026-12-01' }, { nome: 'Igor', aberto: 60 }] });
+cobra('Pix +35 → "Bruna devia exatamente R$ 35,00" (e não o Igor)', ps.some((x) => x.tipo === 'fiado-em-aberto' && /Bruna devia/.test(x.titulo) && x.itens.length === 1), JSON.stringify(ps.map((x) => x.titulo)));
+ps = L.pistasDoCaixa({ linhas: linhasDe({ 'Crédito': 92.4 }), vendas: vendasT });
+cobra('Crédito +8,40 → os 10% do balcão que fechou sem serviço', ps.some((x) => x.tipo === 'servico' && x.itens[0]?.rotulo === 'Balcão'), JSON.stringify(ps.map((x) => x.tipo)));
+ps = L.pistasDoCaixa({ linhas: linhasDe({ Dinheiro: 190 }), vendas: vendasT, saldoInicial: 100 });
+cobra('Dinheiro +60 → a conta do Igor foi pro fiado e pode ter sido paga na hora', ps.some((x) => x.tipo === 'fiado-pago-na-hora' && x.itens[0]?.rotulo === 'Mesa 7 · Igor'), JSON.stringify(ps.map((x) => x.tipo)));
+ps = L.pistasDoCaixa({ linhas: linhasDe({ Dinheiro: 30 }), vendas: vendasT, saldoInicial: 100 });
+cobra('Dinheiro −100 com fundo de R$ 100 → "faltou exatamente o fundo de troco" em primeiro', ps[0]?.tipo === 'fundo-de-troco' && ps[0].forte, JSON.stringify(tipos(ps)));
+ps = L.pistasDoCaixa({ linhas: linhasDe({ 'Crédito': 168 }), vendas: vendasT });
+cobra('Crédito +84 → pode ter passado duas vezes na maquininha', ps.some((x) => x.tipo === 'cobrou-duas-vezes'), JSON.stringify(tipos(ps)));
+ps = L.pistasDoCaixa({ linhas: linhasDe({ Pix: 145 }), vendas: vendasT, comandasComParcial: [{ rotulo: 'Mesa 9', valor: 25, formas: ['Pix'] }] });
+cobra('Pix +25 com a mesa 9 aberta e R$ 25 já pagos → avisa da conta aberta', ps.some((x) => x.tipo === 'parcial-em-aberto' && x.itens[0]?.rotulo === 'Mesa 9'), JSON.stringify(tipos(ps)));
+ps = L.pistasDoCaixa({ linhas: linhasDe({ Pix: 123.5 }), vendas: vendasT });
+cobra('sobra sem nada que case → só as pistas gerais (e nenhuma "forte")', ps.length > 0 && ps.every((x) => !x.forte) && ps.some((x) => x.tipo === 'venda-sem-comanda'), JSON.stringify(tipos(ps)));
+ps = L.pistasDoCaixa({ linhas: linhasDe({ Dinheiro: 130, Pix: 120 }), vendas: vendasT });
+cobra('tudo batendo → nenhuma pista', ps.length === 0, JSON.stringify(tipos(ps)));
+const pad = L.padraoDasDiferencas([
+  { conferenciaFormas: [{ forma: 'Pix', dif: 20 }, { forma: 'Dinheiro', dif: 0 }] },
+  { conferenciaFormas: [{ forma: 'Pix', dif: 35 }] },
+  { conferenciaFormas: [{ forma: 'Dinheiro', dif: -5 }] },
+  { conferenciaFormas: [{ forma: 'Pix', dif: null }] },
+]);
+cobra('o padrão: 3 noites conferidas, sobrou em 2, faltou em 1, e o Pix é onde mais aparece', pad.noites === 3 && pad.sobras === 2 && pad.faltas === 1 && pad.principal?.forma === 'Pix' && pad.somaSobra === 55, JSON.stringify(pad));
+
+// ---------------------------------------------------------------------------
+console.log('\n### O TURNO DE TESTE');
+const p0 = await painel();
+await gravarLinhas([['painel', { ...p0,
+  negocio: { nome: 'Pico do Mané', cidade: 'Florianópolis', dona: 'Karen', papeis: { dona: 'Karen', garcom: 'Atendimento' } },
+  estoque: [], cardapio: [], fichas: [], receitas: [], despesas: [], compras: [], diario: [], clientes: [{ id: 'cb', nome: 'Bruna' }, { id: 'ci', nome: 'Igor' }],
+}]]);
+for (const pre of ['caixa:', 'venda:', 'comanda:']) await fetch(`${BANCO}?chave=like.${MARCA}${pre}*`, { method: 'DELETE' });
+
+const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
+const novo = async () => {
+  const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
+  const pg = await ctx.newPage();
+  pg.on('pageerror', (e) => { console.log('[pageerror]', e.message.slice(0, 160)); ruim++; });
+  pg.on('dialog', (d) => d.accept());
+  await pg.goto(BASE, { waitUntil: 'domcontentloaded' });
+  await pg.waitForTimeout(1800);
+  return pg;
+};
+const entrar = async (pg, quem, senha) => {
+  await pg.locator('select[data-quem]').selectOption({ label: quem });
+  await pg.locator('input[type="password"]').first().fill(senha);
+  await pg.locator('button:has-text("Entrar")').first().click();
+  await pg.waitForTimeout(3800);
+};
+const pedir = (pg, url, corpo) => pg.evaluate(async (x) => {
+  const r = await fetch(x.url, x.corpo ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(x.corpo) } : { cache: 'no-store' });
+  let j = null; try { j = await r.json(); } catch { /* sem corpo */ }
+  return { status: r.status, j };
+}, { url, corpo });
+const tocar = (pg, rot) => pg.evaluate((r) => {
+  const lim = (t) => String(t || '').replace(/[  ]/g, ' ').trim().toLowerCase();
+  const x = [...document.querySelectorAll('button')].find((e) => lim(e.innerText) === r.toLowerCase());
+  if (x) { x.click(); return true; }
+  return false;
+}, rot);
+const digitar = (pg, sel, v) => pg.evaluate((x) => {
+  const campo = document.querySelector(x.sel);
+  if (!campo) return false;
+  const set = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+  set.call(campo, x.v);
+  campo.dispatchEvent(new Event('input', { bubbles: true }));
+  return true;
+}, { sel, v });
+
+const dona = await novo();
+await entrar(dona, 'Karen', 'Teste@123');
+const ab = await pedir(dona, '/api/caixa', { acao: 'abrir', saldoInicial: '100' });
+cobra('abriu o caixa com R$ 100 de fundo', ab.status === 200 && ab.j?.ok, JSON.stringify(ab.j).slice(0, 80));
+const CXID = ab.j?.caixa?.id;
+const DIA = (await caixas())[0]?.abertoEm ? new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date()) : '';
+const haMin = (m) => new Date(Date.now() - m * 60000).toISOString();
+const venda = (id, extra) => [`venda:${id}`, { id, data: DIA, caixaId: CXID, pessoas: 2, itens: [], ...extra }];
+await gravarLinhas([
+  venda('v1', { mesa: '5', fechadaEm: haMin(90), total: 47, subtotal: 42.73, servico: 4.27, pagamento: 'Débito', pagamentos: [{ forma: 'Débito', valor: 47 }] }),
+  venda('v2', { mesa: '2', fechadaEm: haMin(80), total: 120, subtotal: 109.09, servico: 10.91, pagamento: 'Pix', pagamentos: [{ forma: 'Pix', valor: 120 }] }),
+  venda('v3', { mesa: '3', fechadaEm: haMin(70), total: 30, subtotal: 27.27, servico: 2.73, pagamento: 'Dinheiro', pagamentos: [{ forma: 'Dinheiro', valor: 30 }] }),
+  venda('v4', { mesa: 'Balcão', balcao: true, fechadaEm: haMin(60), total: 84, subtotal: 84, servico: 0, pagamento: 'Crédito', pagamentos: [{ forma: 'Crédito', valor: 84 }] }),
+  venda('v5', { mesa: '7', nome: 'Igor', fechadaEm: haMin(50), total: 60, subtotal: 54.55, servico: 5.45, fiado: 60, pago: false, pagamento: 'Fiado', pagamentos: [{ forma: 'Fiado', valor: 60 }] }),
+  // Um fiado antigo, de outro caixa, que ainda está em aberto.
+  ['venda:o1', { id: 'o1', data: '2026-11-20', caixaId: 'velho', mesa: '4', nome: 'Bruna', total: 35, subtotal: 35, servico: 0, fiado: 35, pago: false, pagamento: 'Fiado', pagamentos: [{ forma: 'Fiado', valor: 35 }], fechadaEm: '2026-11-20T23:00:00Z', itens: [] }],
+  // Uma conta ainda aberta que já recebeu R$ 25 no Pix.
+  ['comanda:c9', { id: 'c9', mesa: '9', status: 'aberta', pessoas: 2, abertaEm: haMin(40), itens: [{ nome: 'Chopp', qtd: 2, preco: 15 }], parciais: [{ id: 'p1', forma: 'Pix', valor: 25, em: haMin(20), por: 'garcom' }] }],
+  // Duas noites antigas já conferidas: o Pix sobrou nas duas.
+  ['caixa:h1', { id: 'h1', aberto: false, saldoInicial: 0, abertoEm: '2026-12-10T22:00:00Z', fechadoEm: '2026-12-11T05:00:00Z', recebido: 500, dinheiroFinal: 50, entradas: { Dinheiro: 50, Pix: 300, 'Crédito': 100, 'Débito': 50 }, conferenciaFormas: [{ forma: 'Dinheiro', sistema: 50, conferido: 50, dif: 0 }, { forma: 'Pix', sistema: 300, conferido: 320, dif: 20 }, { forma: 'Crédito', sistema: 100, conferido: null, dif: null }, { forma: 'Débito', sistema: 50, conferido: null, dif: null }], pistasCaixa: [{ id: 'x', tipo: 'fiado-em-aberto', titulo: 'Fulano devia', detalhe: '', itens: [] }] }],
+  ['caixa:h2', { id: 'h2', aberto: false, saldoInicial: 0, abertoEm: '2026-12-11T22:00:00Z', fechadoEm: '2026-12-12T05:00:00Z', recebido: 400, dinheiroFinal: 0, entradas: { Dinheiro: 0, Pix: 400, 'Crédito': 0, 'Débito': 0 }, conferenciaFormas: [{ forma: 'Pix', sistema: 400, conferido: 435, dif: 35 }] }],
+]);
+
+console.log('\n### O SERVIDOR: CADA FORMA E A GAVETA');
+let g = await pedir(dona, '/api/caixa');
+cobra('o sistema espera: gaveta 130, Pix 120, Crédito 84, Débito 47', JSON.stringify(g.j?.esperado) === JSON.stringify({ Dinheiro: 130, Pix: 120, 'Crédito': 84, 'Débito': 47 }), JSON.stringify(g.j?.esperado));
+let r = await pedir(dona, '/api/caixa', { acao: 'movimento', tipo: 'sangria', valor: '20', motivo: '' });
+cobra('tirar dinheiro sem dizer pra quê é recusado', r.status === 400, JSON.stringify(r.j));
+r = await pedir(dona, '/api/caixa', { acao: 'movimento', tipo: 'sangria', valor: '20', motivo: 'gelo' });
+cobra('tirou R$ 20 pro gelo', r.status === 200 && r.j?.movimento?.valor === 20);
+r = await pedir(dona, '/api/caixa', { acao: 'movimento', tipo: 'suprimento', valor: '10', motivo: 'troco do cofre' });
+cobra('pôs R$ 10 de troco', r.status === 200);
+g = await pedir(dona, '/api/caixa');
+cobra('a gaveta agora é 130 − 20 + 10 = 120', g.j?.dinheiroFinal === 120 && g.j?.esperado?.Dinheiro === 120 && g.j?.sangria === 20 && g.j?.suprimento === 10, `${g.j?.dinheiroFinal} ${g.j?.sangria} ${g.j?.suprimento}`);
+const ext = g.j?.extrato || [];
+cobra('o extrato tem a abertura, as 5 contas e os 2 movimentos, na ordem', ext.length === 8 && ext[0].tipo === 'abertura' && ext[1].rotulo === 'Mesa 5' && ext[4].rotulo === 'Balcão' && ext.slice(-2).map((x) => x.tipo).join(',') === 'sangria,suprimento', JSON.stringify(ext.map((x) => x.rotulo)));
+
+r = await pedir(dona, '/api/caixa', { acao: 'previa', conferido: { Dinheiro: '120', Pix: '167', 'Débito': '0', 'Crédito': '84' } });
+const lp = Object.fromEntries((r.j?.linhas || []).map((l) => [l.forma, l.dif]));
+cobra('prévia: gaveta e crédito batem, Pix +47, Débito −47', lp.Dinheiro === 0 && lp['Crédito'] === 0 && lp.Pix === 47 && lp['Débito'] === -47, JSON.stringify(lp));
+cobra('… e a primeira pista é a forma trocada, com a mesa 5', r.j?.pistas?.[0]?.tipo === 'forma-trocada' && r.j.pistas[0].itens.some((i) => i.rotulo === 'Mesa 5'), JSON.stringify((r.j?.pistas || []).map((x) => x.tipo)));
+r = await pedir(dona, '/api/caixa', { acao: 'previa', conferido: { Pix: '155' } });
+cobra('Pix +35 → a Bruna, que devia R$ 35 desde novembro', (r.j?.pistas || []).some((x) => x.tipo === 'fiado-em-aberto' && /Bruna/.test(x.titulo)), JSON.stringify((r.j?.pistas || []).map((x) => x.titulo)));
+r = await pedir(dona, '/api/caixa', { acao: 'previa', conferido: { Pix: '145' } });
+cobra('Pix +25 → a mesa 9 ainda aberta, que já pagou R$ 25', (r.j?.pistas || []).some((x) => x.tipo === 'parcial-em-aberto' && x.itens[0]?.rotulo === 'Mesa 9'), JSON.stringify((r.j?.pistas || []).map((x) => x.tipo)));
+r = await pedir(dona, '/api/caixa', { acao: 'previa', conferido: { Dinheiro: '20' } });
+cobra('gaveta −100 → faltou exatamente o fundo de troco', r.j?.pistas?.[0]?.tipo === 'fundo-de-troco', JSON.stringify((r.j?.pistas || []).map((x) => x.tipo)));
+const antes = JSON.stringify((await caixas()).find((c) => c.id === CXID));
+cobra('a prévia não grava nada no caixa', !/conferenciaFormas/.test(antes));
+
+console.log('\n### O ATENDIMENTO');
+const gar = await novo();
+await entrar(gar, 'Atendimento', '1234');
+r = await pedir(gar, '/api/caixa', { acao: 'previa', conferido: { Pix: '167', 'Débito': '0' } });
+cobra('o atendimento vê a conta por forma, mas sem as pistas (citam cliente de fiado)', r.status === 200 && (r.j?.linhas || []).length === 4 && (r.j?.pistas || []).length === 0, JSON.stringify(r.j).slice(0, 120));
+const gg = await pedir(gar, '/api/caixa');
+cobra('nem no histórico as pistas vêm', (gg.j?.historico || []).length >= 2 && (gg.j?.historico || []).every((c) => !c.pistasCaixa), JSON.stringify((gg.j?.historico || []).map((c) => !!c.pistasCaixa)));
+const o1 = (await (await fetch(`${BANCO}?select=valor&chave=eq.${MARCA}venda:o1`)).json())[0]?.valor;
+await gravarLinhas([['venda:o1', { ...o1, recebimentos: [{ data: DIA, em: new Date().toISOString(), valor: 5, forma: 'Pix', caixaId: CXID }] }]]);
+const gx = await pedir(gar, '/api/caixa');
+const dx = await pedir(dona, '/api/caixa');
+const fg = (gx.j?.extrato || []).find((l) => l.tipo === 'fiado');
+const fd = (dx.j?.extrato || []).find((l) => l.tipo === 'fiado');
+cobra('no extrato do atendimento o fiado recebido sai sem o nome do cliente (a dona vê o nome)', !!fg && fg.rotulo === 'Fiado recebido' && !JSON.stringify(gx.j?.extrato).includes('Bruna') && !!fd && /Bruna/.test(fd.rotulo), JSON.stringify([fg?.rotulo, fd?.rotulo]));
+await gravarLinhas([['venda:o1', o1]]);
+r = await pedir(gar, '/api/caixa?extrato=h1');
+cobra('o extrato de caixa fechado é só da dona e da gerência', r.status === 403);
+const movId = (gg.j?.aberto?.movimentos || [])[0]?.id;
+r = await pedir(gar, '/api/caixa', { acao: 'apagarMovimento', movId });
+cobra('o atendimento não apaga a sangria', r.status === 403 && (await caixas()).find((c) => c.id === CXID)?.movimentos?.length === 2);
+r = await pedir(gar, '/api/caixa', { acao: 'conferirDepois', id: 'h2', conferido: { Pix: '400' } });
+cobra('nem confere um caixa já fechado', r.status === 403);
+r = await pedir(gar, '/api/caixa', { acao: 'movimento', tipo: 'sangria', valor: '5', motivo: 'vale' });
+cobra('mas registra quando tira dinheiro', r.status === 200);
+r = await pedir(dona, '/api/caixa', { acao: 'apagarMovimento', movId: r.j?.movimento?.id });
+cobra('e a dona apaga um registro errado', r.status === 200 && (await caixas()).find((c) => c.id === CXID)?.movimentos?.length === 2);
+
+console.log('\n### A TELA DA DONA');
+await tocar(dona, 'Central de Operações');
+await dona.waitForTimeout(1500);
+await tocar(dona, 'Caixa');
+await dona.waitForTimeout(2000);
+let t = limpa(await dona.locator('body').innerText());
+cobra('a sangria e o troco aparecem no movimento do caixa', (await dona.locator('[data-mov="sangria"]').count()) === 1 && (await dona.locator('[data-mov="suprimento"]').count()) === 1 && /Tirou da gaveta · gelo/.test(t), '');
+await dona.locator('[data-mov-botao="sangria"] button').click();
+await dona.waitForTimeout(300);
+await digitar(dona, '[data-mov-form="sangria"] input[inputmode="decimal"]', '15');
+await dona.locator('[data-mov-motivo]').fill('motoboy');
+await tocar(dona, 'Registrar');
+await dona.waitForTimeout(1500);
+t = limpa(await dona.locator('body').innerText());
+cobra('registrou "motoboy" pela tela e a gaveta caiu pra R$ 105,00', (await dona.locator('[data-mov="sangria"]').count()) === 2 && /Dinheiro na gaveta \(saldo final\) R\$ 105,00/.test(t), (t.match(/saldo final\) [^ ]+ [^ ]+/) || [''])[0]);
+
+await dona.locator('[data-ver-extrato]').click();
+await dona.waitForTimeout(400);
+cobra('o extrato abre com tudo', (await dona.locator('[data-extrato-linha]').count()) === 9, String(await dona.locator('[data-extrato-linha]').count()));
+await dona.locator('[data-extrato-filtro="Débito"]').click();
+await dona.waitForTimeout(200);
+cobra('filtrando Débito: só a mesa 5, somando R$ 47,00', (await dona.locator('[data-extrato-linha]').count()) === 1 && /Soma no Débito R\$ 47,00/.test(limpa(await dona.locator('[data-extrato-soma]').innerText())), limpa(await dona.locator('[data-extrato]').innerText()).slice(0, 120));
+
+await tocar(dona, 'Fechar caixa');
+await dona.waitForTimeout(700);
+cobra('o fechamento tem o passo da maquininha e do Pix', (await dona.locator('[data-passo-formas]').count()) === 1 && /2\. Confere a maquininha e o Pix/.test(limpa(await dona.locator('body').innerText())));
+cobra('… e a contagem do estoque virou o passo 3', /3\. Nada pra contar hoje|3\. Conta só/.test(limpa(await dona.locator('body').innerText())));
+await dona.locator('[data-contar-notas]').click();
+await dona.waitForTimeout(300);
+await dona.locator('[data-nota="100"]').fill('1');
+await dona.locator('[data-nota="5"]').fill('1');
+await dona.waitForTimeout(400);
+const gav = await dona.evaluate(() => { const x = document.querySelector('[data-gaveta]'); return x ? x.getAttribute('data-gaveta') : ''; });
+cobra('contando por nota (1×100 + 1×5) a soma vai pro campo e a gaveta bate', /R\$ 105,00/.test(limpa(await dona.locator('[data-cedulas-total]').innerText())) && gav === 'bateu', gav);
+await digitar(dona, '[data-conf-forma="Pix"] input', '167');
+await digitar(dona, '[data-conf-forma="Débito"] input', '0');
+await digitar(dona, '[data-conf-forma="Crédito"] input', '84');
+await dona.waitForTimeout(1600);
+const est = await dona.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-conf-forma]')].map((e) => [e.getAttribute('data-conf-forma'), e.getAttribute('data-estado') || ''])));
+cobra('na hora: Pix sobra, Débito falta, Crédito bate', est.Pix === 'sobra' && est['Débito'] === 'falta' && est['Crédito'] === 'bateu', JSON.stringify(est));
+cobra('e já aponta: forma trocada, mesa 5', (await dona.locator('[data-previa]').isVisible()) && (await dona.locator('[data-previa] [data-pista="forma-trocada"]').isVisible()) && /Mesa 5/.test(limpa(await dona.locator('[data-previa]').innerText())), limpa(await dona.locator('[data-previa]').innerText().catch(() => '')).slice(0, 160));
+let largura = await dona.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
+cobra('no celular nada vaza pro lado', largura[0] <= largura[1], largura.join(' > '));
+await tocar(dona, 'Fechar o caixa');
+await dona.waitForTimeout(3000);
+const fechado = (await caixas()).find((c) => c.id === CXID);
+cobra('fechou e guardou a conferência por forma', fechado && fechado.aberto === false && (fechado.conferenciaFormas || []).find((l) => l.forma === 'Pix')?.dif === 47 && fechado.contado === 105 && fechado.diferenca === 0, JSON.stringify(fechado && fechado.conferenciaFormas));
+cobra('… as pistas, as notas contadas, a sangria e o troco', fechado?.pistasCaixa?.[0]?.tipo === 'forma-trocada' && fechado?.cedulas?.['100'] === 1 && fechado?.sangria === 35 && fechado?.suprimento === 10, JSON.stringify({ c: fechado?.cedulas, s: fechado?.sangria }));
+cobra('o resultado aparece logo depois de fechar', (await dona.locator('[data-resultado-caixa] [data-tabela-conf]').count()) === 1 && (await dona.locator('[data-resultado-caixa] [data-pista="forma-trocada"]').count()) === 1);
+
+console.log('\n### O DIA SEGUINTE: HISTÓRICO, EXTRATO E CONFERIR DEPOIS');
+await dona.reload({ waitUntil: 'domcontentloaded' });
+await dona.waitForTimeout(3500);
+await tocar(dona, 'Central de Operações');
+await dona.waitForTimeout(1200);
+await tocar(dona, 'Caixa');
+await dona.waitForTimeout(2000);
+t = limpa(await dona.locator('body').innerText());
+cobra('o padrão das noites: a diferença mora no Pix', (await dona.locator('[data-padrao-caixa]').count()) === 1 && /Onde a diferença mais aparece: Pix — sobrou em 3 das 3 noites, mesmo quando o total bateu/.test(limpa(await dona.locator('[data-padrao-caixa]').innerText())), limpa(await dona.locator('[data-padrao-caixa]').innerText().catch(() => '')));
+await dona.evaluate(() => [...document.querySelectorAll('button')].find((e) => /Caixas fechados/.test(e.innerText))?.click());
+await dona.waitForTimeout(500);
+const difs = await dona.locator('[data-hist-dif]').evaluateAll((els) => els.map((e) => e.innerText.replace(/[\u00a0\u202f]/g, ' ')));
+cobra('a lista mostra a diferença por forma: Pix +R$ 47,00 e Débito −R$ 47,00', difs.includes('Pix +R$ 47,00') && difs.includes('Débito −R$ 47,00'), difs.join(' | '));
+await dona.evaluate(() => [...document.querySelectorAll('button')].find((e) => /^▸ /.test(e.innerText.trim()))?.click());
+await dona.waitForTimeout(500);
+cobra('abrindo: a tabela e as pistas daquela noite', (await dona.locator('[data-tabela-conf]').count()) >= 1 && (await dona.locator('[data-pista="forma-trocada"]').count()) >= 1);
+await dona.locator('[data-hist-extrato] button').first().click();
+await dona.waitForTimeout(1200);
+cobra('"Ver o extrato" traz as linhas daquele caixa', (await dona.locator('[data-extrato-linha]').count()) === 9, String(await dona.locator('[data-extrato-linha]').count()));
+await dona.locator('[data-hist-conferir] button').first().click();
+await dona.waitForTimeout(400);
+await digitar(dona, '[data-conferir-depois] [data-conf-forma="Pix"] input', '120');
+await digitar(dona, '[data-conferir-depois] [data-conf-forma="Débito"] input', '47');
+await dona.waitForTimeout(200);
+await tocar(dona, 'Salvar a conferência');
+await dona.waitForTimeout(2000);
+const depois = (await caixas()).find((c) => c.id === CXID);
+cobra('conferiu depois: agora tudo bate e as pistas somem', (depois?.conferenciaFormas || []).every((l) => l.dif == null || Math.abs(l.dif) < 0.005) && (depois?.pistasCaixa || []).length === 0 && depois?.contado === 105, JSON.stringify(depois?.conferenciaFormas));
+largura = await dona.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
+cobra('nada vaza pro lado no histórico', largura[0] <= largura[1], largura.join(' > '));
+
+console.log('\n### QUEM AINDA FECHA DO JEITO ANTIGO');
+const ab2 = await pedir(dona, '/api/caixa', { acao: 'abrir', saldoInicial: '50' });
+r = await pedir(dona, '/api/caixa', { acao: 'fechar', id: ab2.j?.caixa?.id, contado: 45 });
+cobra('fechar só com o "contado" continua funcionando (gaveta −5)', r.status === 200 && r.j?.caixa?.diferenca === -5 && (r.j?.caixa?.conferenciaFormas || []).find((l) => l.forma === 'Dinheiro')?.dif === -5, JSON.stringify(r.j?.caixa?.conferenciaFormas));
+
+await b.close();
+console.log(ruim ? `\n${ruim} RUIM` : '\nTUDO OK');
+process.exit(ruim ? 1 : 0);

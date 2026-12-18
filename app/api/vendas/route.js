@@ -85,7 +85,7 @@ export async function POST(request) {
         const paga = Math.min(aberto, resta);
         v.abatido = Math.round(((Number(v.abatido) || 0) + paga) * 100) / 100;
         v.recebimentos = Array.isArray(v.recebimentos) ? v.recebimentos : [];
-        v.recebimentos.push({ data: hoje, valor: paga, forma, caixaId: cxId, ref: ref || undefined, semDinheiro: semDinheiro || undefined, motivo: motivo || undefined });
+        v.recebimentos.push({ data: hoje, em: new Date().toISOString(), valor: paga, forma, caixaId: cxId, ref: ref || undefined, semDinheiro: semDinheiro || undefined, motivo: motivo || undefined });
         if (v.abatido >= (Number(v.fiado != null ? v.fiado : (v.pagamento === 'Fiado' ? v.total : 0)) || 0) - 0.005) {
           v.pago = true; v.pagoEm = hoje; v.formaRecebida = forma;
           v.semDinheiro = semDinheiro || undefined; // pra tela mostrar que não entrou grana
@@ -265,7 +265,7 @@ export async function POST(request) {
       const falta = Math.round((base - (Number(v.abatido) || 0)) * 100) / 100;
       if (falta > 0.005) {
         v.recebimentos = Array.isArray(v.recebimentos) ? v.recebimentos : [];
-        v.recebimentos.push({ data: hoje, valor: falta, forma, caixaId: semDinheiro ? null : await caixaAbertoId(sb), ref: ref || undefined, semDinheiro: semDinheiro || undefined, motivo: motivo || undefined });
+        v.recebimentos.push({ data: hoje, em: new Date().toISOString(), valor: falta, forma, caixaId: semDinheiro ? null : await caixaAbertoId(sb), ref: ref || undefined, semDinheiro: semDinheiro || undefined, motivo: motivo || undefined });
         v.abatido = Math.round(((Number(v.abatido) || 0) + falta) * 100) / 100;
       }
       v.pago = true;

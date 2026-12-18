@@ -2,9 +2,13 @@ import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import { nomeCookie, papelDaSessao } from '../../../lib/auth';
 import { bancoDaSessao } from '../../../lib/negocioAtual';
-import { notificarCaixa, notificarConferencia } from '../../../lib/push';
+import { notificarCaixa, notificarConferencia, notificarMovimentoCaixa } from '../../../lib/push';
 import { diaOperacional, num } from '../../../lib/util';
 import { conferirFechamento, movimentoDoDia, ehContavel } from '../../../lib/fechamento';
+import {
+  esperadoPorForma, compararFormas, limparConferido, pistasDoCaixa, extratoDoCaixa,
+  fiadosEmAberto, recebidosForaDoCaixa, diaBR, rotuloVenda, somaMovimentos,
+} from '../../../lib/caixaConferencia';
 
 export const dynamic = 'force-dynamic';
 
@@ -169,9 +173,11 @@ function resumo(caixa, entradas, fiadoRecebido) {
   const fr = fiadoRecebido || { Dinheiro: 0, Pix: 0, 'Crédito': 0, 'Débito': 0, total: 0 };
   // Recebido = comandas (sem o fiado gerado) + fiado recebido de verdade.
   const recebido = n2(entradas.Dinheiro + entradas.Pix + entradas['Crédito'] + entradas['Débito'] + fr.total);
-  // Na gaveta entra o dinheiro das comandas + o fiado recebido em dinheiro.
-  const dinheiroFinal = n2((Number(caixa.saldoInicial) || 0) + entradas.Dinheiro + fr.Dinheiro);
-  return { recebido, dinheiroFinal, fiado: entradas.Fiado };
+  // Na gaveta entra o dinheiro das comandas + o fiado recebido em dinheiro,
+  // mais o troco que alguém pôs (suprimento), menos o que tirou (sangria).
+  const esperado = esperadoPorForma(caixa, entradas, fr);
+  const { sangria, suprimento } = somaMovimentos(caixa.movimentos);
+  return { recebido, dinheiroFinal: esperado.Dinheiro, fiado: entradas.Fiado, esperado, sangria, suprimento };
 }
 
 // Vendas de HOJE que ficaram sem caixa nenhum (fechadas com o caixa fechado).
@@ -186,6 +192,37 @@ function soltasDoDia(todas) {
 async function vendasSoltasDoDia(sb) {
   return soltasDoDia(await todasAsVendas(sb));
 }
+
+// O QUE O DETETIVE PRECISA SABER DO TURNO: as contas do caixa, quem ainda
+// deve fiado, o fiado recebido fora do caixa nos dias dele e — enquanto o
+// caixa está aberto — as contas abertas que já receberam uma parte.
+async function dadosDoDetetive(sb, caixa, todas, { comParciais = false } = {}) {
+  const vendas = todas.filter((v) => v.caixaId === caixa.id);
+  const dias = [diaBR(caixa.abertoEm), diaBR(caixa.fechadoEm || new Date().toISOString())];
+  let comandasComParcial = [];
+  if (comParciais) {
+    const { data } = await sb.from('pdm_dados').select('valor').like('chave', 'comanda:%');
+    comandasComParcial = (data || []).map((r) => r.valor)
+      .filter((c) => c && c.status === 'aberta' && arr(c.parciais).length)
+      .map((c) => ({ rotulo: rotuloVenda(c), valor: n2(arr(c.parciais).reduce((t, x) => t + n2(x && x.valor), 0)), formas: [...new Set(arr(c.parciais).map((x) => x && x.forma))] }));
+  }
+  return {
+    vendas, saldoInicial: n2(caixa.saldoInicial), fiadosAbertos: fiadosEmAberto(todas),
+    recebidosForaDoCaixa: recebidosForaDoCaixa(todas, dias), comandasComParcial,
+  };
+}
+
+// Confere as formas e procura as pistas. As pistas citam nome de cliente de
+// fiado: vão pra dona e pra gerência; o atendimento vê só a conta por forma.
+async function conferir(sb, caixa, todas, conferidoBruto, p, opcoes) {
+  const { entradas, fiadoRecebido } = entradasDoCaixa(todas, caixa.id);
+  const esperado = esperadoPorForma(caixa, entradas, fiadoRecebido);
+  const conferido = limparConferido(conferidoBruto);
+  const comp = compararFormas(esperado, conferido);
+  const pistas = comp.conferidas ? pistasDoCaixa({ linhas: comp.linhas, ...(await dadosDoDetetive(sb, caixa, todas, opcoes)) }) : [];
+  return { esperado, conferido, ...comp, pistas, pistasVisiveis: p === 'dona' || p === 'gerente' };
+}
+const semPistas = (c, p) => (p === 'garcom' && c && c.pistasCaixa ? { ...c, pistasCaixa: undefined } : c);
 
 export async function GET(request) {
   const p = papel();
@@ -204,11 +241,23 @@ export async function GET(request) {
     // já registradas no bar — a história inteira — pra contar as de hoje. Num
     // bar com um ano de comandas isso é a leitura mais cara do sistema, e ela
     // só cresce. O leve responde lendo apenas as linhas de caixa.
-    if (new URL(request.url).searchParams.get('leve')) {
+    const params = new URL(request.url).searchParams;
+    if (params.get('leve')) {
       return NextResponse.json({ ok: true, leve: true, aberto });
     }
 
     const todas = await todasAsVendas(sb);
+
+    // O EXTRATO DE UM CAIXA JÁ FECHADO — pra caçar a sobra no dia seguinte,
+    // com o extrato do banco na mão. Coisa de quem confere: dona e gerência.
+    const idExtrato = String(params.get('extrato') || '').slice(0, 40);
+    if (idExtrato) {
+      if (p === 'garcom') return NextResponse.json({ ok: false, erro: 'Só a dona e a gerência abrem o extrato de um caixa fechado.' }, { status: 403 });
+      const cx = caixas.find((c) => c.id === idExtrato);
+      if (!cx) return NextResponse.json({ ok: false, erro: 'Caixa não encontrado.' }, { status: 404 });
+      return NextResponse.json({ ok: true, extrato: extratoDoCaixa(cx, todas.filter((v) => v.caixaId === cx.id), todas) });
+    }
+
     let entradas = null, extra = null, qtdVendas = 0, servico = 0, fiadoRecebido = null;
     if (aberto) {
       const r = entradasDoCaixa(todas, aberto.id);
@@ -218,13 +267,17 @@ export async function GET(request) {
     // nem, por consequência, na receita do dia. Em vez de sumir calada, ela é
     // contada aqui pra tela poder oferecer o resgate.
     const soltas = soltasDoDia(todas);
-    const historico = caixas.filter((c) => !c.aberto).sort((a, b) => (b.fechadoEm || '').localeCompare(a.fechadoEm || '')).slice(0, 15);
+    const historico = caixas.filter((c) => !c.aberto).sort((a, b) => (b.fechadoEm || '').localeCompare(a.fechadoEm || '')).slice(0, 15).map((c) => semPistas(c, p));
+    // Quem pagou fiado é coisa da dona (as vendas e os fiados são dela): no
+    // extrato do atendimento a linha aparece só como "Fiado recebido".
+    const extratoCompleto = aberto ? extratoDoCaixa(aberto, todas.filter((v) => v.caixaId === aberto.id), todas) : null;
+    const extrato = extratoCompleto && p === 'garcom' ? extratoCompleto.map((l) => (l.tipo === 'fiado' ? { ...l, rotulo: 'Fiado recebido' } : l)) : extratoCompleto;
     // A lista vale pros dois papéis: a contagem é às cegas pra quem estiver
     // fechando, inclusive pra dona. Ver o saldo esperado enquanto conta faz a
     // pessoa digitar o esperado — e aí a conferência não mede nada.
     const paraContar = aberto ? await itensParaContar(sb) : null;
     return NextResponse.json({
-      ok: true, aberto, entradas, servico, fiadoRecebido, ...(extra || {}), qtdVendas, historico, paraContar,
+      ok: true, papel: p, aberto, entradas, servico, fiadoRecebido, ...(extra || {}), qtdVendas, historico, paraContar, extrato,
       soltas: { qtd: soltas.length, total: n2(soltas.reduce((t, v) => t + (Number(v.total) || 0), 0)) },
     });
   } catch (e) {
@@ -298,17 +351,86 @@ export async function POST(request) {
       return NextResponse.json({ ok: true, caixa });
     }
 
+    // SANGRIA E SUPRIMENTO: dinheiro que sai da gaveta (gelo, motoboy, vale)
+    // ou troco que entra, fora das vendas. Fica no caixa com quem, quando e por
+    // quê — e entra na conta do que tem que ter na gaveta.
+    if (acao === 'movimento') {
+      if (!aberto) return NextResponse.json({ ok: false, erro: 'Abre o caixa primeiro.' }, { status: 400 });
+      const tipo = body?.tipo === 'suprimento' ? 'suprimento' : body?.tipo === 'sangria' ? 'sangria' : '';
+      if (!tipo) return NextResponse.json({ ok: false, erro: 'Tipo inválido.' }, { status: 400 });
+      const valor = n2(body?.valor);
+      if (!(valor > 0) || valor > 100000) return NextResponse.json({ ok: false, erro: 'Informe o valor.' }, { status: 400 });
+      const motivo = String(body?.motivo || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+      if (!motivo) return NextResponse.json({ ok: false, erro: tipo === 'sangria' ? 'Diz pra que foi o dinheiro (ex.: gelo, motoboy).' : 'Diz de onde veio o troco.' }, { status: 400 });
+      const mov = { id: uid(), tipo, valor, motivo, em: new Date().toISOString(), por: p };
+      const atualizado = { ...aberto, movimentos: [...arr(aberto.movimentos), mov] };
+      const { error } = await sb.from('pdm_dados').upsert({ chave: CX + aberto.id, valor: atualizado, atualizado_em: new Date().toISOString() }, { onConflict: 'chave' });
+      if (error) throw error;
+      const quem = p === 'dona' ? 'dona' : p === 'gerente' ? 'gerência' : 'atendimento';
+      try { await notificarMovimentoCaixa(sb, mov, quem); } catch (e) { /* push nunca quebra o registro */ }
+      return NextResponse.json({ ok: true, movimento: mov });
+    }
+    // Apagar um registro desses é coisa da dona: senão "tirei R$ 50 pro gelo"
+    // vira uma linha que some junto com o dinheiro.
+    if (acao === 'apagarMovimento') {
+      if (p !== 'dona') return NextResponse.json({ ok: false, erro: 'Só a dona apaga um registro desses.' }, { status: 403 });
+      if (!aberto) return NextResponse.json({ ok: false, erro: 'O caixa já fechou.' }, { status: 400 });
+      const movId = String(body?.movId || '').slice(0, 40);
+      const depois = arr(aberto.movimentos).filter((m) => m && m.id !== movId);
+      if (depois.length === arr(aberto.movimentos).length) return NextResponse.json({ ok: false, erro: 'Registro não encontrado.' }, { status: 404 });
+      const { error } = await sb.from('pdm_dados').upsert({ chave: CX + aberto.id, valor: { ...aberto, movimentos: depois }, atualizado_em: new Date().toISOString() }, { onConflict: 'chave' });
+      if (error) throw error;
+      return NextResponse.json({ ok: true });
+    }
+
+    // A PRÉVIA: enquanto a pessoa digita o que a maquininha e o banco dizem, o
+    // app já compara forma por forma e aponta onde olhar — sem gravar nada.
+    if (acao === 'previa') {
+      if (!aberto) return NextResponse.json({ ok: false, erro: 'Não tem caixa aberto.' }, { status: 400 });
+      const r = await conferir(sb, aberto, await todasAsVendas(sb), body?.conferido, p, { comParciais: true });
+      return NextResponse.json({ ok: true, linhas: r.linhas, total: r.total, pistas: r.pistasVisiveis ? r.pistas : [] });
+    }
+
+    // CONFERIR DEPOIS: o extrato do banco e o relatório da maquininha às vezes
+    // só ficam prontos no dia seguinte. A dona digita ali, no caixa fechado.
+    if (acao === 'conferirDepois') {
+      if (p !== 'dona') return NextResponse.json({ ok: false, erro: 'Só a dona confere um caixa já fechado.' }, { status: 403 });
+      const id = String(body?.id || '').slice(0, 40);
+      const cx = caixas.find((c) => c.id === id && !c.aberto);
+      if (!cx) return NextResponse.json({ ok: false, erro: 'Caixa não encontrado.' }, { status: 404 });
+      const r = await conferir(sb, cx, await todasAsVendas(sb), { ...(cx.conferidoFormas || {}), ...(body?.conferido || {}) }, p);
+      const din = r.linhas.find((l) => l.forma === 'Dinheiro');
+      const atualizado = {
+        ...cx, conferidoFormas: r.conferido, conferenciaFormas: r.linhas, pistasCaixa: r.pistas,
+        ...(din && din.dif != null ? { contado: din.conferido, diferenca: din.dif } : {}),
+      };
+      const { error } = await sb.from('pdm_dados').upsert({ chave: CX + cx.id, valor: atualizado, atualizado_em: new Date().toISOString() }, { onConflict: 'chave' });
+      if (error) throw error;
+      return NextResponse.json({ ok: true, caixa: atualizado });
+    }
+
     if (acao === 'fechar') {
       const id = String(body?.id || '').slice(0, 40);
       const caixa = caixas.find((c) => c.id === id && c.aberto);
       if (!caixa) return NextResponse.json({ ok: false, erro: 'Caixa não encontrado ou já fechado.' }, { status: 404 });
-      const { entradas, qtdVendas, servico, fiadoRecebido } = entradasDoCaixa(await todasAsVendas(sb), caixa.id);
+      const todasFechar = await todasAsVendas(sb);
+      const { entradas, qtdVendas, servico, fiadoRecebido } = entradasDoCaixa(todasFechar, caixa.id);
       const r = resumo(caixa, entradas, fiadoRecebido);
-      const contado = body?.contado != null && body?.contado !== '' ? n2(body.contado) : null;
+      const contadoBruto = body?.contado != null && body?.contado !== '' ? body.contado : body?.conferido?.Dinheiro;
+      const contado = contadoBruto != null && String(contadoBruto).trim() !== '' ? n2(num(contadoBruto)) : null;
+      // A conferência por forma. O "contado" antigo (só a gaveta) continua
+      // valendo como o Dinheiro, pra quem ainda fecha do jeito de antes.
+      const conf = await conferir(sb, caixa, todasFechar, { ...(body?.conferido || {}), ...(contado != null ? { Dinheiro: contado } : {}) }, p, { comParciais: true });
+      const cedulas = body?.cedulas && typeof body.cedulas === 'object'
+        ? Object.fromEntries(Object.entries(body.cedulas).slice(0, 12).map(([k, v]) => [String(k).slice(0, 8), Math.max(0, Math.min(100000, Math.round(Number(String(v).replace(',', '.')) || 0)))]).filter(([, v]) => v > 0))
+        : null;
       const fechado = {
         ...caixa, aberto: false, fechadoEm: new Date().toISOString(), fechadoPor: p,
         entradas, fiadoRecebido, recebido: r.recebido, dinheiroFinal: r.dinheiroFinal, fiado: r.fiado, servico,
         qtdVendas, contado, diferenca: contado != null ? n2(contado - r.dinheiroFinal) : null,
+        sangria: r.sangria, suprimento: r.suprimento,
+        conferidoFormas: conf.conferido, conferenciaFormas: conf.linhas, pistasCaixa: conf.pistas,
+        ...(cedulas && Object.keys(cedulas).length ? { cedulas } : {}),
         // Resultado da conferência de estoque feita na tela do fechamento.
         // Vem pronto do cliente porque quem contou a prateleira foi ela — o
         // servidor não tem como refazer essa parte.
@@ -319,7 +441,7 @@ export async function POST(request) {
       if (error) throw error;
       try { await notificarCaixa(sb, fechado, 'fechar'); } catch (e) { /* push nunca quebra o fechamento */ }
       try { await notificarConferencia(sb, fechado); } catch (e) { /* idem */ }
-      return NextResponse.json({ ok: true, caixa: fechado });
+      return NextResponse.json({ ok: true, caixa: semPistas(fechado, p) });
     }
 
     return NextResponse.json({ ok: false, erro: 'Ação inválida.' }, { status: 400 });
