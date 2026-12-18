@@ -136,7 +136,7 @@ cobra('e o vendidoHoje tem só total, comandas e o dia', JSON.stringify(Object.k
 const dados = await pedir(socio, '/api/data');
 cobra('o painel inteiro da dona (/api/data) continua fechado pra ele', dados.status === 401 || dados.status === 403, String(dados.status));
 const itens = await socio.locator('[data-nav]').evaluateAll((els) => els.map((e) => e.getAttribute('data-nav')));
-cobra('o menu é o da gerente, com o Dashboard dele e SEM o Ponto', itens.join(',') === 'dashboard,inicio,salao,reservas,compras,porcoes,estoque,fichas,equipe,extra,avisos', itens.join(','));
+cobra('o menu é o da gerente, com o Dashboard e o Bar ao vivo dele e SEM o Ponto', itens.join(',') === 'dashboard,aovivo,inicio,salao,reservas,compras,porcoes,estoque,fichas,equipe,extra,avisos', itens.join(','));
 cobra('e não é cutucado pra bater o ponto', !/Você bateu seu ponto/.test(tela));
 cobra('e não tem atalho de Ponto na tela inicial', (await socio.locator('[data-atalho="ponto"], [data-inicio-gerente] button:text-is("Ponto")').count()) === 0);
 const bate = await pedir(socio, '/api/ponto', { acao: 'entrada', nome: 'Sócio' });
