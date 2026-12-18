@@ -19,7 +19,7 @@ import { brl, limparNome } from '../lib/util';
 //    semanas, não a noite isolada.
 const CORES = { certo: '#FF5A5A', duvidoso: '#F5A524', sobra: '#6AA9FF', ok: '#3FBF7F' };
 
-export function ContarNoFechamento({ itens = [], contagens = {}, onContagens }) {
+export function ContarNoFechamento({ itens = [], contagens = {}, onContagens, numero = 2 }) {
   const set = (id) => (v) => onContagens({ ...contagens, [id]: v });
 
   return (
@@ -28,7 +28,7 @@ export function ContarNoFechamento({ itens = [], contagens = {}, onContagens }) 
           rolar — e ela pulava toda noite. Agora são no máximo três, e o título
           diz quanto custa fazer. */}
       <div style={{ fontSize: 14, fontWeight: 800, marginBottom: 2 }}>
-        2. {itens.length === 0 ? 'Nada pra contar hoje' : itens.length === 1 ? 'Conta só este' : `Conta só estes ${itens.length}`}
+        {numero}. {itens.length === 0 ? 'Nada pra contar hoje' : itens.length === 1 ? 'Conta só este' : `Conta só estes ${itens.length}`}
       </div>
       {itens.length > 0 && (
         <div style={{ fontSize: 12, color: C.muted, marginBottom: 8, lineHeight: 1.45 }}>

@@ -117,10 +117,11 @@ cobra('tocou em Fechar caixa', await tocar('Fechar caixa'));
 await pg.waitForTimeout(900);
 let t = await texto();
 const iCartao = t.toLowerCase().indexOf('1. conta o dinheiro da gaveta');
-const cartao = iCartao < 0 ? '' : t.slice(iCartao, iCartao + 700);
+const cartao = iCartao < 0 ? '' : t.slice(iCartao, iCartao + 1600);
 cobra('passo 1: conta o dinheiro da gaveta', iCartao >= 0, (t.match(/[^\n]*conta o dinheiro[^\n]*/i) || ['(não achou)'])[0]);
 cobra('diz quanto era pra ter: R$ 100,00', /Era pra ter R\$ 100,00/.test(cartao), cartao.split('\n').slice(0, 3).join(' | '));
-cobra('passo 2: conta só estes 3', /2\. Conta só estes 3/.test(cartao), (cartao.match(/[^\n]*2\. [^\n]*/) || ['(não achou)'])[0]);
+cobra('passo 2: confere a maquininha e o Pix', /2\. Confere a maquininha e o Pix/.test(cartao), (cartao.match(/[^\n]*2\. [^\n]*/) || ['(não achou)'])[0]);
+cobra('passo 3: conta só estes 3', /3\. Conta só estes 3/.test(cartao), (cartao.match(/[^\n]*3\. [^\n]*/) || ['(não achou)'])[0]);
 cobra('com os três nomes', /Heineken long neck/.test(cartao) && /Original 600ml/.test(cartao) && /Red Bull lata/.test(cartao), cartao.replace(/\s+/g, ' ').slice(0, 260));
 cobra('e sem o quarto da fila nem o camarão', !/Água sem gás|Camarão|Chopp/.test(cartao), (cartao.match(/Água sem gás|Camarão|Chopp/g) || ['(só os 3, certo)']).join(' '));
 // A tela não pode entregar o que o sistema espera: 20, 12 e 15.
