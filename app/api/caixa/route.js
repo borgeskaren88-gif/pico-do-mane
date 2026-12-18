@@ -212,17 +212,22 @@ async function dadosDoDetetive(sb, caixa, todas, { comParciais = false } = {}) {
   };
 }
 
-// Confere as formas e procura as pistas. As pistas citam nome de cliente de
-// fiado: vão pra dona e pra gerência; o atendimento vê só a conta por forma.
-async function conferir(sb, caixa, todas, conferidoBruto, p, opcoes) {
+// Confere as formas e procura as pistas (que citam nome de cliente de fiado:
+// coisa da dona, como o resultado inteiro do fechamento às cegas).
+async function conferir(sb, caixa, todas, conferidoBruto, opcoes) {
   const { entradas, fiadoRecebido } = entradasDoCaixa(todas, caixa.id);
   const esperado = esperadoPorForma(caixa, entradas, fiadoRecebido);
   const conferido = limparConferido(conferidoBruto);
   const comp = compararFormas(esperado, conferido);
   const pistas = comp.conferidas ? pistasDoCaixa({ linhas: comp.linhas, ...(await dadosDoDetetive(sb, caixa, todas, opcoes)) }) : [];
-  return { esperado, conferido, ...comp, pistas, pistasVisiveis: p === 'dona' || p === 'gerente' };
+  return { esperado, conferido, ...comp, pistas };
 }
-const semPistas = (c, p) => (p === 'garcom' && c && c.pistasCaixa ? { ...c, pistasCaixa: undefined } : c);
+// FECHAMENTO ÀS CEGAS (pedido da dona): quem não é a dona — o Diretor e o
+// atendimento — conta a gaveta, a maquininha e o Pix SEM ver o que o sistema
+// espera, e não vê o resultado. Quem vê o "era pra ter" acaba digitando o
+// "era pra ter"; e quem fica sabendo que sobrou dinheiro antes da dona
+// recolher sabe que tem dinheiro sobrando na gaveta. O resultado vai pra dona.
+const aCegas = (p) => p !== 'dona';
 
 export async function GET(request) {
   const p = papel();
@@ -249,10 +254,10 @@ export async function GET(request) {
     const todas = await todasAsVendas(sb);
 
     // O EXTRATO DE UM CAIXA JÁ FECHADO — pra caçar a sobra no dia seguinte,
-    // com o extrato do banco na mão. Coisa de quem confere: dona e gerência.
+    // com o extrato do banco na mão. Coisa da dona (o resto fecha às cegas).
     const idExtrato = String(params.get('extrato') || '').slice(0, 40);
     if (idExtrato) {
-      if (p === 'garcom') return NextResponse.json({ ok: false, erro: 'Só a dona e a gerência abrem o extrato de um caixa fechado.' }, { status: 403 });
+      if (aCegas(p)) return NextResponse.json({ ok: false, erro: 'Só a dona abre o extrato de um caixa fechado.' }, { status: 403 });
       const cx = caixas.find((c) => c.id === idExtrato);
       if (!cx) return NextResponse.json({ ok: false, erro: 'Caixa não encontrado.' }, { status: 404 });
       return NextResponse.json({ ok: true, extrato: extratoDoCaixa(cx, todas.filter((v) => v.caixaId === cx.id), todas) });
@@ -267,18 +272,22 @@ export async function GET(request) {
     // nem, por consequência, na receita do dia. Em vez de sumir calada, ela é
     // contada aqui pra tela poder oferecer o resgate.
     const soltas = soltasDoDia(todas);
-    const historico = caixas.filter((c) => !c.aberto).sort((a, b) => (b.fechadoEm || '').localeCompare(a.fechadoEm || '')).slice(0, 15).map((c) => semPistas(c, p));
-    // Quem pagou fiado é coisa da dona (as vendas e os fiados são dela): no
-    // extrato do atendimento a linha aparece só como "Fiado recebido".
-    const extratoCompleto = aberto ? extratoDoCaixa(aberto, todas.filter((v) => v.caixaId === aberto.id), todas) : null;
-    const extrato = extratoCompleto && p === 'garcom' ? extratoCompleto.map((l) => (l.tipo === 'fiado' ? { ...l, rotulo: 'Fiado recebido' } : l)) : extratoCompleto;
+    const historico = caixas.filter((c) => !c.aberto).sort((a, b) => (b.fechadoEm || '').localeCompare(a.fechadoEm || '')).slice(0, 15);
     // A lista vale pros dois papéis: a contagem é às cegas pra quem estiver
     // fechando, inclusive pra dona. Ver o saldo esperado enquanto conta faz a
     // pessoa digitar o esperado — e aí a conferência não mede nada.
     const paraContar = aberto ? await itensParaContar(sb) : null;
+    const soltasResumo = { qtd: soltas.length, total: n2(soltas.reduce((t, v) => t + (Number(v.total) || 0), 0)) };
+    // ÀS CEGAS: nada do que o sistema espera viaja pra equipe — nem as
+    // entradas por forma, nem a gaveta, nem o extrato (somando as linhas dá o
+    // esperado), nem o histórico com as diferenças. Só o que ela mesma registra.
+    if (aCegas(p)) {
+      return NextResponse.json({ ok: true, papel: p, cego: true, aberto, qtdVendas, historico: [], paraContar, soltas: soltasResumo });
+    }
+    const extrato = aberto ? extratoDoCaixa(aberto, todas.filter((v) => v.caixaId === aberto.id), todas) : null;
     return NextResponse.json({
       ok: true, papel: p, aberto, entradas, servico, fiadoRecebido, ...(extra || {}), qtdVendas, historico, paraContar, extrato,
-      soltas: { qtd: soltas.length, total: n2(soltas.reduce((t, v) => t + (Number(v.total) || 0), 0)) },
+      soltas: soltasResumo,
     });
   } catch (e) {
     return NextResponse.json({ ok: false, erro: e?.message || 'Erro ao carregar o caixa.' }, { status: 500 });
@@ -386,9 +395,10 @@ export async function POST(request) {
     // A PRÉVIA: enquanto a pessoa digita o que a maquininha e o banco dizem, o
     // app já compara forma por forma e aponta onde olhar — sem gravar nada.
     if (acao === 'previa') {
+      if (aCegas(p)) return NextResponse.json({ ok: false, erro: 'No fechamento às cegas a conferência vai direto pra dona.' }, { status: 403 });
       if (!aberto) return NextResponse.json({ ok: false, erro: 'Não tem caixa aberto.' }, { status: 400 });
-      const r = await conferir(sb, aberto, await todasAsVendas(sb), body?.conferido, p, { comParciais: true });
-      return NextResponse.json({ ok: true, linhas: r.linhas, total: r.total, pistas: r.pistasVisiveis ? r.pistas : [] });
+      const r = await conferir(sb, aberto, await todasAsVendas(sb), body?.conferido, { comParciais: true });
+      return NextResponse.json({ ok: true, linhas: r.linhas, total: r.total, pistas: r.pistas });
     }
 
     // CONFERIR DEPOIS: o extrato do banco e o relatório da maquininha às vezes
@@ -398,7 +408,7 @@ export async function POST(request) {
       const id = String(body?.id || '').slice(0, 40);
       const cx = caixas.find((c) => c.id === id && !c.aberto);
       if (!cx) return NextResponse.json({ ok: false, erro: 'Caixa não encontrado.' }, { status: 404 });
-      const r = await conferir(sb, cx, await todasAsVendas(sb), { ...(cx.conferidoFormas || {}), ...(body?.conferido || {}) }, p);
+      const r = await conferir(sb, cx, await todasAsVendas(sb), { ...(cx.conferidoFormas || {}), ...(body?.conferido || {}) });
       const din = r.linhas.find((l) => l.forma === 'Dinheiro');
       const atualizado = {
         ...cx, conferidoFormas: r.conferido, conferenciaFormas: r.linhas, pistasCaixa: r.pistas,
@@ -418,9 +428,14 @@ export async function POST(request) {
       const r = resumo(caixa, entradas, fiadoRecebido);
       const contadoBruto = body?.contado != null && body?.contado !== '' ? body.contado : body?.conferido?.Dinheiro;
       const contado = contadoBruto != null && String(contadoBruto).trim() !== '' ? n2(num(contadoBruto)) : null;
+      // Às cegas a gaveta TEM que ser contada: é o único número que a dona
+      // não tem como saber sozinha. (Dos últimos 40 fechamentos, só 2 tinham.)
+      if (aCegas(p) && contado == null) {
+        return NextResponse.json({ ok: false, faltaContar: true, erro: 'Conta o dinheiro da gaveta antes de fechar (se não tiver nada, digita 0).' }, { status: 400 });
+      }
       // A conferência por forma. O "contado" antigo (só a gaveta) continua
       // valendo como o Dinheiro, pra quem ainda fecha do jeito de antes.
-      const conf = await conferir(sb, caixa, todasFechar, { ...(body?.conferido || {}), ...(contado != null ? { Dinheiro: contado } : {}) }, p, { comParciais: true });
+      const conf = await conferir(sb, caixa, todasFechar, { ...(body?.conferido || {}), ...(contado != null ? { Dinheiro: contado } : {}) }, { comParciais: true });
       const cedulas = body?.cedulas && typeof body.cedulas === 'object'
         ? Object.fromEntries(Object.entries(body.cedulas).slice(0, 12).map(([k, v]) => [String(k).slice(0, 8), Math.max(0, Math.min(100000, Math.round(Number(String(v).replace(',', '.')) || 0)))]).filter(([, v]) => v > 0))
         : null;
@@ -431,6 +446,7 @@ export async function POST(request) {
         sangria: r.sangria, suprimento: r.suprimento,
         conferidoFormas: conf.conferido, conferenciaFormas: conf.linhas, pistasCaixa: conf.pistas,
         ...(cedulas && Object.keys(cedulas).length ? { cedulas } : {}),
+        ...(aCegas(p) ? { aCegas: true } : {}),
         // Resultado da conferência de estoque feita na tela do fechamento.
         // Vem pronto do cliente porque quem contou a prateleira foi ela — o
         // servidor não tem como refazer essa parte.
@@ -441,7 +457,11 @@ export async function POST(request) {
       if (error) throw error;
       try { await notificarCaixa(sb, fechado, 'fechar'); } catch (e) { /* push nunca quebra o fechamento */ }
       try { await notificarConferencia(sb, fechado); } catch (e) { /* idem */ }
-      return NextResponse.json({ ok: true, caixa: semPistas(fechado, p) });
+      // Às cegas, quem fechou fica sabendo só que fechou (o resultado foi pra dona).
+      if (aCegas(p)) {
+        return NextResponse.json({ ok: true, cego: true, caixa: { id: fechado.id, aberto: false, fechadoEm: fechado.fechadoEm, fechadoPor: p, aCegas: true } });
+      }
+      return NextResponse.json({ ok: true, caixa: fechado });
     }
 
     return NextResponse.json({ ok: false, erro: 'Ação inválida.' }, { status: 400 });
