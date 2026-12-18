@@ -121,7 +121,7 @@ console.log('\n### A TELA');
 let tela = await texto(socio);
 cobra('o diretor cai no Dashboard (a primeira vez)', (await socio.locator('[data-dashboard-diretor]').count()) === 1);
 const itens = await socio.locator('[data-nav]').evaluateAll((els) => els.map((e) => e.getAttribute('data-nav')));
-cobra('o menu tem Dashboard e Início, e continua sem Ponto', itens.slice(0, 2).join(',') === 'dashboard,inicio' && !itens.includes('ponto'), itens.join(','));
+cobra('o menu tem Dashboard, Bar ao vivo e Início, e continua sem Ponto', itens.slice(0, 3).join(',') === 'dashboard,aovivo,inicio' && !itens.includes('ponto'), itens.join(','));
 cobra('vendido hoje: R$ 180,00', /R\$\s?180,00/.test(limpa(await socio.locator('[data-dash-total]').innerText())));
 // O DESENHO DO DASHBOARD DA DONA: cabeçalho, Pra olhar agora + relógio, camadas.
 cobra('cabeçalho igual ao da dona: dia, "Dashboard" e o cumprimento (sem o nome da gerente)', (await socio.locator('[data-dash-titulo]').innerText()) === 'Dashboard' && /(Bom dia|Boa tarde|Boa noite) · o dia de hoje no bar/.test(tela) && !/Sarah/.test(tela));

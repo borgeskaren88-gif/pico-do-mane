@@ -9,7 +9,9 @@
 //   - no desenho: um bonequinho sentado por pessoa (até 4 por mesa, e "+3"
 //     pra quem passa disso), um em pé com o nome pra cada um da equipe;
 //   - tocar na mesa mostra quem está, há quanto tempo e quanto já deu;
-//   - só a dona olha ("põe só no meu perfil").
+//   - quem olha: a dona ("põe só no meu perfil") e o Diretor Operacional
+//     ("quero que o diretor operacional tenha o bar ao vivo também") — a
+//     Gerente e o atendimento, não.
 import { chromium } from 'playwright';
 
 const BASE = 'http://127.0.0.1:3100';
@@ -91,11 +93,26 @@ await dona.evaluate(async () => fetch('/api/acessos', { method: 'POST', headers:
 const sarah = await novo();
 await entrar(sarah, 'gerente', 'Sarah@2026');
 // "Põe só no meu perfil."
-cobra('a gerente não (é só da dona)', (await pedir(sarah, '/api/aovivo')).status === 401);
+cobra('a gerente não (é da dona e do Diretor)', (await pedir(sarah, '/api/aovivo')).status === 401);
 cobra('nem aparece no menu dela', (await sarah.locator('[data-nav="aovivo"]').count()) === 0);
 const joao = await novo();
 await entrar(joao, 'garcom', '1234');
 cobra('o atendimento não', (await pedir(joao, '/api/aovivo')).status === 401);
+
+// "Quero que o diretor operacional tenha o bar ao vivo também."
+await dona.evaluate(async () => fetch('/api/acessos', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ acao: 'senha', papel: 'diretor', nova: 'Socio@2026' }) }));
+const socio = await novo();
+await entrar(socio, 'diretor', 'Socio@2026');
+const jd = (await pedir(socio, '/api/aovivo')).j;
+cobra('o Diretor Operacional sim: os mesmos números da dona', !!jd?.ok && jd.pessoasNoBar === 18 && jd.mesasOcupadas === 5 && jd.equipe.length === 4, JSON.stringify({ p: jd?.pessoasNoBar, m: jd?.mesasOcupadas, e: jd?.equipe?.length }));
+const menuDir = await socio.locator('[data-nav]').evaluateAll((els) => els.map((e) => e.getAttribute('data-nav')));
+cobra('e "Bar ao vivo" no menu dele, logo depois do Dashboard', menuDir.slice(0, 3).join(',') === 'dashboard,aovivo,inicio', menuDir.join(','));
+await socio.evaluate(() => document.querySelector('[data-nav="aovivo"]').click());
+await socio.waitForTimeout(2500);
+cobra('na tela dele: 18 pessoas, 5/13 mesas, os 4 bonequinhos da equipe e as 5 mesas ocupadas',
+  /18/.test(limpa(await socio.locator('[data-stat="pessoas"]').innerText())) && /5\/13/.test(limpa(await socio.locator('[data-stat="mesas"]').innerText())) && (await socio.locator('[data-placa]').count()) === 4 && (await socio.locator('[data-rotulo-mesa]').count()) === 5);
+const lgS = await socio.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
+cobra('no celular dele nada vaza pro lado', lgS[0] <= lgS[1], lgS.join(' > '));
 
 await b.close();
 console.log(ruim === 0 ? '\nTUDO OK' : `\n${ruim} COISA(S) RUIM(NS)`);

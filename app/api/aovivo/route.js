@@ -1,6 +1,6 @@
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
-import { nomeCookie, papelDaSessao } from '../../../lib/auth';
+import { nomeCookie, papelDaSessao, acessoDaSessao } from '../../../lib/auth';
 import { bancoDaSessao } from '../../../lib/negocioAtual';
 import { lerNegocio, nomeDoPapel } from '../../../lib/negocio';
 import { montarCena } from '../../../lib/aoVivo';
@@ -9,10 +9,15 @@ export const dynamic = 'force-dynamic';
 
 // O BAR AO VIVO: comandas abertas + quem está no turno, numa resposta leve,
 // pra tela que se atualiza sozinha a cada poucos segundos. A conta está em
-// lib/aoVivo.js. Só a dona olha ("põe só no meu perfil").
+// lib/aoVivo.js. Quem olha: a dona ("põe só no meu perfil") e, depois, o
+// Diretor Operacional ("quero que o diretor operacional tenha o bar ao vivo
+// também") — que já vê as comandas abertas e quem está no turno. A Gerente e
+// o resto da equipe, não.
 export async function GET() {
-  const p = papelDaSessao(cookies().get(nomeCookie())?.value);
-  if (p !== 'dona') return NextResponse.json({ ok: false, erro: 'Não autorizado.' }, { status: 401 });
+  const ck = cookies().get(nomeCookie())?.value;
+  const p = papelDaSessao(ck);
+  const diretor = p === 'gerente' && acessoDaSessao(ck) === 'diretor';
+  if (p !== 'dona' && !diretor) return NextResponse.json({ ok: false, erro: 'Não autorizado.' }, { status: 401 });
   try {
     const sb = bancoDaSessao();
     const [painel, cmd, pto] = await Promise.all([
