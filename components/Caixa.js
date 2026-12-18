@@ -150,10 +150,11 @@ export default function Caixa({ papel = 'dona', receitas = null, onReceitas = nu
   // O papel de verdade (a gerência usa esta tela com papel="garcom").
   const papelReal = dados?.papel || papel;
   // FECHAMENTO ÀS CEGAS: quem não é a dona não vê o que o sistema espera nem o
-  // resultado — o servidor nem manda. Conta, digita, fecha; a dona confere.
+  // resultado — o servidor nem manda. Conta, digita, fecha; o superior confere.
   const cego = !!dados?.cego;
-  const confere = papelReal === 'dona'; // extrato e conferir depois: só a dona (o resto fecha às cegas)
-  const padraoCaixa = useMemo(() => (papelReal === 'dona' ? padraoDasDiferencas(historico) : null), [papelReal, historico]);
+  // Quem confere: o CEO (a dona) e o Diretor Operacional — o servidor diz.
+  const confere = papelReal === 'dona' || !!dados?.confere;
+  const padraoCaixa = useMemo(() => (confere ? padraoDasDiferencas(historico) : null), [confere, historico]);
   const esperado = dados?.esperado || {};
   const movimentos = (aberto && aberto.movimentos) || [];
   // Há quanto tempo o caixa está aberto (pra avisar se passou de 24h).
@@ -219,7 +220,7 @@ export default function Caixa({ papel = 'dona', receitas = null, onReceitas = nu
             <div style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: '.07em', color: C.muted, fontWeight: 700, marginBottom: cego ? 4 : 10 }}>{cego ? 'A gaveta' : 'Movimento do caixa'}</div>
             {cego && (
               <div data-aviso-cego style={{ fontSize: 12.5, color: C.muted, lineHeight: 1.45, marginBottom: 6 }}>
-                Fechamento às cegas: no fim da noite tu conta a gaveta sem ver quanto o sistema espera, e a dona confere. Todo dinheiro que sair ou entrar fora de uma conta, registra aqui.
+                Fechamento às cegas: no fim da noite tu conta a gaveta sem ver quanto o sistema espera, e o superior confere. Todo dinheiro que sair ou entrar fora de uma conta, registra aqui.
               </div>
             )}
             {!editSaldo ? (
@@ -304,7 +305,7 @@ export default function Caixa({ papel = 'dona', receitas = null, onReceitas = nu
               <div style={{ fontSize: 16, fontWeight: 900, marginBottom: 10 }}>Fechar o caixa</div>
               <div style={{ fontSize: 14, fontWeight: 800, marginBottom: 2 }}>1. Conta o dinheiro da gaveta</div>
               {cego ? (
-                <div data-conta-cega style={{ fontSize: 12, color: C.muted, marginBottom: 8, lineHeight: 1.45 }}>Conta tudo o que tem na gaveta, troco junto. Às cegas: o sistema não mostra quanto espera — quem confere é a dona.</div>
+                <div data-conta-cega style={{ fontSize: 12, color: C.muted, marginBottom: 8, lineHeight: 1.45 }}>Conta tudo o que tem na gaveta, troco junto. Às cegas: o sistema não mostra quanto espera — quem confere é o superior.</div>
               ) : (
                 <div style={{ fontSize: 12, color: C.muted, marginBottom: 8 }}>Era pra ter <b style={{ color: C.green }}>{brl(dados.dinheiroFinal)}</b>.</div>
               )}
@@ -329,7 +330,7 @@ export default function Caixa({ papel = 'dona', receitas = null, onReceitas = nu
               <div style={{ height: 16 }} />
               {/* 2. AS OUTRAS FORMAS. A maior parte do dinheiro do bar é Pix e
                   cartão — e é nelas que a sobra se esconde. Opcional: quem não
-                  tem o relatório da maquininha agora, a dona confere depois. */}
+                  tem o relatório da maquininha agora, o superior confere depois. */}
               <div data-passo-formas>
                 <div style={{ fontSize: 14, fontWeight: 800, marginBottom: 2 }}>2. Confere a maquininha e o Pix</div>
                 <div style={{ fontSize: 12, color: C.muted, marginBottom: 4, lineHeight: 1.45 }}>{cego
@@ -373,7 +374,7 @@ export default function Caixa({ papel = 'dona', receitas = null, onReceitas = nu
       {fechadoAgora && fechadoAgora.aCegas && (
         <Card data-fechado-cego style={{ marginTop: 14 }}>
           <div style={{ fontSize: 15, fontWeight: 900, color: C.green }}>Caixa fechado ✓</div>
-          <div style={{ fontSize: 13, color: C.muted, marginTop: 4, lineHeight: 1.5 }}>A contagem foi pra dona conferir. Obrigado!</div>
+          <div style={{ fontSize: 13, color: C.muted, marginTop: 4, lineHeight: 1.5 }}>A contagem foi para o superior conferir. Obrigado!</div>
           <button onClick={() => setFechadoAgora(null)} style={{ background: 'none', border: 'none', color: C.muted, fontSize: 12, cursor: 'pointer', padding: '8px 0 0' }}>ok</button>
         </Card>
       )}
@@ -425,7 +426,7 @@ export default function Caixa({ papel = 'dona', receitas = null, onReceitas = nu
                   <button onClick={() => { if (temDetalhe) setHistAberto(ab ? '' : c.id); }} style={{ width: '100%', background: 'none', border: 'none', padding: 0, cursor: temDetalhe ? 'pointer' : 'default', textAlign: 'left', display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'flex-start' }}>
                     <div style={{ minWidth: 0 }}>
                       <div style={{ fontWeight: 700, fontSize: 14, color: C.text }}>{temDetalhe ? (ab ? '▾ ' : '▸ ') : ''}{fmtDate(diaBR(c.abertoEm || c.fechadoEm))} · {hora(c.abertoEm)}–{hora(c.fechadoEm)}</div>
-                      <div style={{ fontSize: 12, color: C.faint, marginTop: 2 }}>Recebido {brl(c.recebido)} · gaveta {brl(c.dinheiroFinal)}{papel !== 'garcom' && (c.servico || 0) > 0 ? ` · serviço ${brl(c.servico)}` : ''}{c.contado != null ? ` · contado ${brl(c.contado)}` : ' · gaveta não contada'}{c.fechadoPor && c.fechadoPor !== 'dona' ? ` · fechou${c.aCegas ? ' às cegas' : ''}: ${nomeDoPapel(c.fechadoPor, c.fechadoPor === 'gerente' ? 'Gerência' : 'equipe')}` : ''}</div>
+                      <div style={{ fontSize: 12, color: C.faint, marginTop: 2 }}>Recebido {brl(c.recebido)} · gaveta {brl(c.dinheiroFinal)}{papel !== 'garcom' && (c.servico || 0) > 0 ? ` · serviço ${brl(c.servico)}` : ''}{c.contado != null ? ` · contado ${brl(c.contado)}` : ' · gaveta não contada'}{c.fechadoPor && c.fechadoPor !== 'dona' ? ` · fechou${c.aCegas ? ' às cegas' : ''}: ${c.fechadoAcesso === 'diretor' ? 'Diretor Operacional' : nomeDoPapel(c.fechadoPor, c.fechadoPor === 'gerente' ? 'Gerência' : 'equipe')}` : ''}</div>
                     </div>
                     <div style={{ flexShrink: 0, textAlign: 'right' }}>
                       {difsForma.length > 0 ? difsForma.map((l) => (
@@ -447,7 +448,7 @@ export default function Caixa({ papel = 'dona', receitas = null, onReceitas = nu
                   {ab && confere && (
                     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
                       <span data-hist-extrato><Btn kind="ghost" small onClick={() => abrirExtrato(c.id)}>{extratos[c.id] ? 'Fechar o extrato' : 'Ver o extrato'}</Btn></span>
-                      {papelReal === 'dona' && (
+                      {confere && (
                         <span data-hist-conferir><Btn kind="ghost" small onClick={() => setConfDepois(confDepois && confDepois.id === c.id ? null : { id: c.id, valores: Object.fromEntries(['Dinheiro', 'Pix', 'Crédito', 'Débito'].map((f) => [f, c.conferidoFormas && c.conferidoFormas[f] != null ? String(c.conferidoFormas[f]).replace('.', ',') : ''])) })}>Conferir maquininha e Pix</Btn></span>
                       )}
                     </div>
