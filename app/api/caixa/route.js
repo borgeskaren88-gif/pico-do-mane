@@ -1,6 +1,6 @@
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
-import { nomeCookie, papelDaSessao } from '../../../lib/auth';
+import { nomeCookie, papelDaSessao, acessoDaSessao } from '../../../lib/auth';
 import { bancoDaSessao } from '../../../lib/negocioAtual';
 import { notificarCaixa, notificarConferencia, notificarMovimentoCaixa } from '../../../lib/push';
 import { diaOperacional, num } from '../../../lib/util';
@@ -22,6 +22,9 @@ function papel() {
   const p = papelDaSessao(cookies().get(nomeCookie())?.value);
   return p === 'dona' || p === 'garcom' || p === 'gerente' ? p : null;
 }
+// Por qual porta entrou: o Diretor Operacional é papel "gerente" no
+// servidor, com o crachá dele ('diretor').
+const acesso = () => acessoDaSessao(cookies().get(nomeCookie())?.value);
 
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 // Aceita número ou texto em formato brasileiro ("1.234,50") e arredonda em 2 casas.
@@ -222,16 +225,18 @@ async function conferir(sb, caixa, todas, conferidoBruto, opcoes) {
   const pistas = comp.conferidas ? pistasDoCaixa({ linhas: comp.linhas, ...(await dadosDoDetetive(sb, caixa, todas, opcoes)) }) : [];
   return { esperado, conferido, ...comp, pistas };
 }
-// FECHAMENTO ÀS CEGAS (pedido da dona): quem não é a dona — o Diretor e o
-// atendimento — conta a gaveta, a maquininha e o Pix SEM ver o que o sistema
-// espera, e não vê o resultado. Quem vê o "era pra ter" acaba digitando o
-// "era pra ter"; e quem fica sabendo que sobrou dinheiro antes da dona
-// recolher sabe que tem dinheiro sobrando na gaveta. O resultado vai pra dona.
-const aCegas = (p) => p !== 'dona';
+// QUEM CONFERE O CAIXA são os superiores: o CEO (a dona) e o Diretor
+// Operacional (pedido dela). O resto da equipe — atendimento, gerente, extra —
+// FECHA ÀS CEGAS: conta a gaveta, a maquininha e o Pix SEM ver o que o
+// sistema espera, e não vê o resultado. Quem vê o "era pra ter" acaba
+// digitando o "era pra ter"; e quem fica sabendo que sobrou dinheiro antes do
+// superior recolher sabe que tem dinheiro sobrando na gaveta.
+const confereCaixa = (p, ac) => p === 'dona' || (p === 'gerente' && ac === 'diretor');
 
 export async function GET(request) {
   const p = papel();
   if (!p) return NextResponse.json({ ok: false, erro: 'Não autorizado.' }, { status: 401 });
+  const confere = confereCaixa(p, acesso());
   try {
     const sb = bancoDaSessao();
     const { data, error } = await sb.from('pdm_dados').select('valor').like('chave', CX + '%');
@@ -254,10 +259,10 @@ export async function GET(request) {
     const todas = await todasAsVendas(sb);
 
     // O EXTRATO DE UM CAIXA JÁ FECHADO — pra caçar a sobra no dia seguinte,
-    // com o extrato do banco na mão. Coisa da dona (o resto fecha às cegas).
+    // com o extrato do banco na mão. Coisa de quem confere (o resto fecha às cegas).
     const idExtrato = String(params.get('extrato') || '').slice(0, 40);
     if (idExtrato) {
-      if (aCegas(p)) return NextResponse.json({ ok: false, erro: 'Só a dona abre o extrato de um caixa fechado.' }, { status: 403 });
+      if (!confere) return NextResponse.json({ ok: false, erro: 'Só quem confere o caixa (o superior) abre o extrato de um caixa fechado.' }, { status: 403 });
       const cx = caixas.find((c) => c.id === idExtrato);
       if (!cx) return NextResponse.json({ ok: false, erro: 'Caixa não encontrado.' }, { status: 404 });
       return NextResponse.json({ ok: true, extrato: extratoDoCaixa(cx, todas.filter((v) => v.caixaId === cx.id), todas) });
@@ -281,12 +286,12 @@ export async function GET(request) {
     // ÀS CEGAS: nada do que o sistema espera viaja pra equipe — nem as
     // entradas por forma, nem a gaveta, nem o extrato (somando as linhas dá o
     // esperado), nem o histórico com as diferenças. Só o que ela mesma registra.
-    if (aCegas(p)) {
-      return NextResponse.json({ ok: true, papel: p, cego: true, aberto, qtdVendas, historico: [], paraContar, soltas: soltasResumo });
+    if (!confere) {
+      return NextResponse.json({ ok: true, papel: p, cego: true, confere: false, aberto, qtdVendas, historico: [], paraContar, soltas: soltasResumo });
     }
     const extrato = aberto ? extratoDoCaixa(aberto, todas.filter((v) => v.caixaId === aberto.id), todas) : null;
     return NextResponse.json({
-      ok: true, papel: p, aberto, entradas, servico, fiadoRecebido, ...(extra || {}), qtdVendas, historico, paraContar, extrato,
+      ok: true, papel: p, confere: true, aberto, entradas, servico, fiadoRecebido, ...(extra || {}), qtdVendas, historico, paraContar, extrato,
       soltas: soltasResumo,
     });
   } catch (e) {
@@ -300,6 +305,8 @@ export async function POST(request) {
   let body;
   try { body = await request.json(); } catch { return NextResponse.json({ ok: false, erro: 'JSON inválido.' }, { status: 400 }); }
   const acao = String(body?.acao || '').slice(0, 20);
+  const ac = acesso();
+  const confere = confereCaixa(p, ac);
   try {
     const sb = bancoDaSessao();
     const { data } = await sb.from('pdm_dados').select('valor').like('chave', CX + '%');
@@ -395,7 +402,7 @@ export async function POST(request) {
     // A PRÉVIA: enquanto a pessoa digita o que a maquininha e o banco dizem, o
     // app já compara forma por forma e aponta onde olhar — sem gravar nada.
     if (acao === 'previa') {
-      if (aCegas(p)) return NextResponse.json({ ok: false, erro: 'No fechamento às cegas a conferência vai direto pra dona.' }, { status: 403 });
+      if (!confere) return NextResponse.json({ ok: false, erro: 'No fechamento às cegas a conferência vai direto pro superior.' }, { status: 403 });
       if (!aberto) return NextResponse.json({ ok: false, erro: 'Não tem caixa aberto.' }, { status: 400 });
       const r = await conferir(sb, aberto, await todasAsVendas(sb), body?.conferido, { comParciais: true });
       return NextResponse.json({ ok: true, linhas: r.linhas, total: r.total, pistas: r.pistas });
@@ -404,7 +411,7 @@ export async function POST(request) {
     // CONFERIR DEPOIS: o extrato do banco e o relatório da maquininha às vezes
     // só ficam prontos no dia seguinte. A dona digita ali, no caixa fechado.
     if (acao === 'conferirDepois') {
-      if (p !== 'dona') return NextResponse.json({ ok: false, erro: 'Só a dona confere um caixa já fechado.' }, { status: 403 });
+      if (!confere) return NextResponse.json({ ok: false, erro: 'Só quem confere o caixa (o superior) confere um caixa já fechado.' }, { status: 403 });
       const id = String(body?.id || '').slice(0, 40);
       const cx = caixas.find((c) => c.id === id && !c.aberto);
       if (!cx) return NextResponse.json({ ok: false, erro: 'Caixa não encontrado.' }, { status: 404 });
@@ -428,9 +435,9 @@ export async function POST(request) {
       const r = resumo(caixa, entradas, fiadoRecebido);
       const contadoBruto = body?.contado != null && body?.contado !== '' ? body.contado : body?.conferido?.Dinheiro;
       const contado = contadoBruto != null && String(contadoBruto).trim() !== '' ? n2(num(contadoBruto)) : null;
-      // Às cegas a gaveta TEM que ser contada: é o único número que a dona
-      // não tem como saber sozinha. (Dos últimos 40 fechamentos, só 2 tinham.)
-      if (aCegas(p) && contado == null) {
+      // Às cegas a gaveta TEM que ser contada: é o único número que o
+      // superior não tem como saber sozinho. (Dos últimos 40 fechamentos, só 2 tinham.)
+      if (!confere && contado == null) {
         return NextResponse.json({ ok: false, faltaContar: true, erro: 'Conta o dinheiro da gaveta antes de fechar (se não tiver nada, digita 0).' }, { status: 400 });
       }
       // A conferência por forma. O "contado" antigo (só a gaveta) continua
@@ -446,7 +453,8 @@ export async function POST(request) {
         sangria: r.sangria, suprimento: r.suprimento,
         conferidoFormas: conf.conferido, conferenciaFormas: conf.linhas, pistasCaixa: conf.pistas,
         ...(cedulas && Object.keys(cedulas).length ? { cedulas } : {}),
-        ...(aCegas(p) ? { aCegas: true } : {}),
+        ...(!confere ? { aCegas: true } : {}),
+        ...(ac === 'diretor' ? { fechadoAcesso: 'diretor' } : {}),
         // Resultado da conferência de estoque feita na tela do fechamento.
         // Vem pronto do cliente porque quem contou a prateleira foi ela — o
         // servidor não tem como refazer essa parte.
@@ -457,8 +465,8 @@ export async function POST(request) {
       if (error) throw error;
       try { await notificarCaixa(sb, fechado, 'fechar'); } catch (e) { /* push nunca quebra o fechamento */ }
       try { await notificarConferencia(sb, fechado); } catch (e) { /* idem */ }
-      // Às cegas, quem fechou fica sabendo só que fechou (o resultado foi pra dona).
-      if (aCegas(p)) {
+      // Às cegas, quem fechou fica sabendo só que fechou (o resultado foi pro superior).
+      if (!confere) {
         return NextResponse.json({ ok: true, cego: true, caixa: { id: fechado.id, aberto: false, fechadoEm: fechado.fechadoEm, fechadoPor: p, aCegas: true } });
       }
       return NextResponse.json({ ok: true, caixa: fechado });
