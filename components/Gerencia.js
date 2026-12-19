@@ -119,6 +119,7 @@ function Fiados({ fiados }) {
               ? <Btn small href={f.link} target="_blank" rel="noopener noreferrer">Cobrar no WhatsApp</Btn>
               : <Btn small kind="ghost" onClick={() => copiar(f)}>Copiar a cobrança</Btn>}
             {!f.temTelefone && <span style={{ fontSize: 11.5, color: C.faint, alignSelf: 'center' }}>sem telefone no cadastro</span>}
+            {f.temTelefone && !f.link && <span data-telefone-sem-ddd style={{ fontSize: 11.5, color: C.amber, alignSelf: 'center' }}>telefone sem DDD no cadastro</span>}
           </div>
         </div>
       ))}

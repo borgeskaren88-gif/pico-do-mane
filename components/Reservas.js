@@ -16,6 +16,7 @@ import BotaoAtualizar from './BotaoAtualizar';
 import VersaoApp from './VersaoApp';
 import { todayISO, addDays, fmtDate, weekday, ymOf } from '../lib/util';
 import { OCASIOES, LOCAIS, etiquetasDaReserva } from '../lib/reservas';
+import { zapLink, problemaDoTelefone } from '../lib/clientes';
 import { sairDeVez } from '../lib/pushClient';
 
 const MESES_LONGOS = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
@@ -35,14 +36,9 @@ const fmtDataHora = (iso) => {
   catch { return ''; }
 };
 
-// Link do WhatsApp com a mensagem pronta — mesma ideia da cobrança do fiado.
-// Telefone brasileiro sem o 55 ganha o 55 na frente; sem telefone não dá link
-// (aí a gente copia o texto pra ela colar onde quiser).
-const zapLink = (telefone, msg) => {
-  const d = String(telefone || '').replace(/\D/g, '');
-  const numero = d.length >= 12 ? d : (d.length >= 10 ? '55' + d : '');
-  return numero ? `https://wa.me/${numero}?text=${encodeURIComponent(msg)}` : '';
-};
+// O link do WhatsApp é o MESMO da cobrança do fiado (lib/clientes): uma conta
+// só pra arrumar o telefone. Eram duas cópias, e as duas tinham o mesmo furo
+// com o "0" do interurbano.
 const primeiroNome = (n) => (String(n || '').trim().split(/\s+/)[0] || 'tudo bem');
 const msgConfirmacao = (r, hoje) => {
   const q = Number(r.pessoas) || 1;
@@ -243,16 +239,23 @@ export default function Reservas({ embutido = false }) {
     finally { setBusy(false); }
   };
 
-  // Abre a conversa da pessoa no WhatsApp com o texto pronto. Sem telefone
-  // cadastrado, copia a mensagem pra ela colar onde quiser.
+  // Abre a conversa da pessoa no WhatsApp com o texto pronto. Sem um telefone
+  // que dê pra usar, copia a mensagem pra ela colar onde quiser — e diz o que
+  // falta no telefone, pra dar pra arrumar a reserva.
   const chamarNoZap = async (r) => {
+    setErro(''); setRecado('');
     const msg = msgConfirmacao(r, hoje);
     const link = zapLink(r.telefone, msg);
     if (link) { try { window.open(link, '_blank', 'noopener'); } catch { /* ignora */ } return; }
+    const problema = problemaDoTelefone(r.telefone);
+    const porque = problema === 'sem DDD' ? `O telefone de ${r.nome} está sem o DDD`
+      : problema === 'incompleto' ? `O telefone de ${r.nome} parece incompleto`
+        : `${r.nome} está sem telefone aqui`;
+    const arrumar = problema === 'sem telefone' ? '' : ' Toca em editar e corrige o número pra próxima.';
     try {
       await navigator.clipboard.writeText(msg);
-      setRecado(`${r.nome} está sem telefone aqui. Copiei a mensagem pra tu colar no WhatsApp.`);
-    } catch { setErro('Sem telefone cadastrado nessa reserva.'); }
+      setRecado(`${porque}. Copiei a mensagem pra tu colar no WhatsApp.${arrumar}`);
+    } catch { setErro(`${porque}.${arrumar}`); }
   };
 
   const sair = async () => {
@@ -443,6 +446,13 @@ export default function Reservas({ embutido = false }) {
                     <label style={{ display: 'block' }}>
                       <span style={rot}>Telefone (opcional)</span>
                       <input type="tel" value={form.telefone} onChange={(e) => setForm((f) => ({ ...f, telefone: e.target.value }))} placeholder="(48) 9…" style={inp} />
+                      {/* Avisa na hora de anotar, não na hora de confirmar: na
+                          véspera ninguém lembra qual era o DDD do cliente. */}
+                      {['sem DDD', 'incompleto'].includes(problemaDoTelefone(form.telefone)) && (
+                        <span data-aviso-telefone style={{ display: 'block', fontSize: 11.5, color: C.amber, fontWeight: 700, marginTop: 4, lineHeight: 1.35 }}>
+                          {problemaDoTelefone(form.telefone) === 'sem DDD' ? 'Falta o DDD (ex.: 48 na frente).' : 'Número incompleto.'} Sem isso o WhatsApp não abre.
+                        </span>
+                      )}
                     </label>
                   </div>
                   <div style={{ marginBottom: 12 }}>
