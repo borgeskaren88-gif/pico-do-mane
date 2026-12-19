@@ -1,6 +1,6 @@
 'use client';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { acharCliente, telefoneDoCliente, zapLink, primeiroNome, diaDoVencimento, msgCobranca, DIA_LIMITE_FIADO } from '../lib/clientes';
+import { acharCliente, telefoneDoCliente, zapLink, problemaDoTelefone, primeiroNome, diaDoVencimento, msgCobranca, DIA_LIMITE_FIADO } from '../lib/clientes';
 import { C, Card, Btn, KPI, Empty, SecTitle, PageTitle, inputStyle } from './ui';
 import { brl, num, fmtDate, uid, diaOperacional, fiadoDaVenda, abertoDaVenda, classificarFiado } from '../lib/util';
 
@@ -447,10 +447,13 @@ export default function Fiados({ onMudou, clientes = [], receitas = null, onRece
                               texto escrito. SEM telefone, o botão diz isso
                               ANTES do toque — em vez de parecer que travou. */}
                           {(() => {
-                            const link = zapLink(telefoneDe(g.nome), mensagemDe(g));
+                            const tel = telefoneDe(g.nome);
+                            const link = zapLink(tel, mensagemDe(g));
+                            const problema = problemaDoTelefone(tel);
+                            const porque = problema === 'sem DDD' ? 'telefone sem DDD' : problema === 'incompleto' ? 'telefone incompleto' : 'sem telefone';
                             return link
                               ? <Btn kind="ghost" small href={link} target="_blank">Cobrar no WhatsApp</Btn>
-                              : <Btn kind="ghost" small onClick={() => copiarCobranca(g)}>Copiar cobrança (sem telefone)</Btn>;
+                              : <Btn kind="ghost" small onClick={() => copiarCobranca(g)}>Copiar cobrança ({porque})</Btn>;
                           })()}
                           {/* Tirar da lista sem entrar dinheiro (desconto no salário, cortesia…). */}
                           <Btn kind="ghost" small onClick={() => setSemAberto((m) => ({ ...m, [g.chave]: true }))} disabled={busy}>Baixar sem dinheiro</Btn>
