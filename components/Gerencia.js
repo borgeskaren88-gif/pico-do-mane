@@ -220,6 +220,36 @@ function Tile({ rotulo, onClick, children, ...resto }) {
   );
 }
 
+// "QUANTO VENDEU HOJE, MAS TAMBÉM O QUE FOI FIADO E O QUE FOI FEITO NO TOTAL."
+// Três números lado a lado: o que entrou, o que ficou no fiado (amarelo, a cor
+// do fiado no sistema inteiro) e o total, que é a soma dos dois. O mesmo
+// bloco serve pro Dashboard e pro Início dele.
+//
+// NUNCA CORTA O NÚMERO. Numa noite de R$ 12.345,67 os três não cabem lado a
+// lado num celular pequeno, e "R$ 12.3…" é pior que nada. Então cada número
+// ocupa a largura que precisa, e quando não cabe o total desce pra linha de
+// baixo — inteiro.
+function PartesDoDia({ v, oculto = (t) => t, grande = false }) {
+  const recebido = v.recebido != null ? v.recebido : v.total;
+  const fiado = v.fiado != null ? v.fiado : 0;
+  const parte = (id, rot, valor, cor, forte) => (
+    <span data-parte={id} style={{ display: 'block', flex: '1 1 0', minWidth: 'max-content' }}>
+      <span style={{ display: 'block', fontSize: 11, fontWeight: 700, color: C.muted, whiteSpace: 'nowrap' }}>{rot}</span>
+      <span {...(id === 'total' ? { 'data-dash-total': '' } : {})}
+        style={{ display: 'block', fontSize: grande ? (forte ? 24 : 18) : (forte ? 18 : 15.5), fontWeight: forte ? 900 : 800, color: cor || C.text, marginTop: 2, whiteSpace: 'nowrap', ...TAB }}>
+        {oculto(brl(valor))}
+      </span>
+    </span>
+  );
+  return (
+    <span data-partes-do-dia style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 14px', alignItems: 'flex-end', whiteSpace: 'normal' }}>
+      {parte('recebido', 'Recebido', recebido)}
+      {parte('fiado', 'Fiado', fiado, fiado > 0.005 ? C.amber : C.faint)}
+      {parte('total', 'Total', v.total, null, true)}
+    </span>
+  );
+}
+
 // A linha inteira leva pra tela do assunto; o "›" só avisa que leva.
 function Leva({ onClick, children, style, ...resto }) {
   return (
@@ -379,7 +409,6 @@ export function DashboardDiretor({ g, onIr }) {
 @media (min-width:1150px){.dd-camadas{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
 .dd-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:12px}
 .dd-tiles>[data-tile=vendido]{grid-column:1/-1}
-@media (min-width:1150px){.dd-tiles{grid-template-columns:repeat(3,minmax(0,1fr))}.dd-tiles>[data-tile=vendido]{grid-column:auto}}
 .dd-det>summary{list-style:none;cursor:pointer}
 .dd-det>summary::-webkit-details-marker{display:none}
 `}</style>
@@ -387,8 +416,9 @@ export function DashboardDiretor({ g, onIr }) {
         <section data-camada="hoje">
           <div style={LBL}>Hoje</div>
           <div className="dd-tiles">
+            {/* Sempre na linha inteira: três números não cabem num terço. */}
             <Tile rotulo="Vendido hoje" data-tile="vendido" data-dash="vendido" onClick={() => ir('salao', 'caixa')}>
-              <span data-dash-total style={TAB}>{oculto(brl(v.total))}</span>
+              <PartesDoDia v={v} oculto={oculto} />
             </Tile>
             <Tile rotulo="Mesas abertas" data-tile="mesas" onClick={() => ir('salao', 'comandas')}>
               <span style={TAB}>{s.mesasOcupadas}/{s.mesasTotal}</span>
@@ -492,15 +522,16 @@ export function DashboardDiretor({ g, onIr }) {
   );
 }
 
-// O TOTAL VENDIDO NO DIA — só aparece pro Diretor Operacional (o servidor só
-// manda esse número pra ele). Só o total e as comandas: nada de mês, lucro ou custo.
+// O VENDIDO NO DIA — só aparece pro Diretor Operacional (o servidor só manda
+// esses números pra ele). O que entrou, o fiado, o total e as comandas: nada
+// de mês, lucro ou custo.
 function VendidoHoje({ v }) {
   if (!v) return null;
   return (
     <Card data-vendido-hoje style={{ marginBottom: 14 }}>
-      <div style={{ fontSize: 12, color: C.accent, fontWeight: 800, letterSpacing: '.08em', textTransform: 'uppercase' }}>Vendido hoje</div>
-      <div data-vendido-total style={{ fontSize: 34, fontWeight: 900, fontVariantNumeric: 'tabular-nums', lineHeight: 1.1, marginTop: 4 }}>{brl(v.total)}</div>
-      <div style={{ fontSize: 13, color: C.muted, marginTop: 4 }}>{v.comandas === 0 ? 'Nenhuma comanda fechada ainda.' : `${v.comandas} ${v.comandas === 1 ? 'comanda' : 'comandas'} hoje`}</div>
+      <div style={{ fontSize: 12, color: C.accent, fontWeight: 800, letterSpacing: '.08em', textTransform: 'uppercase', marginBottom: 6 }}>Vendido hoje</div>
+      <div data-vendido-total><PartesDoDia v={v} grande /></div>
+      <div style={{ fontSize: 13, color: C.muted, marginTop: 8 }}>{v.comandas === 0 ? 'Nenhuma comanda fechada ainda.' : `${v.comandas} ${v.comandas === 1 ? 'comanda' : 'comandas'} hoje`}</div>
     </Card>
   );
 }

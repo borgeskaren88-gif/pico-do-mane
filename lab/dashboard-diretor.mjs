@@ -1,7 +1,8 @@
 // "VAMOS DAR AO DIRETOR OPERACIONAL UMA TELA DE DASHBOARD."
 //
 // Ele é operacional: precisa saber como o dia está andando, o que falta e quem
-// está no salão. Do dinheiro, SÓ o total do dia (e o de ontem, pra comparar) —
+// está no salão. Do dinheiro, SÓ o do dia — recebido, fiado e total — e o
+// total de ontem, pra comparar —
 // nada do mês, custo, lucro, despesa ou salário. Produto vendido sai em
 // QUANTIDADE, nunca em reais. A Gerente não ganha essa tela.
 import { chromium } from 'playwright';
@@ -47,11 +48,12 @@ await gravarLinha('painel', { ...r0,
 });
 await gravarLinha('jornadas', { gerente: { nome: 'Sarah Lima', dias: [3, 4, 5, 6], entrada: '16:00', saida: '00:00', salarioMes: 3200 } });
 for (const p of ['venda:', 'comanda:', 'ponto:', 'reserva:']) await fetch(`${BANCO}?chave=like.${MARCA}${p}*`, { method: 'DELETE' });
-const venda = (id, data, hora, total, pessoas, itens) => ({ chave: `${MARCA}venda:${id}`, valor: { id, data, mesa: '1', total, pessoas, pessoasContadas: true, fechadaEm: `${data}T${hora}:00Z`, itens } });
+const venda = (id, data, hora, total, pessoas, itens, extra = {}) => ({ chave: `${MARCA}venda:${id}`, valor: { id, data, mesa: '1', total, pessoas, pessoasContadas: true, fechadaEm: `${data}T${hora}:00Z`, itens, ...extra } });
 await fetch(BANCO, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify([
   // 23h10 e 23h50 UTC = 20h10 e 20h50 em Brasília; 20h30 UTC = 17h30.
   venda('a1', HOJE, '23:10', 90, 3, [{ nome: 'Heineken', qtd: 4, preco: 14 }, { nome: 'Caipirinha', qtd: 2, preco: 20 }]),
-  venda('a2', HOJE, '23:50', 60, 2, [{ nome: 'Heineken', qtd: 2, preco: 14 }, { nome: 'Porção de batata', qtd: 1, preco: 32 }]),
+  // Esta ficou inteira no fiado.
+  venda('a2', HOJE, '23:50', 60, 2, [{ nome: 'Heineken', qtd: 2, preco: 14 }, { nome: 'Porção de batata', qtd: 1, preco: 32 }], { fiado: 60, pagamento: 'Fiado' }),
   venda('a3', HOJE, '20:30', 30, 1, [{ nome: 'Água', qtd: 1, preco: 6 }]),
   venda('o1', ONTEM, '23:00', 150, 5, [{ nome: 'Heineken', qtd: 9, preco: 14 }]),
   { chave: `${MARCA}comanda:cm1`, valor: { id: 'cm1', mesa: '2', pessoas: 4, status: 'aberta', abertaEm: iso(45 * 60000), itens: [{ nome: 'Heineken', qtd: 2, preco: 14 }] } },
@@ -102,6 +104,7 @@ const g = await pedir(socio, '/api/gerencia');
 const d = (g.j && g.j.dashboard) || {};
 cobra('o servidor manda o dashboard', g.status === 200 && !!g.j.dashboard, g.t.slice(0, 100));
 cobra('vendido hoje: R$ 180,00 em 3 comandas, ticket médio 60', d.vendido?.total === 180 && d.vendido?.comandas === 3 && d.vendido?.ticketMedio === 60, JSON.stringify(d.vendido));
+cobra('desse total, R$ 120 entraram e R$ 60 ficaram no fiado', d.vendido?.recebido === 120 && d.vendido?.fiado === 60, JSON.stringify(d.vendido));
 cobra('6 pessoas atendidas, R$ 30 por pessoa', d.vendido?.pessoas === 6 && d.vendido?.ticketPorPessoa === 30, JSON.stringify(d.vendido));
 cobra('ontem R$ 150, e hoje está 20% acima', d.ontem?.total === 150 && d.ontem?.vs === 20, JSON.stringify(d.ontem));
 cobra('o que mais saiu (só quantidade): Heineken 6, Caipirinha 2, Água 1, Porção 1', JSON.stringify(d.maisVendidos) === JSON.stringify([{ nome: 'Heineken', qtd: 6 }, { nome: 'Caipirinha', qtd: 2 }, { nome: 'Água', qtd: 1 }, { nome: 'Porção de batata', qtd: 1 }]), JSON.stringify(d.maisVendidos));
@@ -122,7 +125,23 @@ let tela = await texto(socio);
 cobra('o diretor cai no Dashboard (a primeira vez)', (await socio.locator('[data-dashboard-diretor]').count()) === 1);
 const itens = await socio.locator('[data-nav]').evaluateAll((els) => els.map((e) => e.getAttribute('data-nav')));
 cobra('o menu tem Dashboard, Bar ao vivo e Início, e continua sem Ponto', itens.slice(0, 3).join(',') === 'dashboard,aovivo,inicio' && !itens.includes('ponto'), itens.join(','));
-cobra('vendido hoje: R$ 180,00', /R\$\s?180,00/.test(limpa(await socio.locator('[data-dash-total]').innerText())));
+cobra('vendido hoje: total R$ 180,00', /R\$\s?180,00/.test(limpa(await socio.locator('[data-dash-total]').innerText())));
+const partes = limpa(await socio.locator('[data-tile="vendido"]').innerText());
+cobra('… com Recebido R$ 120,00, Fiado R$ 60,00 e Total R$ 180,00, nessa ordem', /Recebido R\$\s?120,00 Fiado R\$\s?60,00 Total R\$\s?180,00/.test(partes), partes);
+const corFiado = await socio.locator('[data-parte="fiado"] > span').nth(1).evaluate((e) => getComputedStyle(e).color);
+const corTotal = await socio.locator('[data-parte="total"] > span').nth(1).evaluate((e) => getComputedStyle(e).color);
+cobra('… o fiado na cor do fiado (diferente do total)', corFiado !== corTotal, `${corFiado} / ${corTotal}`);
+const cortados = await socio.evaluate(() => {
+  const r = [];
+  for (const c of document.querySelectorAll('[data-partes-do-dia]')) {
+    const pai = c.parentElement.getBoundingClientRect();
+    if (c.scrollWidth > c.clientWidth + 1) r.push('bloco');
+    for (const p of c.querySelectorAll('[data-parte]')) if (p.getBoundingClientRect().right > pai.right + 1) r.push('sai: ' + p.innerText.replace(/\s+/g, ' '));
+    for (const x of c.querySelectorAll('[data-parte] > span')) if (x.scrollWidth > x.clientWidth + 1) r.push(x.innerText);
+  }
+  return r;
+});
+cobra('… e nenhum número cortado no celular', cortados.length === 0, cortados.join(' | '));
 // O DESENHO DO DASHBOARD DA DONA: cabeçalho, Pra olhar agora + relógio, camadas.
 cobra('cabeçalho igual ao da dona: dia, "Dashboard" e o cumprimento (sem o nome da gerente)', (await socio.locator('[data-dash-titulo]').innerText()) === 'Dashboard' && /(Bom dia|Boa tarde|Boa noite) · o dia de hoje no bar/.test(tela) && !/Sarah/.test(tela));
 cobra('tem o botão Ocultar', (await socio.locator('[data-ocultar]').count()) === 1);
@@ -161,7 +180,7 @@ console.log('\n### O OCULTAR');
 await socio.locator('[data-ocultar]').click();
 await socio.waitForTimeout(300);
 let tOc = await texto(socio);
-cobra('Ocultar esconde o vendido, o ticket e o de ontem', !/R\$\s?(180|60|30|150),00/.test(tOc) && /R\$ ••••/.test(limpa(await socio.locator('[data-dash-total]').innerText())), (tOc.match(/[^ ]*R\$[^ ]* [^ ]*/g) || []).join(' | '));
+cobra('Ocultar esconde o vendido (recebido, fiado e total), o ticket e o de ontem', !/R\$\s?(180|120|60|30|150),00/.test(tOc) && /R\$ ••••/.test(limpa(await socio.locator('[data-dash-total]').innerText())), (tOc.match(/[^ ]*R\$[^ ]* [^ ]*/g) || []).join(' | '));
 cobra('… e a quantidade e as mesas continuam', /2\/6/.test(tOc) && /Comandas 3/i.test(limpa(await socio.locator('[data-dash="salao"]').innerText())));
 await socio.reload({ waitUntil: 'domcontentloaded' });
 await socio.waitForTimeout(3800);
@@ -197,7 +216,10 @@ console.log('\n### NO COMPUTADOR, LADO A LADO COMO O DA DONA');
   const larg = await pc.locator('[data-dashboard-diretor]').evaluate((e) => Math.round(e.getBoundingClientRect().width));
   cobra('o Dashboard usa a largura da tela (não a coluna de 760)', larg > 800, String(larg));
   const tl = await pc.locator('[data-tile]').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().y)));
-  cobra('os três quadradinhos na mesma linha', tl.length === 3 && new Set(tl).size === 1, tl.join(','));
+  // O vendido tem três números: fica na linha inteira, e os outros dois embaixo, lado a lado.
+  cobra('o vendido na linha de cima; mesas e caixa juntos embaixo', tl.length === 3 && tl[0] < tl[1] && tl[1] === tl[2], tl.join(','));
+  const lv = await pc.evaluate(() => { const t = document.querySelector('[data-tile="vendido"]').getBoundingClientRect(); const c = document.querySelector('[data-camada="hoje"]').getBoundingClientRect(); return [Math.round(t.width), Math.round(c.width)]; });
+  cobra('… e o vendido ocupa a largura da camada', Math.abs(lv[0] - lv[1]) <= 2, lv.join(' / '));
   const lado = await pc.evaluate(() => { const a = document.querySelector('[data-pra-olhar]').getBoundingClientRect(); const m = document.querySelector('[data-meta-canto]').getBoundingClientRect(); return { olhar: Math.round(a.right), meta: Math.round(m.left), mesmaAltura: Math.abs(a.top - m.top) < 4 }; });
   cobra('Pra olhar agora e o relógio da meta lado a lado', lado.meta >= lado.olhar && lado.mesmaAltura, JSON.stringify(lado));
   const out = await pc.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
@@ -218,6 +240,44 @@ cobra('o servidor não manda o dashboard pra gerente', gs.status === 200 && !('d
 cobra('o menu dela não tem Dashboard', (await sarah.locator('[data-nav="dashboard"]').count()) === 0);
 cobra('nem a tela', (await sarah.locator('[data-dashboard-diretor]').count()) === 0);
 cobra('e ela cai no Início de sempre', (await sarah.locator('[data-inicio-gerente]').count()) === 1);
+
+console.log('\n### NOITE GRANDE NO CELULAR PEQUENO: NENHUM NÚMERO CORTADO');
+{
+  // R$ 10.000 recebidos, R$ 12.345,67 no fiado: os três não cabem lado a lado
+  // em 360px. O total tem que descer pra linha de baixo, inteiro.
+  await fetch(`${BANCO}?chave=like.${MARCA}venda:*`, { method: 'DELETE' });
+  await fetch(BANCO, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify([
+    venda('g1', HOJE, '23:10', 10000, 0, []),
+    venda('g2', HOJE, '23:20', 12345.67, 0, [], { fiado: 12345.67, pagamento: 'Fiado' }),
+  ]) });
+  const ctx = await b.newContext({ viewport: { width: 360, height: 780 }, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
+  const pq = await ctx.newPage();
+  pq.on('pageerror', (e) => { console.log('[pageerror]', e.message.slice(0, 160)); ruim++; });
+  await pq.goto(BASE, { waitUntil: 'domcontentloaded' });
+  await pq.waitForTimeout(1800);
+  await entrar(pq, 'Diretor Operacional', SENHA_D);
+  await pq.waitForTimeout(1200);
+  const corte = () => pq.evaluate(() => {
+    const r = [];
+    for (const c of document.querySelectorAll('[data-partes-do-dia]')) {
+      const pai = c.parentElement.getBoundingClientRect();
+      if (c.scrollWidth > c.clientWidth + 1) r.push('bloco');
+      for (const p of c.querySelectorAll('[data-parte]')) if (p.getBoundingClientRect().right > pai.right + 1) r.push('sai: ' + p.innerText.replace(/\s+/g, ' '));
+      for (const x of c.querySelectorAll('[data-parte] > span')) if (x.scrollWidth > x.clientWidth + 1) r.push(x.innerText);
+    }
+    return r;
+  });
+  const tv = limpa(await pq.locator('[data-tile="vendido"]').innerText());
+  const c1 = await corte();
+  cobra('Dashboard: R$ 10.000,00 · R$ 12.345,67 · R$ 22.345,67, nada cortado', /10\.000,00/.test(tv) && /12\.345,67/.test(tv) && /22\.345,67/.test(tv) && c1.length === 0, c1.join(' | ') || tv);
+  await pq.evaluate(() => document.querySelector('[data-nav="inicio"]').click());
+  await pq.waitForTimeout(900);
+  const c2 = await corte();
+  cobra('Início: também nada cortado', (await pq.locator('[data-vendido-hoje]').count()) === 1 && c2.length === 0, c2.join(' | '));
+  const lg = await pq.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
+  cobra('e nada vaza pro lado', lg[0] <= lg[1], lg.join(' > '));
+  await ctx.close();
+}
 
 await b.close();
 console.log(ruim ? `\n${ruim} RUIM` : '\nTUDO OK');

@@ -4,7 +4,7 @@ import { nomeCookie, papelDaSessao, acessoDaSessao } from '../../../lib/auth';
 import { bancoDaSessao } from '../../../lib/negocioAtual';
 import { num, ymOf, todayISO, diaOperacional, FONTES_NAO_OPERACIONAL } from '../../../lib/util';
 import { calcularMeta } from '../../../lib/meta';
-import { montarDashboardDiretor } from '../../../lib/dashboardDiretor';
+import { montarDashboardDiretor, partesDoDia } from '../../../lib/dashboardDiretor';
 import { cobrancasDeFiado } from '../../../lib/clientes';
 
 export const dynamic = 'force-dynamic';
@@ -69,14 +69,15 @@ function metaEmPorcentagem(blob) {
   };
 }
 
-// O QUE SÓ O DIRETOR OPERACIONAL VÊ: o total vendido no dia. Só o total e o
-// número de comandas — nem o mês, nem o lucro, nem a despesa, nem o custo. É a
-// mesma conta do resumo do dia (vendas do dia operacional), sem nada além.
+// O QUE SÓ O DIRETOR OPERACIONAL VÊ: o vendido no dia — o que entrou, o que
+// ficou no fiado e o total — e o número de comandas. Nem o mês, nem o lucro,
+// nem a despesa, nem o custo. É a mesma conta do resumo do dia (vendas do dia
+// operacional), sem nada além.
 function vendidoHoje(vendas) {
   const dia = diaOperacional();
   const doDia = vendas.filter((v) => v && (v.data || '') === dia);
-  const total = doDia.reduce((s, v) => s + num(v.total), 0);
-  return { total: Math.round(total * 100) / 100, comandas: doDia.length, dia };
+  const total = Math.round(doDia.reduce((s, v) => s + num(v.total), 0) * 100) / 100;
+  return { total, ...partesDoDia(doDia, total), comandas: doDia.length, dia };
 }
 
 // O DASHBOARD DELE: o dia andando, o que falta e o salão agora. Só o total do dia

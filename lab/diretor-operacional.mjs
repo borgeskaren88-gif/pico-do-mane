@@ -50,9 +50,10 @@ await gravarLinha('painel', { ...r0,
 await gravarLinha('jornadas', { gerente: { nome: 'Sarah Lima', dias: [3, 4, 5, 6], entrada: '16:00', saida: '00:00', salarioMes: 3200 } });
 await fetch(`${BANCO}?chave=like.${MARCA}venda:*`, { method: 'DELETE' });
 await fetch(BANCO, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify([
-  { chave: `${MARCA}venda:d1`, valor: { id: 'd1', data: HOJE, mesa: '2', total: 90, fechadaEm: `${HOJE}T20:00:00`, itens: [] } },
+  // A mesa 2 pagou 50 no Pix e deixou 40 no fiado.
+  { chave: `${MARCA}venda:d1`, valor: { id: 'd1', data: HOJE, mesa: '2', total: 90, fiado: 40, pagamentos: [{ forma: 'Pix', valor: 50 }, { forma: 'Fiado', valor: 40 }], fechadaEm: `${HOJE}T20:00:00`, itens: [] } },
   { chave: `${MARCA}venda:d2`, valor: { id: 'd2', data: HOJE, mesa: '3', total: 60, fechadaEm: `${HOJE}T21:00:00`, itens: [] } },
-  { chave: `${MARCA}venda:d3`, valor: { id: 'd3', data: ONTEM, mesa: '4', total: 500, fechadaEm: `${ONTEM}T21:00:00`, itens: [] } },
+  { chave: `${MARCA}venda:d3`, valor: { id: 'd3', data: ONTEM, mesa: '4', total: 500, fiado: 500, pagamento: 'Fiado', fechadaEm: `${ONTEM}T21:00:00`, itens: [] } },
 ]) });
 
 const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
@@ -124,7 +125,8 @@ tela = await texto(socio);
 cobra('e o Início continua a um toque do menu', (await socio.locator('[data-inicio-gerente]').count()) === 1);
 cobra('vê o cartão "Vendido hoje"', (await socio.locator('[data-vendido-hoje]').count()) === 1);
 const total = limpa(await socio.locator('[data-vendido-total]').innerText().catch(() => ''));
-cobra('com o total de hoje: R$ 150,00 (90 + 60, sem o de ontem)', /R\$\s?150,00/.test(total), total);
+cobra('com o total de hoje: R$ 150,00 (90 + 60, sem o de ontem)', /Total R\$\s?150,00/.test(total), total);
+cobra('… aberto em recebido R$ 110,00 e fiado R$ 40,00 (o fiado de ontem não entra)', /Recebido R\$\s?110,00 Fiado R\$\s?40,00 Total/.test(total), total);
 cobra('e diz quantas comandas: 2', /2 comandas hoje/.test(tela), (tela.match(/[^\n]*comandas hoje[^\n]*/) || [''])[0]);
 cobra('não cumprimenta com o nome da gerente (Sarah)', !/Sarah/.test(tela));
 
@@ -132,7 +134,8 @@ console.log('\n### E NÃO VÊ O RESTO');
 cobra('nenhum valor do mês na tela (12.345,67) nem a meta em reais (50.000)', !/12\.345|50\.000/.test(tela));
 const g = await pedir(socio, '/api/gerencia');
 cobra('a resposta do servidor só tem o total do dia, sem o mês nem o painel', g.status === 200 && !/12345|"receitas"|salario|3200/.test(g.t), g.t.slice(0, 140));
-cobra('e o vendidoHoje tem só total, comandas e o dia', JSON.stringify(Object.keys(g.j.vendidoHoje || {}).sort()) === JSON.stringify(['comandas', 'dia', 'total']), JSON.stringify(g.j.vendidoHoje));
+cobra('e o vendidoHoje tem só o do dia: recebido, fiado, total, comandas e o dia', JSON.stringify(Object.keys(g.j.vendidoHoje || {}).sort()) === JSON.stringify(['comandas', 'dia', 'fiado', 'recebido', 'total']), JSON.stringify(g.j.vendidoHoje));
+cobra('… com os números certos: 110 + 40 = 150', g.j.vendidoHoje?.recebido === 110 && g.j.vendidoHoje?.fiado === 40 && g.j.vendidoHoje?.total === 150, JSON.stringify(g.j.vendidoHoje));
 const dados = await pedir(socio, '/api/data');
 cobra('o painel inteiro da dona (/api/data) continua fechado pra ele', dados.status === 401 || dados.status === 403, String(dados.status));
 const itens = await socio.locator('[data-nav]').evaluateAll((els) => els.map((e) => e.getAttribute('data-nav')));
