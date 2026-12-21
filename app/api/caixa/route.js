@@ -212,6 +212,7 @@ async function dadosDoDetetive(sb, caixa, todas, { comParciais = false } = {}) {
   return {
     vendas, saldoInicial: n2(caixa.saldoInicial), fiadosAbertos: fiadosEmAberto(todas),
     recebidosForaDoCaixa: recebidosForaDoCaixa(todas, dias), comandasComParcial,
+    movimentos: arr(caixa.movimentos),
   };
 }
 

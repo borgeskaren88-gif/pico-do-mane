@@ -37,6 +37,9 @@ const esp = L.esperadoPorForma({ saldoInicial: 100, movimentos: [{ tipo: 'sangri
 cobra('gaveta = fundo + dinheiro + troco posto − sangria (100+50+20−30 = 140)', esp.Dinheiro === 140 && esp.Pix === 17, JSON.stringify(esp));
 const lc = L.limparConferido({ Dinheiro: '1.234,50', Pix: '', 'Crédito': '0', 'Débito': null });
 cobra('em branco não é zero; "1.234,50" vira 1234.5; "0" é zero', lc.Dinheiro === 1234.5 && !('Pix' in lc) && lc['Crédito'] === 0 && !('Débito' in lc), JSON.stringify(lc));
+// O teclado do iPhone só tem ponto: "981.18" é 981,18 — não 98.118.
+const lpIphone = L.limparConferido({ Dinheiro: '250', Pix: '978.97', 'Crédito': '3968.42', 'Débito': '3.968,42' });
+cobra('com ponto do teclado do iPhone: "978.97" = 978,97 e "3968.42" = 3.968,42 (não 97.897 nem 396.842)', lpIphone.Pix === 978.97 && lpIphone["Crédito"] === 3968.42 && lpIphone["Débito"] === 3968.42 && lpIphone.Dinheiro === 250, JSON.stringify(lpIphone));
 const vendasT = [
   { id: 'a', mesa: '5', fechadaEm: '2026-12-17T23:10:00Z', total: 47, subtotal: 42.73, servico: 4.27, pagamentos: [{ forma: 'Débito', valor: 47 }] },
   { id: 'b', mesa: 'Balcão', balcao: true, fechadaEm: '2026-12-17T23:20:00Z', total: 84, subtotal: 84, servico: 0, pagamentos: [{ forma: 'Crédito', valor: 84 }] },
@@ -62,6 +65,24 @@ ps = L.pistasDoCaixa({ linhas: linhasDe({ Pix: 123.5 }), vendas: vendasT });
 cobra('sobra sem nada que case → só as pistas gerais (e nenhuma "forte")', ps.length > 0 && ps.every((x) => !x.forte) && ps.some((x) => x.tipo === 'venda-sem-comanda'), JSON.stringify(tipos(ps)));
 ps = L.pistasDoCaixa({ linhas: linhasDe({ Dinheiro: 130, Pix: 120 }), vendas: vendasT });
 cobra('tudo batendo → nenhuma pista', ps.length === 0, JSON.stringify(tipos(ps)));
+// A noite de 19/12: R$ 121,39 sobrando, e um pedaço estava no próprio caixa —
+// "Tirar dinheiro" de R$ 20, motivo "Trocado por pix".
+const troca1912 = [{ id: 'm1', tipo: 'sangria', valor: 20, motivo: 'Trocado por pix', em: '2026-12-20T01:29:00Z' }];
+const esp1912 = { Dinheiro: 228.79, Pix: 944.52, 'Crédito': 3902.7, 'Débito': 981.17 };
+ps = L.pistasDoCaixa({ linhas: linhasDe({ Dinheiro: 250, Pix: 978.97, 'Crédito': 3968.42, 'Débito': 981.18 }, esp1912), vendas: vendasT, saldoInicial: 20, movimentos: troca1912 });
+const pTroca = ps.find((x) => x.tipo === 'troca-por-dinheiro');
+cobra('19/12: "R$ 20,00 da sobra no Pix é a troca por dinheiro" vem em primeiro, com o resto (R$ 14,45)', ps[0] === pTroca && pTroca?.forte && /R\$ 20,00 da sobra no Pix/.test(limpa(pTroca.titulo)) && /sobra R\$ 14,45 no Pix/.test(limpa(pTroca.detalhe)) && pTroca.itens[0]?.hora === '22:29', JSON.stringify(ps.map((x) => [x.tipo, limpa(x.titulo)])));
+const pFicou = ps.find((x) => x.tipo === 'retirada-nao-saiu');
+cobra('19/12: gaveta +21,21 → "se os R$ 20 não saíram, sobra só R$ 1,21"', !!pFicou && /sobra só R\$ 1,21/.test(limpa(pFicou.detalhe)), JSON.stringify(ps.map((x) => [x.tipo, limpa(x.detalhe)])));
+ps = L.pistasDoCaixa({ linhas: linhasDe({ Pix: 140 }), vendas: vendasT, movimentos: troca1912 });
+cobra('Pix +20 com a troca de R$ 20 → "o Pix bate" e nenhuma outra pista no Pix', ps.length === 1 && ps[0].tipo === 'troca-por-dinheiro' && /o Pix bate/.test(ps[0].detalhe), JSON.stringify(ps.map((x) => [x.tipo, x.detalhe])));
+ps = L.pistasDoCaixa({ linhas: linhasDe({ Pix: 130 }), vendas: vendasT, movimentos: troca1912 });
+cobra('Pix +10 com troca de R$ 20 → não culpa a troca (é maior que a sobra)', !ps.some((x) => x.tipo === 'troca-por-dinheiro'), JSON.stringify(tipos(ps)));
+ps = L.pistasDoCaixa({ linhas: linhasDe({ Pix: 140 }), vendas: vendasT, movimentos: [{ tipo: 'sangria', valor: 20, motivo: 'Gelo' }] });
+cobra('retirada pro gelo não é troca', !ps.some((x) => x.tipo === 'troca-por-dinheiro'), JSON.stringify(tipos(ps)));
+ps = L.pistasDoCaixa({ linhas: linhasDe({ 'Débito': 97 }), vendas: vendasT, movimentos: [{ tipo: 'sangria', valor: 50, motivo: 'troca no cartão' }] });
+cobra('"troca no cartão" com Débito +50 → troca no Débito', ps[0]?.tipo === 'troca-por-dinheiro' && /Débito bate/.test(ps[0].detalhe), JSON.stringify(ps.map((x) => [x.tipo, x.titulo])));
+cobra('qual forma é a troca: PIX, Crédito, maquininha, gelo', L.formaDaTroca('PIX do cliente') === 'Pix' && L.formaDaTroca('passou no crédito') === 'Crédito' && L.formaDaTroca('maquininha') === 'cartão' && L.formaDaTroca('Gelo') === '' && L.formaDaTroca('pixar') === '', '');
 const pad = L.padraoDasDiferencas([
   { conferenciaFormas: [{ forma: 'Pix', dif: 20 }, { forma: 'Dinheiro', dif: 0 }] },
   { conferenciaFormas: [{ forma: 'Pix', dif: 35 }] },
@@ -162,7 +183,13 @@ r = await pedir(dona, '/api/caixa', { acao: 'previa', conferido: { Pix: '145' } 
 cobra('Pix +25 → a mesa 9 ainda aberta, que já pagou R$ 25', (r.j?.pistas || []).some((x) => x.tipo === 'parcial-em-aberto' && x.itens[0]?.rotulo === 'Mesa 9'), JSON.stringify((r.j?.pistas || []).map((x) => x.tipo)));
 r = await pedir(dona, '/api/caixa', { acao: 'previa', conferido: { Dinheiro: '20' } });
 cobra('gaveta −100 → faltou exatamente o fundo de troco', r.j?.pistas?.[0]?.tipo === 'fundo-de-troco', JSON.stringify((r.j?.pistas || []).map((x) => x.tipo)));
-const antes = JSON.stringify((await caixas()).find((c) => c.id === CXID));
+// "No conferir na maquininha tens que acrescentar a vírgula" — o iPhone só tem ponto.
+r = await pedir(dona, '/api/caixa', { acao: 'previa', conferido: { Dinheiro: '120.00', Pix: '167.00', 'Débito': '0', 'Crédito': '84.00' } });
+const lpPonto = Object.fromEntries((r.j?.linhas || []).map((l) => [l.forma, l.dif]));
+cobra('valor com ponto ("167.00") é lido como 167 — Pix +47, não +16.580', lpPonto.Dinheiro === 0 && lpPonto['Crédito'] === 0 && lpPonto.Pix === 47 && lpPonto['Débito'] === -47, JSON.stringify(lpPonto));
+r = await pedir(dona, '/api/caixa', { acao: 'previa', conferido: { Dinheiro: '140' } });
+cobra('gaveta +20 com a retirada de R$ 20 pro gelo → "pode não ter saído da gaveta"', (r.j?.pistas || []).some((x) => x.tipo === 'retirada-nao-saiu' && x.itens.some((i) => /gelo/.test(i.rotulo))), JSON.stringify((r.j?.pistas || []).map((x) => x.tipo)));
+const antes =JSON.stringify((await caixas()).find((c) => c.id === CXID));
 cobra('a prévia não grava nada no caixa', !/conferenciaFormas/.test(antes));
 
 console.log('\n### A EQUIPE FECHA ÀS CEGAS (o que o servidor manda)');
