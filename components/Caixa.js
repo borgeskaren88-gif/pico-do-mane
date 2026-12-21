@@ -6,7 +6,7 @@ import { padraoDasConferencias } from '../lib/fechamento';
 import { ContarNoFechamento, ResultadoConferencia, PadraoConferencias } from './ConferenciaFechamento';
 import { useNomeDoPapel } from './useNomeDoPapel';
 import { LinhaConferir, ContarCedulas, totalCedulas, TabelaConferencia, Pistas, Extrato, MovimentoGaveta, PadraoDiferencas } from './CaixaConferencia';
-import { padraoDasDiferencas } from '../lib/caixaConferencia';
+import { padraoDasDiferencas, rotuloMovimento } from '../lib/caixaConferencia';
 
 const METODOS = ['Dinheiro', 'Pix', 'Crédito', 'Débito'];
 const hora = (iso) => { if (!iso) return ''; const d = new Date(iso); return isNaN(d.getTime()) ? '' : d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); };
@@ -96,8 +96,8 @@ export default function Caixa({ papel = 'dona', receitas = null, onReceitas = nu
   // Puxa pro caixa as vendas de hoje que foram fechadas com o caixa fechado.
   const puxarSoltas = async () => { await acao({ acao: 'adotarSoltas' }); };
 
-  // Sangria / suprimento.
-  const registrarMov = async ({ tipo, valor, motivo }) => !!(await acao({ acao: 'movimento', tipo, valor, motivo }));
+  // Sangria / suprimento / troca por Pix ou cartão.
+  const registrarMov = async ({ tipo, valor, motivo, forma }) => !!(await acao({ acao: 'movimento', tipo, valor, motivo, forma }));
   const apagarMov = async (movId) => { await acao({ acao: 'apagarMovimento', movId }); };
 
   // Contando por nota, a soma vira o "quanto tem" da gaveta.
@@ -254,10 +254,15 @@ export default function Caixa({ papel = 'dona', receitas = null, onReceitas = nu
             {movimentos.map((m) => (
               <div key={m.id} data-mov={m.tipo} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '7px 0', borderTop: `1px solid ${C.line}`, fontSize: 14 }}>
                 <span style={{ color: C.muted, minWidth: 0 }}>
-                  {m.tipo === 'sangria' ? 'Tirou da gaveta' : 'Pôs troco'} · {m.motivo} <span style={{ color: C.faint, fontSize: 12 }}>{hora(m.em)}</span>
+                  {rotuloMovimento(m)} <span style={{ color: C.faint, fontSize: 12 }}>{hora(m.em)}</span>
                   {papelReal === 'dona' && <button onClick={() => apagarMov(m.id)} style={{ background: 'none', border: 'none', color: C.faint, cursor: 'pointer', fontSize: 12, padding: '0 0 0 6px' }}>apagar</button>}
                 </span>
-                <span style={{ fontWeight: 700, color: m.tipo === 'sangria' ? C.red : C.green, fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}>{m.tipo === 'sangria' ? '−' : '+'}{brl(m.valor)}</span>
+                {m.tipo === 'troca' ? (
+                  // A troca não muda o total: sai da gaveta e entra no Pix/cartão.
+                  <span style={{ fontWeight: 700, color: C.text, fontVariantNumeric: 'tabular-nums', flexShrink: 0, textAlign: 'right' }}>{brl(m.valor)}<span style={{ display: 'block', fontSize: 11.5, fontWeight: 600, color: C.faint }}>gaveta → {m.forma}</span></span>
+                ) : (
+                  <span style={{ fontWeight: 700, color: m.tipo === 'sangria' ? C.red : C.green, fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}>{m.tipo === 'sangria' ? '−' : '+'}{brl(m.valor)}</span>
+                )}
               </div>
             ))}
             {!cego && <div style={{ display: 'flex', justifyContent: 'space-between', padding: '9px 0', borderTop: `2px solid ${C.line}`, marginTop: 4 }}>
