@@ -7,7 +7,7 @@ import { diaOperacional, num } from '../../../lib/util';
 import { conferirFechamento, movimentoDoDia, ehContavel } from '../../../lib/fechamento';
 import {
   esperadoPorForma, compararFormas, limparConferido, pistasDoCaixa, extratoDoCaixa,
-  fiadosEmAberto, recebidosForaDoCaixa, diaBR, rotuloVenda, somaMovimentos,
+  fiadosEmAberto, recebidosForaDoCaixa, diaBR, rotuloVenda, somaMovimentos, FORMAS_TROCA,
 } from '../../../lib/caixaConferencia';
 
 export const dynamic = 'force-dynamic';
@@ -177,10 +177,12 @@ function resumo(caixa, entradas, fiadoRecebido) {
   // Recebido = comandas (sem o fiado gerado) + fiado recebido de verdade.
   const recebido = n2(entradas.Dinheiro + entradas.Pix + entradas['Crédito'] + entradas['Débito'] + fr.total);
   // Na gaveta entra o dinheiro das comandas + o fiado recebido em dinheiro,
-  // mais o troco que alguém pôs (suprimento), menos o que tirou (sangria).
+  // mais o troco que alguém pôs (suprimento), menos o que tirou (sangria) e
+  // o que foi trocado por Pix/cartão (a troca não muda o recebido: o dinheiro
+  // só mudou de forma).
   const esperado = esperadoPorForma(caixa, entradas, fr);
-  const { sangria, suprimento } = somaMovimentos(caixa.movimentos);
-  return { recebido, dinheiroFinal: esperado.Dinheiro, fiado: entradas.Fiado, esperado, sangria, suprimento };
+  const { sangria, suprimento, troca, trocaTotal } = somaMovimentos(caixa.movimentos);
+  return { recebido, dinheiroFinal: esperado.Dinheiro, fiado: entradas.Fiado, esperado, sangria, suprimento, troca, trocaTotal };
 }
 
 // Vendas de HOJE que ficaram sem caixa nenhum (fechadas com o caixa fechado).
@@ -371,15 +373,20 @@ export async function POST(request) {
     // SANGRIA E SUPRIMENTO: dinheiro que sai da gaveta (gelo, motoboy, vale)
     // ou troco que entra, fora das vendas. Fica no caixa com quem, quando e por
     // quê — e entra na conta do que tem que ter na gaveta.
+    // E A TROCA: o cliente manda Pix (ou passa o cartão) e leva em dinheiro.
+    // Sai da gaveta e entra no Pix — pra não virar sobra no Pix no fim da noite.
     if (acao === 'movimento') {
       if (!aberto) return NextResponse.json({ ok: false, erro: 'Abre o caixa primeiro.' }, { status: 400 });
-      const tipo = body?.tipo === 'suprimento' ? 'suprimento' : body?.tipo === 'sangria' ? 'sangria' : '';
+      const tipo = ['sangria', 'suprimento', 'troca'].includes(body?.tipo) ? body.tipo : '';
       if (!tipo) return NextResponse.json({ ok: false, erro: 'Tipo inválido.' }, { status: 400 });
+      const forma = tipo === 'troca' ? (FORMAS_TROCA.includes(body?.forma) ? body.forma : '') : null;
+      if (tipo === 'troca' && !forma) return NextResponse.json({ ok: false, erro: 'Diz por onde o cliente pagou a troca (Pix, crédito ou débito).' }, { status: 400 });
       const valor = n2(body?.valor);
       if (!(valor > 0) || valor > 100000) return NextResponse.json({ ok: false, erro: 'Informe o valor.' }, { status: 400 });
       const motivo = String(body?.motivo || '').replace(/\s+/g, ' ').trim().slice(0, 60);
-      if (!motivo) return NextResponse.json({ ok: false, erro: tipo === 'sangria' ? 'Diz pra que foi o dinheiro (ex.: gelo, motoboy).' : 'Diz de onde veio o troco.' }, { status: 400 });
-      const mov = { id: uid(), tipo, valor, motivo, em: new Date().toISOString(), por: p };
+      // Na troca o motivo é opcional: o que ela é já está dito.
+      if (!motivo && tipo !== 'troca') return NextResponse.json({ ok: false, erro: tipo === 'sangria' ? 'Diz pra que foi o dinheiro (ex.: gelo, motoboy).' : 'Diz de onde veio o troco.' }, { status: 400 });
+      const mov = { id: uid(), tipo, valor, motivo, ...(forma ? { forma } : {}), em: new Date().toISOString(), por: p };
       const atualizado = { ...aberto, movimentos: [...arr(aberto.movimentos), mov] };
       const { error } = await sb.from('pdm_dados').upsert({ chave: CX + aberto.id, valor: atualizado, atualizado_em: new Date().toISOString() }, { onConflict: 'chave' });
       if (error) throw error;
@@ -452,6 +459,7 @@ export async function POST(request) {
         entradas, fiadoRecebido, recebido: r.recebido, dinheiroFinal: r.dinheiroFinal, fiado: r.fiado, servico,
         qtdVendas, contado, diferenca: contado != null ? n2(contado - r.dinheiroFinal) : null,
         sangria: r.sangria, suprimento: r.suprimento,
+        ...(r.trocaTotal > 0 ? { troca: r.troca, trocaTotal: r.trocaTotal } : {}),
         conferidoFormas: conf.conferido, conferenciaFormas: conf.linhas, pistasCaixa: conf.pistas,
         ...(cedulas && Object.keys(cedulas).length ? { cedulas } : {}),
         ...(!confere ? { aCegas: true } : {}),

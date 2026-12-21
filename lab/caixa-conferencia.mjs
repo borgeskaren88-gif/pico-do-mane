@@ -82,6 +82,19 @@ ps = L.pistasDoCaixa({ linhas: linhasDe({ Pix: 140 }), vendas: vendasT, moviment
 cobra('retirada pro gelo não é troca', !ps.some((x) => x.tipo === 'troca-por-dinheiro'), JSON.stringify(tipos(ps)));
 ps = L.pistasDoCaixa({ linhas: linhasDe({ 'Débito': 97 }), vendas: vendasT, movimentos: [{ tipo: 'sangria', valor: 50, motivo: 'troca no cartão' }] });
 cobra('"troca no cartão" com Débito +50 → troca no Débito', ps[0]?.tipo === 'troca-por-dinheiro' && /Débito bate/.test(ps[0].detalhe), JSON.stringify(ps.map((x) => [x.tipo, x.titulo])));
+// O BOTÃO DE TROCA: registrada como troca, ela sai da gaveta e entra no Pix.
+const trocaPix = { id: 't1', tipo: 'troca', forma: 'Pix', valor: 20, motivo: '', em: '2026-12-20T01:29:00Z' };
+const espT = L.esperadoPorForma({ saldoInicial: 100, movimentos: [trocaPix] }, { Dinheiro: 50, Pix: 10, 'Crédito': 0, 'Débito': 0 }, {});
+cobra('troca de R$ 20 por Pix: a gaveta espera 130 (100+50−20) e o Pix 30 (10+20)', espT.Dinheiro === 130 && espT.Pix === 30 && espT['Crédito'] === 0, JSON.stringify(espT));
+const extT = L.extratoDoCaixa({ id: 'x', saldoInicial: 100, abertoEm: '2026-12-19T22:00:00Z', movimentos: [trocaPix] }, [], []);
+const linT = extT.find((l) => l.tipo === 'troca');
+cobra('no extrato a troca é uma linha só: −R$ 20 no Dinheiro e +R$ 20 no Pix', linT?.rotulo === 'Troca: dinheiro por Pix' && JSON.stringify(linT.formas) === JSON.stringify([{ forma: 'Dinheiro', valor: -20 }, { forma: 'Pix', valor: 20 }]), JSON.stringify(linT));
+ps = L.pistasDoCaixa({ linhas: linhasDe({ Pix: 120 }, { Dinheiro: 130, Pix: 140, 'Crédito': 84, 'Débito': 47 }), vendas: vendasT, movimentos: [trocaPix] });
+cobra('Pix −20 com troca de R$ 20 registrada → "confere se o Pix da troca caiu"', ps[0]?.tipo === 'troca-nao-caiu' && /Pix da troca caiu/.test(ps[0].detalhe), JSON.stringify(tipos(ps)));
+ps = L.pistasDoCaixa({ linhas: linhasDe({ Dinheiro: 150 }), vendas: vendasT, movimentos: [trocaPix] });
+cobra('gaveta +20 com a troca registrada → "pode não ter saído", citando a troca', ps.some((x) => x.tipo === 'retirada-nao-saiu' && x.itens[0]?.rotulo === 'Troca: dinheiro por Pix'), JSON.stringify(ps.map((x) => [x.tipo, x.itens.map((i) => i.rotulo)])));
+ps = L.pistasDoCaixa({ linhas: linhasDe({ Pix: 140 }), vendas: vendasT, movimentos: [trocaPix] });
+cobra('a troca registrada não vira pista de "troca por dinheiro" (já está na conta)', !ps.some((x) => x.tipo === 'troca-por-dinheiro'), JSON.stringify(tipos(ps)));
 cobra('qual forma é a troca: PIX, Crédito, maquininha, gelo', L.formaDaTroca('PIX do cliente') === 'Pix' && L.formaDaTroca('passou no crédito') === 'Crédito' && L.formaDaTroca('maquininha') === 'cartão' && L.formaDaTroca('Gelo') === '' && L.formaDaTroca('pixar') === '', '');
 const pad = L.padraoDasDiferencas([
   { conferenciaFormas: [{ forma: 'Pix', dif: 20 }, { forma: 'Dinheiro', dif: 0 }] },
@@ -407,6 +420,47 @@ await dona.waitForTimeout(500);
 const td = limpa(await dona.locator('body').innerText());
 const difs3 = await dona.locator('[data-hist-dif]').evaluateAll((els) => els.map((e) => e.innerText.replace(/[\u00a0\u202f]/g, ' ')));
 cobra('a dona vê no histórico: fechou às cegas o Atendimento, gaveta −5 e Pix +15', /fechou às cegas: Atendimento/.test(td) && difs3.includes('Dinheiro −R$ 5,00') && difs3.includes('Pix +R$ 15,00'), JSON.stringify(difs3.slice(0, 4)));
+
+console.log('\n### O BOTÃO DE TROCA (dinheiro por Pix/cartão)');
+// "Cria o botão de troca": o cliente manda Pix e leva em dinheiro.
+const ab4 = await pedir(dona, '/api/caixa', { acao: 'abrir', saldoInicial: '100' });
+const CX4 = ab4.j?.caixa?.id;
+await gravarLinhas([venda('y1', { caixaId: CX4, mesa: '3', fechadaEm: haMin(15), total: 50, subtotal: 50, servico: 0, pagamento: 'Dinheiro', pagamentos: [{ forma: 'Dinheiro', valor: 50 }] })]);
+r = await pedir(dona, '/api/caixa', { acao: 'movimento', tipo: 'troca', valor: '20' });
+cobra('troca sem dizer Pix/crédito/débito é recusada', r.status === 400 && /Pix, crédito ou débito/.test(r.j?.erro || ''), JSON.stringify(r.j));
+await dona.reload({ waitUntil: 'domcontentloaded' });
+await dona.waitForTimeout(3500);
+await tocar(dona, 'Central de Operações');
+await dona.waitForTimeout(1200);
+await tocar(dona, 'Caixa');
+await dona.waitForTimeout(2000);
+cobra('tem o botão "⇄ Troca por Pix/cartão" do lado de tirar e pôr', (await dona.locator('[data-mov-botao="troca"]').count()) === 1 && (await dona.locator('[data-mov-botao="sangria"]').count()) === 1);
+largura = await dona.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
+cobra('os três botões cabem no celular', largura[0] <= largura[1], largura.join(' > '));
+await dona.locator('[data-mov-botao="troca"] button').click();
+await dona.waitForTimeout(300);
+cobra('o formulário explica a troca e já vem com Pix marcado', /O cliente paga no Pix/.test(limpa(await dona.locator('[data-mov-form="troca"]').innerText())) && (await dona.locator('[data-troca-opcao="Pix"][aria-pressed="true"]').count()) === 1);
+await digitar(dona, '[data-mov-form="troca"] input[inputmode="decimal"]', '20.00');
+await tocar(dona, 'Registrar');
+await dona.waitForTimeout(1800);
+let g4 = await pedir(dona, '/api/caixa');
+cobra('registrou sem motivo (é opcional): a gaveta espera 130 (100+50−20) e o Pix 20', g4.j?.esperado?.Dinheiro === 130 && g4.j?.esperado?.Pix === 20 && g4.j?.dinheiroFinal === 130, JSON.stringify(g4.j?.esperado));
+cobra('… e o recebido não muda (troca não é venda)', g4.j?.recebido === 50, String(g4.j?.recebido));
+t = limpa(await dona.locator('body').innerText());
+cobra('na tela: "Troca: dinheiro por Pix", R$ 20,00, "gaveta → Pix"', (await dona.locator('[data-mov="troca"]').count()) === 1 && /Troca: dinheiro por Pix/.test(t) && /gaveta → Pix/.test(limpa(await dona.locator('[data-mov="troca"]').innerText())), limpa(await dona.locator('[data-mov="troca"]').innerText().catch(() => '')));
+cobra('… e a gaveta caiu pra R$ 130,00', /Dinheiro na gaveta \(saldo final\) R\$ 130,00/.test(t), (t.match(/saldo final\) [^ ]+ [^ ]+/) || [''])[0]);
+const ex4 = (g4.j?.extrato || []).find((l) => l.tipo === 'troca');
+cobra('no extrato: −R$ 20 no Dinheiro e +R$ 20 no Pix', ex4 && ex4.formas.length === 2 && ex4.formas[0].valor === -20 && ex4.formas[1].forma === 'Pix' && ex4.formas[1].valor === 20, JSON.stringify(ex4));
+r = await pedir(dona, '/api/caixa', { acao: 'previa', conferido: { Dinheiro: '130', Pix: '20' } });
+cobra('conferindo: gaveta 130 e Pix 20 batem, sem pista nenhuma', (r.j?.linhas || []).filter((l) => l.dif != null).every((l) => l.dif === 0) && (r.j?.pistas || []).length === 0, JSON.stringify(r.j?.linhas));
+r = await pedir(gar, '/api/caixa', { acao: 'movimento', tipo: 'troca', forma: 'Débito', valor: '10', motivo: 'mesa 4' });
+cobra('o atendimento também registra troca (no débito)', r.status === 200 && r.j?.movimento?.forma === 'Débito');
+g4 = await pedir(gar, '/api/caixa');
+cobra('… e às cegas continua sem ver o esperado', g4.j?.cego === true && g4.j?.esperado == null && g4.j?.dinheiroFinal == null && (g4.j?.aberto?.movimentos || []).length === 2, JSON.stringify(Object.keys(g4.j || {})));
+r = await pedir(gar, '/api/caixa', { acao: 'apagarMovimento', movId: r.j?.movimento?.id });
+cobra('… mas não apaga a troca', r.status === 403);
+r = await pedir(dona, '/api/caixa', { acao: 'fechar', id: CX4, conferido: { Dinheiro: '120', Pix: '20', 'Débito': '10' } });
+cobra('fechou: gaveta 120 (130−10), Pix 20 e Débito 10 batem', r.status === 200 && (r.j?.caixa?.conferenciaFormas || []).filter((l) => l.dif != null).every((l) => l.dif === 0) && r.j?.caixa?.trocaTotal === 30, JSON.stringify(r.j?.caixa?.conferenciaFormas));
 
 await b.close();
 console.log(ruim ? `\n${ruim} RUIM` : '\nTUDO OK');
