@@ -5,7 +5,7 @@ import { brl, num, fmtDate, limparNome, todayISO, diaOperacional, CATEGORIAS_PRO
 import { analisarAbastecimento } from '../lib/abastecimento';
 import PainelAbastecimento from './PainelAbastecimento';
 import EstoqueCartoes from './EstoqueCartoes';
-import { UNIDADES, UNIDADES_CONTEUDO, MOTIVOS_SAIDA, custoPelasCompras, igualNome, diasParaVencer, nivelValidade, textoValidade, itensVencendo, gruposDuplicados, fatorEntre, leituraDeReposicao, curvaABC, ordenarLotes, coberturaEmDias, insumosComUnidadeSolta, conteudoContradiz, comprasComCustoEstranho, conversaoDaReceita, ehPorcionado, linhaDe, salvaDe } from '../lib/estoque';
+import { UNIDADES, UNIDADES_CONTEUDO, MOTIVOS_SAIDA, custoPelasCompras, igualNome, diasParaVencer, nivelValidade, textoValidade, itensVencendo, gruposDuplicados, fatorEntre, leituraDeReposicao, curvaABC, ordenarLotes, coberturaEmDias, insumosComUnidadeSolta, conteudoContradiz, comprasComCustoEstranho, conversaoDaReceita, ehPorcionado, linhaDe, salvaDe, pratosQueUsam } from '../lib/estoque';
 import { painelDasPorcoes, consumoPorSaco, porcoesSemFicha, fichasComPacoteESaco, sacosAMais } from '../lib/porcoes';
 import { prazoDeEntregaDoProduto } from '../lib/cotacao';
 import EntradaPorVoz from './EntradaPorVoz';
@@ -438,7 +438,19 @@ export default function Estoque({ itens = [], carregado = true, onAcao, compras 
     }
   };
   const cancelar = () => { setNovo(itemVazio()); setEditId(null); setAvisoSalvar(''); };
-  const excluir = async (id) => { if (!window.confirm('Excluir este item do estoque?')) return; if (id === editId) cancelar(); await onAcao({ acao: 'del', id }); };
+  // Apagar um item que está em alguma ficha deixa a receita apontando pro nada:
+  // a venda para de baixar aquele ingrediente e o custo do prato fica menor do
+  // que é. Aconteceu com o gelo, e ninguém ficou sabendo — então agora avisa.
+  const excluir = async (id) => {
+    const usam = pratosQueUsam(fichas, cardapio, id);
+    const nome = limparNome((itens.find((x) => x.id === id) || {}).nome) || 'este item';
+    const pergunta = usam.length
+      ? `${nome} está na ficha de ${usam.length === 1 ? '1 produto' : `${usam.length} produtos`}:\n\n${usam.slice(0, 8).join('\n')}${usam.length > 8 ? `\n… e mais ${usam.length - 8}` : ''}\n\nSe apagar, esses produtos param de baixar esse ingrediente e o custo deles fica errado, até tu escolher outro no lugar (em Fichas Técnicas).\n\nApagar mesmo assim?`
+      : `Excluir ${nome} do estoque?`;
+    if (!window.confirm(pergunta)) return;
+    if (id === editId) cancelar();
+    await onAcao({ acao: 'del', id });
+  };
   // "Desfazer": reverte o movimento no saldo (o que saiu volta; o que entrou
   // sai) E tira a linha. É o que usar quando o lançamento foi errado.
   const desfazerMov = async (itemId, movId) => {

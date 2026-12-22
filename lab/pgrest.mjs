@@ -11,6 +11,8 @@ const PORTA = Number(process.env.LAB_PORT || 54321);
 const dados = new Map();
 const saida = {};   // por consulta: quantas vezes e quantos bytes
 let escritas = 0;
+let falha = { trecho: '', metodo: 'GET', vezes: 0 };
+const TETO = Number(process.env.LAB_TETO || 1000); // o "Max rows" padrão do Supabase
 
 if (process.env.LAB_SEED && fs.existsSync(process.env.LAB_SEED)) {
   for (const [k, v] of Object.entries(JSON.parse(fs.readFileSync(process.env.LAB_SEED, 'utf8')))) dados.set(k, v);
@@ -112,6 +114,19 @@ http.createServer(async (req, res) => {
     res.writeHead(404); return res.end('[]');
   }
 
+  // O BANCO ENGASGADO, de propósito: as próximas leituras (ou gravações) cuja
+  // chave contém `trecho` voltam com erro 500, `vezes` vezes.
+  if (u.pathname === '/__lab/falhar') {
+    const b = JSON.parse((await corpo(req)) || '{}');
+    falha = { trecho: String(b.trecho || ''), metodo: b.metodo || 'GET', vezes: Number(b.vezes) || 0 };
+    return responder({ ok: true });
+  }
+  if (falha.vezes > 0 && u.pathname.startsWith('/rest/') && req.method === falha.metodo && (u.searchParams.get('chave') || '').includes(falha.trecho)) {
+    falha.vezes -= 1;
+    res.writeHead(500, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({ code: '57014', message: 'canceling statement due to statement timeout' }));
+  }
+
   if (u.pathname === '/__lab/arquivos') return responder([...arquivos.keys()]);
   if (u.pathname === '/__lab/escritas') return responder({ escritas });
   if (u.pathname === '/__lab/saida') return responder(saida);
@@ -121,7 +136,14 @@ http.createServer(async (req, res) => {
 
   if (req.method === 'GET') {
     const passa = filtrar(u.searchParams);
-    const linhas = [...dados.entries()].filter(([ch]) => passa(ch)).map(([chave, valor]) => ({ chave, valor }));
+    let linhas = [...dados.entries()].filter(([ch]) => passa(ch)).map(([chave, valor]) => ({ chave, valor }));
+    if ((u.searchParams.get('order') || '').startsWith('chave')) linhas.sort((a, b) => (a.chave < b.chave ? -1 : a.chave > b.chave ? 1 : 0));
+    // O TETO DE 1.000 LINHAS, igual ao Supabase de verdade: ele corta e não
+    // avisa. Sem isto aqui, o laboratório entregava tudo e o defeito só
+    // apareceria no bar, no dia da venda de número 1.001.
+    const de = Math.max(0, Number(u.searchParams.get('offset')) || 0);
+    const pedido = u.searchParams.has('limit') ? Number(u.searchParams.get('limit')) : Infinity;
+    linhas = linhas.slice(de, de + Math.min(pedido, TETO));
     return responder(linhas, rotulo);
   }
 

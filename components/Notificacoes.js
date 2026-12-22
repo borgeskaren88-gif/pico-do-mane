@@ -1,6 +1,7 @@
 'use client';
 import React, { useState, useEffect, useCallback } from 'react';
 import { C, Card, Btn, Field, NumInput, PageTitle, SecTitle } from './ui';
+import { num, paraCampo } from '../lib/util';
 import { pushSuportado, ehIOS, estaInstalado, statusPush, ativarPush, desativarPush, testarPush } from '../lib/pushClient';
 
 // `papel` muda o que aparece: a dona escolhe quais avisos quer receber; o
@@ -18,6 +19,9 @@ export default function Notificacoes({ papel = 'dona' }) {
   // depender da notificação (que o celular corta na segunda linha).
   const [resumoTxt, setResumoTxt] = useState(null);
   const [avisos, setAvisos] = useState(null); // o que ela quer receber na hora
+  // O texto do campo de valor, do jeito que está sendo digitado ("50," no meio
+  // de "50,50"). Virando número a cada tecla, a vírgula sumia e dava 5050.
+  const [valorTxt, setValorTxt] = useState(null);
 
   const conferir = useCallback(async () => {
     setIos(ehIOS());
@@ -184,7 +188,7 @@ export default function Notificacoes({ papel = 'dona' }) {
           ))}
           <div style={{ borderTop: `1px solid ${C.hair}`, paddingTop: 12, marginTop: 4 }}>
             <Field label="Avisar também comandas a partir de (R$) — 0 desliga">
-              <NumInput value={String(avisos.comandaValor ?? '')} onChange={(v) => mudarAviso({ comandaValor: Number(String(v).replace(',', '.')) || 0 })} />
+              <NumInput value={valorTxt ?? paraCampo(avisos.comandaValor)} onChange={(v) => { setValorTxt(v); mudarAviso({ comandaValor: num(v) }); }} />
             </Field>
             <div style={{ fontSize: 12, color: C.faint, lineHeight: 1.45, marginTop: -6 }}>
               Numa noite cheia, avisar toda comanda vira chuva de notificação. Assim só chegam as grandes.
