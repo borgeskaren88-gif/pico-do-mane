@@ -2,6 +2,7 @@
 import React, { useEffect, useMemo, useState, useCallback } from 'react';
 import { C, Card, Btn, Empty, PageTitle, SecTitle, Resumo } from './ui';
 import { brl, num } from '../lib/util';
+import { lerContasFixas } from '../lib/contasFixas';
 import {
   paramsValidos, taxaDeFixos, linhasDePrecificacao, resumoDaPrecificacao, resultadoPorCategoria,
   maisLucram, pioresMargens, simularPrecos, precoParaCardapio,
@@ -29,7 +30,7 @@ const Selo = ({ s }) => (
   <span data-situacao={s} style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: '.04em', textTransform: 'uppercase', color: corDe(s), border: `1px solid ${corDe(s)}`, borderRadius: 999, padding: '2px 8px', whiteSpace: 'nowrap' }}>{s}</span>
 );
 
-export default function Precificacao({ cardapio = [], fichas = [], estoque = [], compras = [], vendas = [], onCardapio, onAcaoEstoque }) {
+export default function Precificacao({ cardapio = [], fichas = [], estoque = [], compras = [], vendas = [], onCardapio, onAcaoEstoque, contasFixas = null }) {
   const [aba, setAba] = useState('painel'); // painel | itens | parametros | insumos
   const [params, setParams] = useState(() => paramsValidos(null));
   const [carregado, setCarregado] = useState(false);
@@ -39,6 +40,7 @@ export default function Precificacao({ cardapio = [], fichas = [], estoque = [],
   const [aviso, setAviso] = useState('');
   const [rascunho, setRascunho] = useState(null); // parâmetros em edição (textos)
   const [custos, setCustos] = useState({});       // insumo.id -> texto digitado
+  const proLaboreFixo = useMemo(() => lerContasFixas(contasFixas).lista.filter((f) => f.categoria === 'Pró-labore (sócios)').reduce((t, f) => t + f.valor, 0), [contasFixas]);
 
   const carregarParams = useCallback(async () => {
     try {
@@ -295,6 +297,15 @@ export default function Precificacao({ cardapio = [], fichas = [], estoque = [],
                     </label>
                   ))}
                 </div>
+                {/* O PRÓ-LABORE MORA EM DOIS LUGARES: nas contas fixas (quanto cada
+                    sócio tira) e aqui (quanto o preço tem que pagar). Se os dois
+                    discordam, a tela avisa em vez de calcular preço com o velho. */}
+                {proLaboreFixo > 0 && Math.abs(proLaboreFixo - num(rascunho.proLabore)) > 0.5 && (
+                  <div data-prolabore-diferente style={{ fontSize: 12.5, color: C.amber, marginTop: 10, lineHeight: 1.5 }}>
+                    Nas Contas fixas o pró-labore soma {brl(proLaboreFixo)} por mês.{' '}
+                    <button type="button" onClick={() => setRascunho((r) => ({ ...r, proLabore: String(proLaboreFixo).replace('.', ',') }))} style={{ background: 'none', border: 'none', color: C.accent, fontWeight: 800, fontSize: 12.5, cursor: 'pointer', padding: 0, textDecoration: 'underline' }}>Usar esse valor</button>
+                  </div>
+                )}
                 <div data-rateio style={{ fontSize: 12.5, color: C.muted, marginTop: 10, lineHeight: 1.5 }}>
                   Fixos + pró-labore = <b style={{ color: C.text }}>{pct(((num(rascunho.fixas) + num(rascunho.proLabore)) / Math.max(1, num(rascunho.faturamento))))}</b> do preço de cada item. Esse é o pedaço do preço que paga as contas da casa antes de sobrar lucro.
                 </div>

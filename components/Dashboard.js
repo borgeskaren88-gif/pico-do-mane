@@ -9,6 +9,7 @@ import { lerNegocio } from '../lib/negocio';
 import { lerModulos, darciDisponivel } from '../lib/modulos';
 import { metaDoMes } from '../lib/meta';
 import { ajustarDespesas } from '../lib/despesaDaCompra';
+import { semFixas, contasQueFaltam, anotarPuladas } from '../lib/contasFixas';
 import SEED_DATA from '../data/seed.json';
 
 import Brain from './Brain';
@@ -222,6 +223,8 @@ export default function Dashboard() {
   // Aviso do teto do MEI: { ativo, teto }. Vem ligado por padrão — o sistema é
   // feito pra microempreendedor, e quem não for desliga no próprio card.
   const [mei, setMei] = useState(null);
+  // As contas que voltam todo mês: { lista, puladas, ignoradas } (lib/contasFixas).
+  const [contasFixas, setContasFixas] = useState(null);
   // Ajudante da fritadeira: { oleoId, litros, dias, pratos:[], porDiaManual }.
   const [fritadeira, setFritadeira] = useState(null);
   const [clientes, setClientes] = useState([]);
@@ -239,6 +242,14 @@ export default function Dashboard() {
   //
   // Aqui em cima ela vale pro setor inteiro: qualquer aba do Abastecimento
   // mostra que tem nota pendurada, e o aviso so sai quando o problema sai.
+  // CONTA FIXA NÃO É COMPRA. O salário mora na mesma lista dos boletos pra ser
+  // pago do mesmo jeito, mas quem analisa compra não pode ver ele como produto.
+  // A tela de Compras devolve a lista inteira ao salvar, então as fixas voltam
+  // pra dentro na saída — senão, editar uma compra apagaria o aluguel.
+  const comprasMerc = useMemo(() => semFixas(compras), [compras]);
+  const soAsFixas = () => compras.filter((c) => c && c.fixaId);
+  const comFixas = (v) => [...v, ...soAsFixas()];
+
   const comprasSemSaldo = useMemo(() => comprasPendentesDeEstoque(compras, estoque), [compras, estoque]);
 
   // Carrinho montado pela fala, a caminho da tela de Compras. Fica aqui porque
@@ -326,6 +337,7 @@ export default function Dashboard() {
       setCardapioCategorias(Array.isArray(salvo && salvo.cardapioCategorias) ? salvo.cardapioCategorias : null);
       setPrecoBase((salvo && salvo.precoBase) || null);
       setMei((salvo && salvo.mei) || null);
+      setContasFixas((salvo && salvo.contasFixas) || null);
       setFritadeira((salvo && salvo.fritadeira) || null);
       setClientes(arr(salvo && salvo.clientes));
       // Grava SÓ em dois casos seguros: (1) primeira vez de verdade (servidor
@@ -336,6 +348,15 @@ export default function Dashboard() {
         await apiSalvar({ ...SEED_DATA });
       } else if (mudou) {
         await apiSalvar({ ...salvo, ...limpos });
+      }
+      // Virou o mês e o despertador ainda não passou: cria as contas fixas agora.
+      // Quem grava é o servidor, em cima do que está no banco naquele instante.
+      if (!primeiraVez && contasQueFaltam(salvo.contasFixas, limpos.compras).length) {
+        try {
+          const rf = await fetch('/api/contas-fixas', { method: 'POST' });
+          const jf = await rf.json();
+          if (jf.ok && Array.isArray(jf.compras)) setCompras(jf.compras);
+        } catch { /* sem internet: na próxima abertura ele cria */ }
       }
       setLoaded(true);
     })();
@@ -459,7 +480,21 @@ export default function Dashboard() {
     diario: (v) => { setDiario(v); salvarTudo({ diario: v }); },
     receitas: (v) => { setReceitas(v); salvarTudo({ receitas: v }); },
     despesas: (v) => { setDespesas(v); salvarTudo({ despesas: v }); },
-    compras: (v) => { setCompras(v); salvarTudo({ compras: v }); syncGoogle(); },
+    compras: (v) => {
+      // Excluiu a conta fixa deste mês? Fica anotado, senão ela nasceria de novo.
+      const cfg = anotarPuladas(contasFixas, compras, v);
+      setCompras(v);
+      if (cfg !== contasFixas) setContasFixas(cfg);
+      salvarTudo(cfg !== contasFixas ? { compras: v, contasFixas: cfg } : { compras: v });
+      syncGoogle();
+    },
+    // A lista das contas fixas e, no mesmo salvamento, as deste mês que faltam.
+    contasFixas: (cfg, base = compras) => {
+      const lista = [...contasQueFaltam(cfg, base), ...base];
+      setContasFixas(cfg); setCompras(lista);
+      salvarTudo({ contasFixas: cfg, compras: lista });
+      syncGoogle();
+    },
     cotacoes: (v) => { setCotacoes(v); salvarTudo({ cotacoes: v }); },
     garrafas: (v) => { setGarrafas(v); salvarTudo({ garrafas: v }); },
     tarefas: (v) => { setTarefas(v); salvarTudo({ tarefas: v }); syncGoogle(); },
@@ -496,12 +531,27 @@ export default function Dashboard() {
 
     if (op.pagarIds && op.pagarIds.length) {
       const ids = new Set(op.pagarIds);
-      nc = nc.map((x) => (ids.has(x.id) ? { ...x, pago: 'Sim', dataPagamento: op.hoje, despesaId: op.despId, jurosDespesaId: op.jurosId || '' } : x));
+      // `valores`: a conta fixa é paga pelo que saiu de verdade (a internet veio
+      // mais barata, o salário saiu em pedaços), não pelo que estava previsto.
+      nc = nc.map((x) => (ids.has(x.id) ? {
+        ...x, pago: 'Sim', dataPagamento: op.hoje, despesaId: op.despId, jurosDespesaId: op.jurosId || '',
+        ...(op.valores && op.valores[x.id] ? { valorUnit: op.valores[x.id], valorPrevisto: x.valorUnit } : {}),
+        ...(op.despesaManual ? { despesaManual: true } : {}),
+      } : x));
       mexeuCompras = true;
     }
+    // O resto de uma conta paga em pedaço, em aberto.
+    if (Array.isArray(op.comprasNovas) && op.comprasNovas.length) { nc = [...op.comprasNovas, ...nc]; mexeuCompras = true; }
     if (op.estornarIds && op.estornarIds.length) {
       const ids = new Set(op.estornarIds);
-      nc = nc.map((x) => (ids.has(x.id) ? { ...x, pago: 'Não', dataPagamento: '', despesaId: '', jurosDespesaId: '' } : x));
+      // Conta fixa paga em pedaço: desfazer junta de novo. O resto que nasceu dela
+      // some e ela volta inteira. Se o resto já foi pago, cada um fica com o seu.
+      const restoPago = new Set(nc.filter((x) => x && x.restoDe && x.pago === 'Sim').map((x) => x.restoDe));
+      nc = nc.filter((x) => !(x && x.restoDe && ids.has(x.restoDe) && x.pago !== 'Sim'))
+        .map((x) => (ids.has(x.id) ? {
+          ...x, pago: 'Não', dataPagamento: '', despesaId: '', jurosDespesaId: '', despesaManual: false,
+          ...(x.valorPrevisto && !restoPago.has(x.id) ? { valorUnit: x.valorPrevisto, valorPrevisto: '' } : {}),
+        } : x));
       mexeuCompras = true;
     }
     // A LINHA DE COMPRA EDITADA NA MÃO, vinda da tela de Compras.
@@ -1088,9 +1138,9 @@ export default function Dashboard() {
             {subFinancas === 'receitas' && <Lancamentos tipo="receita" dados={receitas} onChange={upd.receitas} />}
             {subFinancas === 'despesas' && <Lancamentos tipo="despesa" dados={despesas} onChange={upd.despesas} />}
             {subFinancas === 'saldo' && <SaldoDoBar receitas={receitas} despesas={despesas} conferencias={conferenciasCaixa} onConferencias={upd.conferenciasCaixa} onReceitas={upd.receitas} onDespesas={upd.despesas} />}
-            {subFinancas === 'pagar' && <ContasPagar dados={compras} onChange={upd.compras} despesas={despesas} onPagamento={aplicarPagamento} />}
+            {subFinancas === 'pagar' && <ContasPagar dados={compras} onChange={upd.compras} despesas={despesas} onPagamento={aplicarPagamento} contasFixas={contasFixas} onContasFixas={upd.contasFixas} />}
             {subFinancas === 'raiox' && <RaioX receitas={receitas} despesas={despesas} cardapio={cardapio} fichas={fichas} estoque={estoque} vendas={vendas} compras={compras} />}
-            {subFinancas === 'relatorios' && <><TetoMEI receitas={receitas} config={mei} onConfig={upd.mei} /><Relatorios diario={diario} receitas={receitas} despesas={despesas} mes={mes} setMes={setMes} vendas={vendas} compras={compras} estoque={estoque} fichas={fichas} cardapio={cardapio} negocio={(negocio && negocio.nome) || ''} /></>}
+            {subFinancas === 'relatorios' && <><TetoMEI receitas={receitas} config={mei} onConfig={upd.mei} /><Relatorios diario={diario} receitas={receitas} despesas={despesas} mes={mes} setMes={setMes} vendas={vendas} compras={compras} contasFixas={contasFixas} estoque={estoque} fichas={fichas} cardapio={cardapio} negocio={(negocio && negocio.nome) || ''} /></>}
           </>
         )}
         {tab === 'abastecimento' && (
@@ -1126,14 +1176,14 @@ export default function Dashboard() {
                     (pílulas, não bloco cheio) e quebra linha em vez de rolar:
                     no celular a última ficava cortada no meio. */}
                 <Abas nivel={2} itens={[['itens', 'Estoque'], ['fichas', 'Fichas técnicas'], ['arquivos', 'Fichas em PDF'], ['conferencia', 'Conferência'], ['cortesia', 'Saiu sem vender']]} valor={subEstoque} onEscolher={setSubEstoque} />
-                {subEstoque === 'itens' && <Estoque itens={estoque} carregado={estCarregado} onAcao={estoqueAcao} compras={compras} cotacoes={cotacoes} fichas={fichas} cardapio={cardapio} duplicadosIgnorados={dupIgnorados} onRepor={reporLista} onLevarPraCompras={levarPraCompras} naLista={new Set(listaCompras.filter((i) => !i.comprado).map((i) => (i.nome || '').trim().toLowerCase()))} pendentesNaLista={listaCompras.filter((i) => !i.comprado).length} onVerLista={() => { setSubAbast('lista'); if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'auto' }); }} />}
-                {subEstoque === 'fichas' && <FichasTecnicas cardapio={cardapio} estoque={estoque} fichas={fichas} vendas={vendas} compras={compras} fritadeira={fritadeira} onFritadeira={upd.fritadeira} onAcao={estoqueAcao} />}
+                {subEstoque === 'itens' && <Estoque itens={estoque} carregado={estCarregado} onAcao={estoqueAcao} compras={comprasMerc} cotacoes={cotacoes} fichas={fichas} cardapio={cardapio} duplicadosIgnorados={dupIgnorados} onRepor={reporLista} onLevarPraCompras={levarPraCompras} naLista={new Set(listaCompras.filter((i) => !i.comprado).map((i) => (i.nome || '').trim().toLowerCase()))} pendentesNaLista={listaCompras.filter((i) => !i.comprado).length} onVerLista={() => { setSubAbast('lista'); if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'auto' }); }} />}
+                {subEstoque === 'fichas' && <FichasTecnicas cardapio={cardapio} estoque={estoque} fichas={fichas} vendas={vendas} compras={comprasMerc} fritadeira={fritadeira} onFritadeira={upd.fritadeira} onAcao={estoqueAcao} />}
                 {subEstoque === 'arquivos' && <FichasArquivo />}
                 {subEstoque === 'conferencia' && (<>
                   {/* A conferência que não pede contagem nenhuma vem antes da
                       que pede: se a mercadoria comprada já não bate com as
                       vendas, contar prateleira não vai resolver. */}
-                  <ConferirVendas compras={compras} vendas={vendas} fichas={fichas} estoque={estoque} cardapio={cardapio} />
+                  <ConferirVendas compras={comprasMerc} vendas={vendas} fichas={fichas} estoque={estoque} cardapio={cardapio} />
                   <ConferenciaEstoque estoque={estoque} fichas={fichas} cardapio={cardapio} vendas={vendas} onAcao={estoqueAcao} carregado={estCarregado} />
                 </>)}
                 {subEstoque === 'cortesia' && <CortesiaConsumo estoque={estoque} onFeito={() => carregarEstoque({})} />}
@@ -1158,18 +1208,18 @@ export default function Dashboard() {
                 <ListaCompras key={qualLista}
                   itens={qualLista === 'cozinha' ? listaCozinha : listaCompras}
                   outraLista={qualLista === 'cozinha' ? listaCompras : listaCozinha}
-                  modelos={listasModelo} cotacoes={cotacoes} compras={compras} despesas={despesas} estoque={estoque} fichas={fichas} cardapio={cardapio} onAplicar={aplicarLista}
+                  modelos={listasModelo} cotacoes={cotacoes} compras={comprasMerc} despesas={despesas} estoque={estoque} fichas={fichas} cardapio={cardapio} onAplicar={aplicarLista}
                   tarefasCozinha={tarefasCozinha} onTarefasCozinha={upd.tarefasCozinha}
                   subtitulo={qualLista === 'cozinha' ? 'O que a cozinha pediu pra repor' : 'O que falta repor no bar'}
                   mostrarTarefasCozinha={qualLista === 'cozinha'} sugerir={qualLista === 'minha'} />
               </>
             )}
 
-            {subAbast === 'compras' && <Compras dados={compras} cotacoes={cotacoes} despesas={despesas} estoque={estoque} onChange={upd.compras} onRegistrar={aplicarCompra} onPagamento={aplicarPagamento} onEstoque={estoqueAcao} carrinhoInicial={carrinhoDaVoz} onCarrinhoUsado={() => setCarrinhoDaVoz(null)} />}
-            {subAbast === 'margem' && <Margem cardapio={cardapio} fichas={fichas} estoque={estoque} vendas={vendas} compras={compras} />}
-            {subAbast === 'preco' && <PrecoCerto cardapio={cardapio} fichas={fichas} estoque={estoque} compras={compras} despesas={despesas} vendas={vendas} base={precoBase} onBase={upd.precoBase} onCardapio={upd.cardapio} onAcao={estoqueAcao} />}
-            {subAbast === 'fornecedores' && <Fornecedores compras={compras} />}
-            {subAbast === 'cotacoes' && <Cotacoes dados={cotacoes} onChange={upd.cotacoes} estoque={estoque} compras={compras} listaCompras={listaCompras} />}
+            {subAbast === 'compras' && <Compras dados={comprasMerc} cotacoes={cotacoes} despesas={despesas} estoque={estoque} onChange={(v) => upd.compras(comFixas(v))} onRegistrar={aplicarCompra} onPagamento={(op) => aplicarPagamento(Array.isArray(op.comprasSubstituir) ? { ...op, comprasSubstituir: comFixas(op.comprasSubstituir) } : op)} onEstoque={estoqueAcao} carrinhoInicial={carrinhoDaVoz} onCarrinhoUsado={() => setCarrinhoDaVoz(null)} />}
+            {subAbast === 'margem' && <Margem cardapio={cardapio} fichas={fichas} estoque={estoque} vendas={vendas} compras={comprasMerc} />}
+            {subAbast === 'preco' && <PrecoCerto cardapio={cardapio} fichas={fichas} estoque={estoque} compras={comprasMerc} despesas={despesas} vendas={vendas} base={precoBase} onBase={upd.precoBase} onCardapio={upd.cardapio} onAcao={estoqueAcao} />}
+            {subAbast === 'fornecedores' && <Fornecedores compras={comprasMerc} />}
+            {subAbast === 'cotacoes' && <Cotacoes dados={cotacoes} onChange={upd.cotacoes} estoque={estoque} compras={comprasMerc} listaCompras={listaCompras} />}
           </>
         )}
         {tab === 'negocio' && <MeuNegocio negocio={negocio} onChange={upd.negocio} />}
@@ -1181,7 +1231,7 @@ export default function Dashboard() {
         {tab === 'guia' && (
           <Guia
             onIr={irParaTab} nome={(negocio && negocio.nome) || ''}
-            receitas={receitas} estoque={estoque} compras={compras} fichas={fichas}
+            receitas={receitas} estoque={estoque} compras={comprasMerc} fichas={fichas}
             temMeta={metaDoMes(metas, ymOf(todayISO())) > 0}
             senhasDeFabrica={senhasDeFabrica}
             loginsEquipe={loginsEquipe}
@@ -1214,23 +1264,24 @@ export default function Dashboard() {
         {tab === 'marketing' && <Marketing dados={marketing} onChange={upd.marketing} receitas={receitas} />}
         {tab === 'notificacoes' && <Notificacoes />}
         {tab === 'widget' && <Widget />}
-        {tab === 'precificacao' && <Precificacao cardapio={cardapio} fichas={fichas} estoque={estoque} compras={compras} vendas={vendas} onCardapio={upd.cardapio} onAcaoEstoque={estoqueAcao} />}
+        {tab === 'precificacao' && <Precificacao contasFixas={contasFixas} cardapio={cardapio} fichas={fichas} estoque={estoque} compras={comprasMerc} vendas={vendas} onCardapio={upd.cardapio} onAcaoEstoque={estoqueAcao} />}
         {tab === 'previsao' && <Previsao vendas={vendas} receitas={receitas} cardapio={cardapio} fichas={fichas} estoque={estoque} metas={metas} ajustes={previsaoAjustes} onAjustes={upd.previsaoAjustes} onRecarregar={carregarVendas} onRepor={reporLista} naLista={new Set(listaCompras.filter((i) => !i.comprado).map((i) => (i.nome || '').trim().toLowerCase()))} onVerLista={() => { setSubAbast('lista'); setTab('abastecimento'); if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'auto' }); }} />}
         {tab === 'despesarapida' && <DespesaRapida dados={despesas} onChange={upd.despesas} textoInicial={despesaInicial} />}
         {tab === 'acessos' && <Acessos />}
         {tab === 'assinatura' && (<><PageTitle sub="Teste grátis, mensalidade e pagamento">Assinatura</PageTitle><Assinatura /></>)}
-        {tab === 'backup' && (<><Auditoria receitas={receitas} despesas={despesas} compras={compras} vendas={vendas} onMudou={carregarVendas} /><Backup negocio={(negocio && negocio.nome) || ''} all={{ diario, receitas, despesas, compras, cotacoes, garrafas, tarefas, ideias, marketing, visitantes, listaCompras, listasModelo, cardapio, clientes, estoque, fichas, vendas }} restore={(d) => {
+        {tab === 'backup' && (<><Auditoria receitas={receitas} despesas={despesas} compras={compras} vendas={vendas} onMudou={carregarVendas} /><Backup negocio={(negocio && negocio.nome) || ''} all={{ diario, receitas, despesas, compras, cotacoes, garrafas, tarefas, ideias, marketing, visitantes, listaCompras, listasModelo, cardapio, clientes, estoque, fichas, vendas, contasFixas }} restore={(d) => {
           const dados = {
             diario: d.diario || diario, receitas: d.receitas || receitas, despesas: d.despesas || despesas,
             compras: d.compras || compras, cotacoes: d.cotacoes || cotacoes, garrafas: d.garrafas || garrafas,
             tarefas: d.tarefas || tarefas, ideias: d.ideias || ideias, marketing: d.marketing || marketing, visitantes: d.visitantes || visitantes,
             listaCompras: d.listaCompras || listaCompras, listasModelo: d.listasModelo || listasModelo,
             cardapio: d.cardapio || cardapio, clientes: d.clientes || clientes,
+            contasFixas: d.contasFixas || contasFixas,
           };
           setDiario(dados.diario); setReceitas(dados.receitas); setDespesas(dados.despesas);
           setCompras(dados.compras); setCotacoes(dados.cotacoes); setGarrafas(dados.garrafas);
           setTarefas(dados.tarefas); setIdeias(dados.ideias); setMarketing(dados.marketing); setVisitantes(dados.visitantes);
-          setListaCompras(dados.listaCompras); setListasModelo(dados.listasModelo); setCardapio(dados.cardapio); setClientes(dados.clientes);
+          setListaCompras(dados.listaCompras); setListasModelo(dados.listasModelo); setCardapio(dados.cardapio); setClientes(dados.clientes); setContasFixas(dados.contasFixas);
           apiSalvar(dados);
         }} /></>)}
       </div>

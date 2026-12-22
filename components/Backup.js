@@ -61,7 +61,7 @@ function montarAnalise(all, marca = 'Meu negócio') {
 
   // Maiores fornecedores (compras)
   const fMap = new Map();
-  for (const c of all.compras) { const f = limparNome(c.fornecedor) || 'Sem fornecedor'; fMap.set(f, (fMap.get(f) || 0) + totalCompra(c)); }
+  for (const c of all.compras) { if (c && c.fixaId) continue; const f = limparNome(c.fornecedor) || 'Sem fornecedor'; fMap.set(f, (fMap.get(f) || 0) + totalCompra(c)); }
   L.push('### Maiores fornecedores (por compras)', '', '| Fornecedor | Total |', '|---|---|');
   for (const [k, v] of [...fMap.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10)) L.push(`| ${k} | ${brl(v)} |`);
   L.push('');
