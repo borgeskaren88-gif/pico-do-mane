@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { bancoDo } from '../../../../lib/banco';
 import { lerNegocios } from '../../../../lib/negocios';
+import { criarContasDoMes } from '../../../../lib/contasFixas';
 import { montarResumoDiario, enviarPush, jaMandouResumoHoje, marcarResumoEnviado, notificarAgenda, notificarReservasAmanha, notificarPreparoAmanha, notificarValidade } from '../../../../lib/push';
 
 export const dynamic = 'force-dynamic';
@@ -50,6 +51,8 @@ export async function GET(request) {
 
 async function umNegocio(sb) {
   try {
+    // As contas fixas do mês nascem ANTES do resumo, pra ele já contar as que vencem hoje.
+    try { await criarContasDoMes(sb); } catch (e) { console.error('[contas fixas] não criei:', e?.message || e); }
     // Aproveita a batida do cron pra conferir a agenda também (não custa nada e
     // cobre o caso de ninguém ter o app aberto na hora).
     try { await notificarAgenda(sb); } catch { /* agenda nunca quebra o resumo */ }

@@ -60,7 +60,7 @@ function Delta({ atual, anterior, boaSubida = true }) {
 import { brl, num, totalCompra, todayISO, ymOf, limparNome, weekday, fmtDate, mesLabel, addDays, FONTES_RECEITA, FONTES_NAO_OPERACIONAL, CUSTO_VARIAVEL, DESPESA_OPERACIONAL, DESPESA_NAO_OPERACIONAL, CATEGORIAS_DESPESA, CATEGORIAS_PRODUTO, DIAS, MESES, pctBR } from '../lib/util';
 import { cmvDoMes, lerCMV, evolucaoCMV, compararCMV, variacaoProdutos, estoqueNoMes } from '../lib/cmv';
 
-export default function Relatorios({ diario, receitas, despesas, mes, setMes, vendas = [], compras = [], estoque = [], fichas = [], cardapio = [], negocio = '' }) {
+export default function Relatorios({ diario, receitas, despesas, mes, setMes, vendas = [], compras = [], estoque = [], fichas = [], cardapio = [], negocio = '', contasFixas = null }) {
   const [verDias, setVerDias] = useState(false); // abre o dia a dia da previsão
   const [verCMV, setVerCMV] = useState(false);   // abre a lista de produtos do CMV
   // O MIÚDO FICA DOBRADO.
@@ -228,7 +228,7 @@ export default function Relatorios({ diario, receitas, despesas, mes, setMes, ve
   const temPadraoSemana = porDiaSemana.some((d) => d.receita > 0 || d.despesa > 0);
 
   // As duas contas que o DRE não responde: o que vem, e o que é dela de fato.
-  const proximos30 = useMemo(() => previsao30({ despesas, compras }, vendas), [despesas, compras, vendas]);
+  const proximos30 = useMemo(() => previsao30({ despesas, compras, contasFixas }, vendas), [despesas, compras, vendas, contasFixas]);
   const disp = useMemo(() => disponivelDeVerdade({ receitas, despesas, compras, estoque }, vendas, mes), [receitas, despesas, compras, estoque, vendas, mes]);
   const ddmm = (d) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
   const piorDia = proximos30.linhas.length ? proximos30.linhas.reduce((p, l) => (l.saldo < p.saldo ? l : p), proximos30.linhas[0]) : null;
@@ -243,7 +243,7 @@ export default function Relatorios({ diario, receitas, despesas, mes, setMes, ve
   const emergencia = useMemo(() => {
     const doMes = compras.filter((c) => c && c.emergencia === 'Sim' && ymOf(c.data) === mes);
     const total = doMes.reduce((s, c) => s + totalCompra(c), 0);
-    const todas = compras.filter((c) => c && ymOf(c.data) === mes)
+    const todas = compras.filter((c) => c && !c.fixaId && ymOf(c.data) === mes)
       .reduce((s, c) => s + totalCompra(c), 0);
     const porProduto = {};
     for (const c of doMes) {
@@ -962,7 +962,9 @@ export default function Relatorios({ diario, receitas, despesas, mes, setMes, ve
           <>
             <div style={{ fontSize: 12, color: C.muted, marginBottom: 12, lineHeight: 1.5 }}>
               Entrada estimada pela média de cada dia da semana (últimas 8 semanas, só o que cai no caixa).
-              Saída = contas já lançadas com vencimento + a média das tuas contas fixas ({proximos30.mesesDeFixas} mês(es)).
+              {proximos30.fixasCadastradas > 0
+                ? <>Saída = contas em aberto + as tuas contas fixas que vencem no período{proximos30.fixas > 0.5 ? <> + a média do que ainda não está nas contas fixas ({brl(proximos30.fixas)} por mês)</> : null}.</>
+                : <>Saída = contas já lançadas com vencimento + a média das tuas contas fixas ({proximos30.mesesDeFixas} mês(es)).</>}
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 10, marginBottom: 12 }}>

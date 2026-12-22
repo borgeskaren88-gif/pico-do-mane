@@ -90,7 +90,7 @@ async function catalogo(sb) {
   const estoque = (Array.isArray(d.estoque) ? d.estoque : []).slice(0, 80)
     .map((i) => ({ id: String(i.id || ''), nome: limparNome(i.nome), unidade: i.unidade || 'un' }))
     .filter((i) => i.id && i.nome);
-  const fornecedores = [...new Set((Array.isArray(d.compras) ? d.compras : [])
+  const fornecedores = [...new Set((Array.isArray(d.compras) ? d.compras : []).filter((c) => c && !c.fixaId)
     .map((c) => limparNome(c && c.fornecedor)).filter(Boolean))].slice(0, 25);
   return { estoque, fornecedores, despesas: Array.isArray(d.despesas) ? d.despesas : [] };
 }

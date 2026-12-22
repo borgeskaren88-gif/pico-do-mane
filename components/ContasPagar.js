@@ -3,12 +3,14 @@ import React, { useState, useMemo } from 'react';
 import { C, Card, Btn, KPI, Field, TextInput, NumInput, Select, Empty, SecTitle, PageTitle } from './ui';
 import { brl, num, totalCompra, todayISO, fmtDate, addDays, daysBetween, uid, limparNome, montarParcelas, agruparContasAbertas, CATEGORIAS_PRODUTO, JUROS_ATRASO, ymOf, mesLabel } from '../lib/util';
 import CalendarioFluxo from './CalendarioFluxo';
+import ContasFixas from './ContasFixas';
+import { ehContaFixa, despesaParecida, restoDaConta, valorTxt, DE_PESSOAL } from '../lib/contasFixas';
 
 const formVazio = () => ({ fornecedor: '', descricao: '', categoria: '', valorTotal: '', parcelas: '1' });
 const linhaVazia = () => [{ vencimento: todayISO(), valor: '' }];
 const nfVazia = () => ({ produtos: '', icmsST: '', ipi: '', outros: '' });
 
-export default function ContasPagar({ dados, onChange, despesas = [], onPagamento }) {
+export default function ContasPagar({ dados, onChange, despesas = [], onPagamento, contasFixas = null, onContasFixas }) {
   const hoje = todayISO();
   const [form, setForm] = useState(formVazio());
   const [parcelas, setParcelas] = useState(linhaVazia());
@@ -84,11 +86,21 @@ export default function ContasPagar({ dados, onChange, despesas = [], onPagament
   // preço de compra. Separado, ela enxerga quanto o atraso está custando.
   const [pagando, setPagando] = useState(null); // chave do grupo em confirmação
   const [jurosTxt, setJurosTxt] = useState('');
+  // A CONTA FIXA É CRIADA COM O VALOR PREVISTO, e o previsto erra: a internet
+  // vem mais barata, o DAS muda uns centavos, o pró-labore sai em pedaços. Então
+  // ela confirma quanto saiu — e, se saiu menos, diz se o resto ainda deve.
+  const [pagoTxt, setPagoTxt] = useState('');
+  const [deixaResto, setDeixaResto] = useState(false);
+  const fixaDe = (g) => (g.itens.length === 1 && ehContaFixa(g.itens[0]) ? g.itens[0] : null);
   const abrirPagamento = (g) => {
+    const fixa = fixaDe(g);
     // Só pede os juros quando faz sentido pedir: conta vencida. Nas que estão
     // no prazo, "Marcar pago" continua sendo um toque só.
-    if (g.vencimento && g.vencimento < hoje) { setPagando(g.chave); setJurosTxt(''); }
-    else pagarGrupo(g, '');
+    if (fixa || (g.vencimento && g.vencimento < hoje)) {
+      setPagando(g.chave); setJurosTxt('');
+      setPagoTxt(fixa ? valorTxt(g.total) : '');
+      setDeixaResto(!!fixa && DE_PESSOAL.includes(fixa.tipoConta));
+    } else pagarGrupo(g, '');
   };
 
   // Marcar como pago: baixa a conta E lança a despesa automaticamente (pra não
@@ -98,6 +110,10 @@ export default function ContasPagar({ dados, onChange, despesas = [], onPagament
     const ids = new Set(g.itens.map((x) => x.id));
     const despId = uid();
     const juros = num(jurosEntrada);
+    const fixa = fixaDe(g);
+    const valorPago = fixa ? num(pagoTxt) : g.total;
+    if (!(valorPago > 0)) return;
+    const resto = fixa && deixaResto ? restoDaConta(fixa, valorPago, `fixa-${fixa.fixaId}-${fixa.fixaMes}-${uid()}`) : null;
     const atraso = g.vencimento && g.vencimento < hoje ? daysBetween(g.vencimento, hoje) : 0;
     const despesa = {
       // O TIPO DE CONTA VEM DA COMPRA, não é mais chutado.
@@ -108,8 +124,8 @@ export default function ContasPagar({ dados, onChange, despesas = [], onPagament
       id: despId, data: hoje, categoria: g.itens.find((x) => x && x.tipoConta)?.tipoConta || 'Fornecedores de insumo',
       descricao: [g.fornecedor, g.nota && `Nota ${g.nota}`,
         g.itens.some((x) => x && x.emergencia === 'Sim') && 'emergência'].filter(Boolean).join(' · ') || (g.itens[0].produto || 'Conta paga'),
-      valor: g.total.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
-      obs: 'Baixa de conta a pagar' + (g.itens.length > 1 ? ` · ${g.itens.length} itens` : ''),
+      valor: valorPago.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+      obs: fixa ? `Conta fixa de ${mesLabel(fixa.fixaMes)}` : 'Baixa de conta a pagar' + (g.itens.length > 1 ? ` · ${g.itens.length} itens` : ''),
       origem: 'conta-a-pagar',
     };
     const lancar = [despesa];
@@ -120,16 +136,29 @@ export default function ContasPagar({ dados, onChange, despesas = [], onPagament
         id: jurosId, data: hoje, categoria: JUROS_ATRASO,
         descricao: `Juros/multa · ${g.fornecedor || g.itens[0].produto || 'boleto'}`,
         valor: juros.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
-        obs: [atraso > 0 ? `${atraso} dia(s) de atraso` : '', `boleto de ${brl(g.total)}`].filter(Boolean).join(' · '),
+        obs: [atraso > 0 ? `${atraso} dia(s) de atraso` : '', `${fixa ? 'conta' : 'boleto'} de ${brl(valorPago)}`].filter(Boolean).join(' · '),
         origem: 'conta-a-pagar-juros',
       });
     }
     // Manda a INTENÇÃO (quais contas pagar + a despesa a lançar); o pai aplica
     // no estado mais recente, sem risco de apagar algo lançado no meio.
-    onPagamento({ pagarIds: [...ids], hoje, despId, jurosId, despesaNova: lancar });
+    onPagamento({
+      pagarIds: [...ids], hoje, despId, jurosId, despesaNova: lancar,
+      ...(fixa ? { valores: { [fixa.id]: valorTxt(valorPago) }, comprasNovas: resto ? [resto] : [] } : {}),
+    });
     setPagando(null);
     setJurosTxt('');
   };
+
+  // "SIM, É ESSA": a despesa que ela já tinha lançado na mão paga a conta fixa.
+  // Nenhuma despesa nova nasce. Salário e pró-labore lançados pela metade (um
+  // vale) deixam o resto em aberto.
+  const casarComDespesa = (conta, d) => {
+    const pago = num(d.valor);
+    const resto = DE_PESSOAL.includes(conta.tipoConta) ? restoDaConta(conta, pago, `fixa-${conta.fixaId}-${conta.fixaMes}-${uid()}`) : null;
+    onPagamento({ pagarIds: [conta.id], hoje: d.data, despId: d.id, despesaManual: true, valores: { [conta.id]: valorTxt(pago) }, comprasNovas: resto ? [resto] : [] });
+  };
+  const naoEEssa = (conta, d) => onChange(dados.map((x) => (x.id === conta.id ? { ...x, naoSao: [...(Array.isArray(x.naoSao) ? x.naoSao : []), d.id] } : x)));
 
   // Desfazer: volta a conta pra "em aberto" e remove as despesas lançadas
   // automaticamente (a do boleto e, se teve, a dos juros). Esquecer a dos juros
@@ -137,7 +166,8 @@ export default function ContasPagar({ dados, onChange, despesas = [], onPagament
   // de novo e o mês ficaria com juros em dobro.
   const desfazerGrupo = (g) => {
     const ids = new Set(g.itens.map((x) => x.id));
-    const despIds = [...new Set(g.itens.flatMap((x) => [x.despesaId, x.jurosDespesaId]).filter(Boolean))];
+    // A despesa que ela mesma escreveu fica: aqui só se desfaz a ligação.
+    const despIds = [...new Set(g.itens.flatMap((x) => [x.despesaManual ? '' : x.despesaId, x.jurosDespesaId]).filter(Boolean))];
     onPagamento({ estornarIds: [...ids], removerDespesaIds: despIds });
   };
 
@@ -165,7 +195,10 @@ export default function ContasPagar({ dados, onChange, despesas = [], onPagament
     cancelarEdicao();
   };
   const excluirGrupo = (g) => {
-    if (typeof window !== 'undefined' && !window.confirm('Excluir esta conta em aberto? O lançamento será removido.')) return;
+    const pergunta = fixaDe(g)
+      ? 'Excluir só a conta deste mês? No mês que vem ela é criada de novo.\n\nPra parar de vez, toque em "Tirar" nas Contas fixas.'
+      : 'Excluir esta conta em aberto? O lançamento será removido.';
+    if (typeof window !== 'undefined' && !window.confirm(pergunta)) return;
     const ids = new Set(g.itens.map((x) => x.id));
     if (editChave === g.chave) cancelarEdicao();
     onChange(dados.filter((x) => !ids.has(x.id)));
@@ -224,6 +257,8 @@ export default function ContasPagar({ dados, onChange, despesas = [], onPagament
           <div style={{ fontSize: 24, fontWeight: 900, color: jurosMes.total > 0 ? C.red : C.green, fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}>{brl(jurosMes.total)}</div>
         </div>
       </Card>
+
+      {onContasFixas && <ContasFixas config={contasFixas} compras={dados} despesas={despesas} onSalvar={onContasFixas} />}
 
       <CalendarioFluxo contas={abertas} />
 
@@ -310,7 +345,7 @@ export default function ContasPagar({ dados, onChange, despesas = [], onPagament
               <Card key={g.chave} style={{ marginBottom: 8, padding: '14px', borderColor: C.accent }}>
                 <div style={{ fontSize: 14, fontWeight: 800, marginBottom: 12 }}>Editar conta</div>
                 <Field label="Fornecedor / conta"><TextInput value={editForm.fornecedor} onChange={setEditField('fornecedor')} /></Field>
-                <Field label="Categoria"><Select value={editForm.categoria} onChange={setEditField('categoria')} options={CATEGORIAS_PRODUTO} /></Field>
+                {!fixaDe(g) && <Field label="Categoria"><Select value={editForm.categoria} onChange={setEditField('categoria')} options={CATEGORIAS_PRODUTO} /></Field>}
                 {editForm.itens.map((it, i) => (
                   <div key={it.id} style={{ marginBottom: 6, paddingTop: editForm.itens.length > 1 && i > 0 ? 10 : 0, borderTop: editForm.itens.length > 1 && i > 0 ? `1px solid ${C.line}` : 'none' }}>
                     {editForm.itens.length > 1 && <div style={{ fontSize: 12, color: C.faint, fontWeight: 700, marginBottom: 6 }}>{i + 1}ª parcela</div>}
@@ -328,36 +363,65 @@ export default function ContasPagar({ dados, onChange, despesas = [], onPagament
               </Card>
             );
           }
+          const fixa = fixaDe(g);
+          const parecida = fixa ? despesaParecida(fixa, despesas, dados) : null;
+          const falta = fixa ? Math.round((g.total - num(pagoTxt)) * 100) / 100 : 0;
           return (
-            <Card key={g.chave} style={{ marginBottom: 8, padding: '12px 14px', borderColor: cor }}>
+            <Card key={g.chave} data-conta={titulo} style={{ marginBottom: 8, padding: '12px 14px', borderColor: cor }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}>
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontWeight: 700, fontSize: 15 }}>{titulo}</div>
                   {subtitulo && <div style={{ fontSize: 13, color: C.muted, marginTop: 2 }}>{subtitulo}</div>}
                   <div style={{ fontSize: 12, marginTop: 3, color: vencida ? C.red : proxima ? C.amber : C.faint, fontWeight: vencida || proxima ? 700 : 400 }}>
-                    {g.vencimento ? `Vence ${fmtDate(g.vencimento)}${vencida ? ' · VENCIDA' : ''}` : 'Sem vencimento'} · {g.formaPagto}
+                    {g.vencimento ? `Vence ${fmtDate(g.vencimento)}${vencida ? ' · VENCIDA' : ''}` : 'Sem vencimento'} · {fixa ? 'Conta fixa' : g.formaPagto}
                   </div>
                 </div>
                 <div style={{ fontWeight: 800, color: C.text, fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}>{brl(g.total)}</div>
               </div>
+              {parecida && pagando !== g.chave && (
+                <div data-ja-lancada style={{ marginTop: 10, borderTop: `1px solid ${C.line}`, paddingTop: 10 }}>
+                  <div style={{ fontSize: 13, color: C.muted, lineHeight: 1.5 }}>
+                    Em Despesas já tem <b style={{ color: C.text }}>{limparNome(parecida.descricao) || parecida.categoria} · {brl(num(parecida.valor))}</b>, de {fmtDate(parecida.data)}. É o pagamento desta conta?
+                  </div>
+                  <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
+                    <Btn kind="ok" small onClick={() => casarComDespesa(fixa, parecida)}>Sim, é essa</Btn>
+                    <Btn kind="ghost" small onClick={() => naoEEssa(fixa, parecida)}>Não é</Btn>
+                  </div>
+                </div>
+              )}
               {pagando === g.chave ? (
                 <div style={{ marginTop: 10, borderTop: `1px solid ${C.line}`, paddingTop: 11 }}>
-                  <div style={{ fontSize: 13, color: C.muted, marginBottom: 9, lineHeight: 1.5 }}>
-                    Venceu há {daysBetween(g.vencimento, hoje)} dia(s). Se veio juros ou multa junto, põe aqui.
-                    Se pagou só o valor do boleto, deixa em branco.
-                  </div>
-                  <Field label="Juros e multa (R$)"><NumInput value={jurosTxt} onChange={setJurosTxt} /></Field>
+                  {fixa && (
+                    <div data-quanto-pagou>
+                      <Field label="Quanto foi pago (R$)"><NumInput value={pagoTxt} onChange={setPagoTxt} /></Field>
+                      {num(pagoTxt) > 0 && falta > 0.005 && (
+                        <label style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13.5, color: C.text, marginBottom: 12, cursor: 'pointer' }}>
+                          <input type="checkbox" checked={deixaResto} onChange={(e) => setDeixaResto(e.target.checked)} style={{ width: 20, height: 20, accentColor: C.accent }} />
+                          <span>Ainda faltam {brl(falta)}. Deixar em aberto.</span>
+                        </label>
+                      )}
+                    </div>
+                  )}
+                  {vencida && (
+                    <>
+                      <div style={{ fontSize: 13, color: C.muted, marginBottom: 9, lineHeight: 1.5 }}>
+                        Venceu há {daysBetween(g.vencimento, hoje)} dia(s). Se veio juros ou multa junto, põe aqui.
+                        Se pagou só o valor do boleto, deixa em branco.
+                      </div>
+                      <Field label="Juros e multa (R$)"><NumInput value={jurosTxt} onChange={setJurosTxt} /></Field>
+                    </>
+                  )}
                   <div style={{ fontSize: 14, marginBottom: 11 }}>
-                    Sai do caixa: <b style={{ color: C.text }}>{brl(g.total + num(jurosTxt))}</b>
+                    Sai do caixa: <b style={{ color: C.text }}>{brl((fixa ? num(pagoTxt) : g.total) + num(jurosTxt))}</b>
                     {num(jurosTxt) > 0.005 && (
                       <div style={{ fontSize: 12, color: C.amber, marginTop: 3, fontWeight: 700 }}>
-                        boleto {brl(g.total)} + juros {brl(num(jurosTxt))} — {(num(jurosTxt) / g.total * 100).toFixed(1).replace('.', ',')}% a mais
+                        {fixa ? 'conta' : 'boleto'} {brl(fixa ? num(pagoTxt) : g.total)} + juros {brl(num(jurosTxt))} — {(num(jurosTxt) / Math.max(0.01, fixa ? num(pagoTxt) : g.total) * 100).toFixed(1).replace('.', ',')}% a mais
                       </div>
                     )}
                   </div>
                   <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
                     <Btn kind="ghost" small onClick={() => setPagando(null)}>Cancelar</Btn>
-                    <Btn kind="ok" small onClick={() => pagarGrupo(g, jurosTxt)}>Confirmar pagamento</Btn>
+                    <Btn kind="ok" small disabled={!!fixa && !(num(pagoTxt) > 0)} onClick={() => pagarGrupo(g, jurosTxt)}>Confirmar pagamento</Btn>
                   </div>
                 </div>
               ) : (
