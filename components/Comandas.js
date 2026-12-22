@@ -1120,8 +1120,11 @@ export default function Comandas({ papel = 'dona' }) {
                     {[0, 5, 10, 15].map((p) => (
                       <button key={p} onClick={() => setDesc(p)} style={{ border: `1px solid ${descontoPct === p ? C.accent : C.line}`, background: descontoPct === p ? C.accent : 'transparent', color: descontoPct === p ? C.onAccent : C.muted, borderRadius: 999, padding: '7px 13px', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>{p === 0 ? 'Sem' : p + '%'}</button>
                     ))}
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginLeft: 2 }}>
-                      <div style={{ width: 62 }}><NumInput value={descontoPct ? String(descontoPct) : ''} onChange={(v) => setDesc(num(v))} placeholder="outro" /></div>
+                    {/* O campo guarda o TEXTO que está sendo digitado. Antes ele virava
+                        número a cada tecla: "7," voltava pra "7", e quem digitava 7,5%
+                        dava 75% de desconto. */}
+                    <div data-desconto-outro style={{ display: 'flex', alignItems: 'center', gap: 4, marginLeft: 2 }}>
+                      <div style={{ width: 62 }}><NumInput value={typeof fecharForm.descontoPct === 'string' ? fecharForm.descontoPct : (descontoPct ? String(descontoPct).replace('.', ',') : '')} onChange={setDesc} placeholder="outro" /></div>
                       <span style={{ fontSize: 13, color: C.muted, fontWeight: 700 }}>%</span>
                     </div>
                   </div>

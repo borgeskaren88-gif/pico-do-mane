@@ -9,6 +9,7 @@ import FichaCompleta from './FichaCompleta';
 import { CATEGORIAS_CARDAPIO } from './Cardapio';
 import AjudanteFritadeira from './AjudanteFritadeira';
 import AjudanteAcompanhamentos from './AjudanteAcompanhamentos';
+import IngredientesApagados from './IngredientesApagados';
 
 // Modelo de fichas do Pico do Mané (extraído da ficha técnica em PDF). Só os
 // ingredientes com quantidade definida — itens "a gosto" (sal, páprica, orégano,
@@ -185,6 +186,9 @@ export default function FichasTecnicas({ cardapio = [], estoque = [], fichas = [
           Para cada item do cardápio, diga os ingredientes do <b style={{ color: C.text }}>estoque</b> e quanto usa (ex.: Favorita = 300 g de carne + 200 g de batata). Quando a comanda com esse item fechar, o estoque baixa automático. Compra em kg e receita em g? O app converte sozinho.
         </div>
       </Card>
+
+      {/* Antes de tudo: ficha quebrada é custo errado agora. */}
+      <IngredientesApagados fichas={fichas} cardapio={cardapio} estoque={estoque} onAcao={onAcao} />
 
       {/* O ÓLEO QUE FALTA EM TODA FICHA.
           Fica aqui em cima, antes do modelo: é o buraco de custo que ela tem

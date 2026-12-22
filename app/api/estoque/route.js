@@ -2,7 +2,7 @@ import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import { nomeCookie, papelDaSessao } from '../../../lib/auth';
 import { bancoDaSessao } from '../../../lib/negocioAtual';
-import { novoItemEstoque, aplicarMovimentoItem, editarMetadadosItem, aplicarBaixasVendas, aplicarEntradasEstoque, recalcularCustosPelasCompras, resolverCompraNoEstoque, entradaDaCompra, fundirItens, repontarFichas, repontarCompras, comprasPendentesDeEstoque, igualNome, ehPorcionado } from '../../../lib/estoque';
+import { novoItemEstoque, aplicarMovimentoItem, editarMetadadosItem, aplicarBaixasVendas, aplicarEntradasEstoque, recalcularCustosPelasCompras, resolverCompraNoEstoque, entradaDaCompra, fundirItens, repontarFichas, tirarDasFichas, repontarCompras, comprasPendentesDeEstoque, igualNome, ehPorcionado } from '../../../lib/estoque';
 import { separarSacos, abastecerLinha, contarPorcao } from '../../../lib/porcoes';
 import { limparNome, num, numQtd, todayISO } from '../../../lib/util';
 import { notificarEstoqueCritico, notificarSaidaSemVenda } from '../../../lib/push';
@@ -50,6 +50,9 @@ async function gravarEstoque(sb, blob, patch) {
 }
 
 const arr = (v) => (Array.isArray(v) ? v : []);
+// QUANTO CUSTOU é da dona. A cozinha e a gerência contam, separam e dão baixa —
+// a tela delas nunca mostrou custo, mas ele descia junto pro aparelho.
+const itensPara = (papel, lista) => (papel === 'dona' ? arr(lista) : arr(lista).map((it) => { if (!it) return it; const { custo, ...resto } = it; return resto; }));
 
 export async function GET() {
   const p = papelAtual();
@@ -60,7 +63,7 @@ export async function GET() {
     // As fichas só interessam à dona; a cozinha recebe só os itens.
     return NextResponse.json({
       ok: true,
-      itens: arr(blob.estoque),
+      itens: itensPara(p, blob.estoque),
       fichas: p === 'dona' ? arr(blob.fichas) : [],
       duplicadosIgnorados: p === 'dona' ? arr(blob.duplicadosIgnorados) : [],
     });
@@ -119,7 +122,7 @@ export async function POST(request) {
           });
         } catch (e) { /* push nunca quebra o movimento */ }
       }
-      return NextResponse.json({ ok: true, itens: arr(novo.estoque) });
+      return NextResponse.json({ ok: true, itens: itensPara(p, novo.estoque) });
     }
 
     // DESFAZER AS CONTAGENS DE UM DIA DO CONTROLE DE DOSES — só a dona.
@@ -147,7 +150,7 @@ export async function POST(request) {
         return { estoque, controleDoses: d.controleDoses };
       });
       if (!quantas) return NextResponse.json({ ok: false, erro: 'Não tem contagem desse dia pra desfazer.' }, { status: 400 });
-      return NextResponse.json({ ok: true, quantas, itens: arr(novo.estoque), controleDoses: novo.controleDoses });
+      return NextResponse.json({ ok: true, quantas, itens: itensPara(p, novo.estoque), controleDoses: novo.controleDoses });
     }
 
     // VÁRIAS ENTRADAS DE UMA VEZ (é o que a entrada por voz usa).
@@ -186,7 +189,7 @@ export async function POST(request) {
       const novo = await gravarEstoque(sb, blob, { estoque: itens });
       return NextResponse.json({
         ok: true,
-        itens: arr(novo.estoque),
+        itens: itensPara(p, novo.estoque),
         lancadas: feitas.length,
         resumo: feitas.map((e) => {
           const it = itens.find((x) => x.id === e.id);
@@ -232,7 +235,7 @@ export async function POST(request) {
       // Separar consome o pacote fechado: é a hora certa de avisar que ele
       // cruzou o mínimo, porque é agora que dá tempo de comprar.
       if (brutoNovo) { try { await notificarEstoqueCritico(sb, arr(blob.estoque), itens); } catch (e) { /* push nunca quebra o movimento */ } }
-      return NextResponse.json({ ok: true, itens: arr(novo.estoque) });
+      return NextResponse.json({ ok: true, itens: itensPara(p, novo.estoque) });
     }
 
     // A partir daqui, só a dona.
@@ -477,6 +480,20 @@ export async function POST(request) {
         compras: repontarCompras(arr(base.compras), r.absorvidos, principalId),
       }));
       return NextResponse.json({ ok: true, itens: arr(novo.estoque), fichas: arr(novo.fichas), compras: arr(novo.compras), fundidos: r.fundidos, naoDeu: r.naoDeu });
+    }
+
+    // TROCAR UM INGREDIENTE APAGADO POR OUTRO, em todas as fichas de uma vez
+    // (ou tirar, com `para` vazio). Só vale pra ingrediente que NÃO existe mais
+    // no estoque: trocar um que existe é editar a ficha, na ficha.
+    if (acao === 'trocarIngrediente') {
+      const de = String(body?.de || '');
+      const para = String(body?.para || '');
+      if (!de || itens.some((it) => it.id === de)) return NextResponse.json({ ok: false, erro: 'Esse ingrediente ainda está no estoque.' }, { status: 400 });
+      if (para && !itens.some((it) => it.id === para)) return NextResponse.json({ ok: false, erro: 'Escolhe um item que está no estoque.' }, { status: 400 });
+      const novo = await gravarEstoque(sb, blob, (base) => ({
+        fichas: para ? repontarFichas(arr(base.fichas), [de], para) : tirarDasFichas(arr(base.fichas), de),
+      }));
+      return NextResponse.json({ ok: true, fichas: arr(novo.fichas) });
     }
 
     // "Esses dois são parecidos mas não são a mesma coisa" — pra o aviso não

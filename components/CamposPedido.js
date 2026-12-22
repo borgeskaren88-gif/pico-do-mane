@@ -1,6 +1,7 @@
 'use client';
 import React from 'react';
 import { C, inputStyle } from './ui';
+import { num, numQtd, paraCampo } from '../lib/util';
 
 // Os campos do cartão "confirma?" — o que o Darci entendeu, aberto pra ela
 // corrigir antes de gravar.
@@ -16,14 +17,16 @@ const txt = (v) => String(v || '').trim();
 
 export function podeGravarPedido(pedido, edit = {}) {
   if (!pedido) return false;
-  const valor = Number(String(edit.valor ?? '').toString().replace(',', '.'));
+  // num() lê do jeito que a gente escreve ("1.234,56"). O Number() daqui antes não
+  // entendia, e o botão de confirmar ficava apagado em conta de mais de mil.
+  const valor = num(edit.valor);
   switch (pedido.tipo) {
     case 'despesa':
     case 'receita': return valor > 0 && txt(edit.descricao).length > 1;
     case 'compra': return valor > 0 && (txt(edit.fornecedor).length > 1 || txt(edit.produto).length > 1);
     case 'tarefa': return txt(edit.texto).length > 1;
     case 'agenda': return txt(edit.titulo).length > 2 && ehData(edit.data);
-    case 'perda': return Number(edit.qtd) > 0;
+    case 'perda': return numQtd(edit.qtd) > 0;
     default: return false;
   }
 }
@@ -31,7 +34,6 @@ export function podeGravarPedido(pedido, edit = {}) {
 export default function CamposPedido({ pedido, edit, setEdit, compacto = false }) {
   if (!pedido) return null;
   const mudar = (campo) => (e) => setEdit((m) => ({ ...m, [campo]: e.target.value }));
-  const mudarNum = (campo) => (e) => setEdit((m) => ({ ...m, [campo]: e.target.value.replace(',', '.') }));
   const t = pedido.tipo;
   // O balão flutuante é apertado; a tela cheia tem espaço. Mesmos campos, só
   // que menores lá.
@@ -44,7 +46,7 @@ export default function CamposPedido({ pedido, edit, setEdit, compacto = false }
     return (
       <>
         <div style={{ display: 'flex', gap: g, marginBottom: g }}>
-          <input value={edit.valor ?? ''} onChange={mudarNum('valor')} inputMode="decimal" placeholder="Valor" style={{ ...est, width: compacto ? 92 : 110 }} />
+          <input value={paraCampo(edit.valor)} onChange={mudar('valor')} inputMode="decimal" placeholder="Valor" style={{ ...est, width: compacto ? 92 : 110 }} />
           <input value={edit.descricao ?? ''} onChange={mudar('descricao')} placeholder="Do que foi?"
             autoFocus={!txt(pedido.dados.descricao)} style={{ ...est, flex: 1, minWidth: 0 }} />
         </div>
@@ -60,7 +62,7 @@ export default function CamposPedido({ pedido, edit, setEdit, compacto = false }
     return (
       <>
         <div style={{ display: 'flex', gap: g, marginBottom: g }}>
-          <input value={edit.valor ?? ''} onChange={mudarNum('valor')} inputMode="decimal" placeholder="Valor" style={{ ...est, width: compacto ? 92 : 110 }} />
+          <input value={paraCampo(edit.valor)} onChange={mudar('valor')} inputMode="decimal" placeholder="Valor" style={{ ...est, width: compacto ? 92 : 110 }} />
           <input value={edit.fornecedor ?? ''} onChange={mudar('fornecedor')} placeholder="De quem?" style={{ ...est, flex: 1, minWidth: 0 }} />
         </div>
         <div style={{ display: 'flex', gap: g, marginBottom: g }}>
@@ -93,7 +95,7 @@ export default function CamposPedido({ pedido, edit, setEdit, compacto = false }
   if (t === 'perda') {
     return (
       <div style={{ display: 'flex', gap: g, alignItems: 'center', marginBottom: fim }}>
-        <input value={edit.qtd ?? ''} onChange={mudarNum('qtd')} inputMode="decimal" style={{ ...est, width: compacto ? 92 : 110 }} />
+        <input value={paraCampo(edit.qtd)} onChange={mudar('qtd')} inputMode="decimal" style={{ ...est, width: compacto ? 92 : 110 }} />
         <span style={{ fontSize: compacto ? 13 : 14, color: C.text }}>{edit.unidade} de <b>{edit.nome}</b> · {String(edit.motivo || '').toLowerCase()}</span>
       </div>
     );
