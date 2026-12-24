@@ -1,9 +1,15 @@
 'use client';
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { C, Card, Btn, Field, NumInput, TextInput, Empty, PageTitle, SecTitle } from './ui';
-import { brl, num, todayISO, fmtDate, mesLabel, uid } from '../lib/util';
+import { brl, num, todayISO, addDays, fmtDate, mesLabel, uid } from '../lib/util';
 import { saldoDoBar, historicoConferencias, porMes } from '../lib/saldo';
+import { pontosPraConferir, receitaDoCaixa } from '../lib/conferirSaldo';
 import LancarEsquecido from './LancarEsquecido';
+import ConferirSaldo from './ConferirSaldo';
+import TaxaMaquininha from './TaxaMaquininha';
+
+const PARTES = [['gaveta', 'Gaveta'], ['maquininha', 'Maquininha'], ['banco', 'Banco']];
+const VAZIO = { gaveta: '', maquininha: '', banco: '' };
 
 // "NO FINAL DAS CONTAS EU NÃO SEI QUANTO EU DEVERIA TER EM CAIXA."
 //
@@ -13,14 +19,19 @@ import LancarEsquecido from './LancarEsquecido';
 //
 // Esta tela é o número que atravessa os meses, e ela pediu assim: sem mexer no
 // Dashboard.
-export default function SaldoDoBar({ receitas = [], despesas = [], conferencias = [], onConferencias, onReceitas, onDespesas }) {
+export default function SaldoDoBar({ receitas = [], despesas = [], conferencias = [], onConferencias, onReceitas, onDespesas, saldoCfg = null, onSaldoCfg, onLancarCaixa, onCaixas, onTaxa, onCorrigido }) {
   const hoje = todayISO();
   const conta = useMemo(() => saldoDoBar({ receitas, despesas, conferencias, hoje }), [receitas, despesas, conferencias, hoje]);
   const historico = useMemo(() => historicoConferencias(conferencias), [conferencias]);
   const meses = useMemo(() => porMes({ receitas, despesas, conferencias, hoje }), [receitas, despesas, conferencias, hoje]);
 
   const [conferindo, setConferindo] = useState(false);
-  const [contado, setContado] = useState('');
+  // A CONTAGEM EM TRÊS PEDAÇOS. "Gaveta + banco" num campo só obrigava ela a
+  // somar de cabeça — e a esquecer a maquininha, que guarda o dinheiro do cartão
+  // até cair. Cada um no seu campo; quem soma é o app.
+  const [partes, setPartes] = useState(VAZIO);
+  const digitou = PARTES.some(([k]) => partes[k].trim());
+  const contado = digitou ? Math.round(PARTES.reduce((s, [k]) => s + num(partes[k]), 0) * 100) / 100 : null;
   const [dataConf, setDataConf] = useState(hoje);
   const [recem, setRecem] = useState(null); // a conferência recém-salva, pra mostrar a diferença
 
@@ -32,7 +43,7 @@ export default function SaldoDoBar({ receitas = [], despesas = [], conferencias 
   const [erroConf, setErroConf] = useState('');
   const janelaRef = useRef(null);
   const abrirConferencia = () => { setConferindo(true); setDataConf(hoje); setErroConf(''); };
-  const fecharConferencia = () => { setConferindo(false); setContado(''); setErroConf(''); };
+  const fecharConferencia = () => { setConferindo(false); setPartes(VAZIO); setErroConf(''); };
   useEffect(() => {
     if (!conferindo) return;
     const t = setTimeout(() => { const el = janelaRef.current && janelaRef.current.querySelector('input'); if (el && el.focus) el.focus(); }, 60);
@@ -46,15 +57,52 @@ export default function SaldoDoBar({ receitas = [], despesas = [], conferencias 
     if (x.tipo === 'receita' && onReceitas) onReceitas((Array.isArray(receitas) ? receitas : []).map((d) => (d && d.id === x.id ? { ...d, caixaEm: hoje } : d)));
   };
 
-  const diferencaAgora = contado.trim() ? Math.round((num(contado) - conta.esperado) * 100) / 100 : null;
+  // O QUE O SISTEMA COMPARA SOZINHO: os caixas desde a última contagem, contra
+  // o que está em Receitas e Despesas.
+  const [dadosCaixa, setDadosCaixa] = useState(null);
+  const desde = conta.ancora ? conta.ancora.data : addDays(hoje, -60);
+  const carregarCaixas = async () => {
+    try {
+      const r = await fetch(`/api/caixa?saldo=${desde}`, { cache: 'no-store' });
+      const j = await r.json();
+      if (!j.ok) return;
+      setDadosCaixa(j);
+      if (onCaixas) onCaixas(j.caixas);
+    } catch { /* sem internet: a conta aparece igual, só sem a conferência */ }
+  };
+  useEffect(() => { carregarCaixas(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const pontos = useMemo(() => (dadosCaixa
+    ? pontosPraConferir({ receitas, despesas, conferencias, caixas: dadosCaixa.caixas, abertos: dadosCaixa.abertos, repetidas: dadosCaixa.repetidas, cfg: saldoCfg, hoje })
+    : null), [dadosCaixa, receitas, despesas, conferencias, saldoCfg, hoje]);
+  const [pedido, setPedido] = useState(null);
+  const anotar = (x) => { if (onSaldoCfg) onSaldoCfg({ ...(saldoCfg || {}), ...x }); };
+
+  // Cancela a venda repetida pelo MESMO caminho da correção de venda: a dose
+  // volta pro estoque, o caixa do dia é refeito e a receita desce junto.
+  const cancelarVenda = async (v) => {
+    try {
+      const r = await fetch('/api/vendas', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ acao: 'corrigir', id: v.id, qtds: Array(v.n).fill(0), motivo: 'Mesma comanda fechada duas vezes' }) });
+      const j = await r.json();
+      if (!j.ok) return j.erro || 'Não consegui cancelar.';
+      if (onCorrigido) await onCorrigido(j);
+      await carregarCaixas();
+      return '';
+    } catch { return 'Sem conexão. Tenta de novo.'; }
+  };
+
+  const diferencaAgora = contado != null ? Math.round((contado - conta.esperado) * 100) / 100 : null;
 
   const salvar = () => {
     if (!onConferencias) return;
-    if (!contado.trim() || !Number.isFinite(num(contado))) { setErroConf('Digita quanto tu tem (gaveta + banco).'); return; }
+    if (contado == null || !Number.isFinite(contado)) { setErroConf('Digita quanto tu tem em cada lugar (o que não tem, deixa vazio).'); return; }
+    // Foi assim que tudo começou: a única contagem salva era −R$ 92,15, o número
+    // que o app mostrava. Partindo dele, a conta inteira nascia errada.
+    if (contado < 0) { setErroConf('Dinheiro contado não fica negativo. Digita o que tu tem de verdade, e não o número do app.'); return; }
     const nova = {
       id: uid(),
       data: dataConf || hoje,
-      valor: num(contado),
+      valor: contado,
+      partes: Object.fromEntries(PARTES.filter(([k]) => partes[k].trim()).map(([k]) => [k, num(partes[k])])),
       // Guarda o que o app esperava NAQUELE momento. Sem isso, o histórico
       // perde a diferença: recalcular depois daria outro número, porque a
       // âncora mudou.
@@ -64,7 +112,7 @@ export default function SaldoDoBar({ receitas = [], despesas = [], conferencias 
     onConferencias([nova, ...(Array.isArray(conferencias) ? conferencias : [])]);
     setRecem({ ...nova, diferenca: Math.round((nova.valor - nova.esperado) * 100) / 100 });
     setConferindo(false);
-    setContado('');
+    setPartes(VAZIO);
     setErroConf('');
     setDataConf(hoje);
   };
@@ -89,7 +137,7 @@ export default function SaldoDoBar({ receitas = [], despesas = [], conferencias 
           {brl(conta.esperado)}
         </div>
         <div style={{ fontSize: 12.5, color: C.muted, marginTop: 8, lineHeight: 1.5 }}>
-          Somando a gaveta <b style={{ color: C.text }}>e</b> o que está no banco. Na hora de conferir, conta os dois juntos.
+          Somando a gaveta, a maquininha <b style={{ color: C.text }}>e</b> o banco. Na hora de conferir, conta os três.
         </div>
 
         {/* DE ONDE VEM O NÚMERO. Ela já me disse uma vez que não confia em conta
@@ -106,9 +154,31 @@ export default function SaldoDoBar({ receitas = [], despesas = [], conferencias 
         </div>
       </Card>
 
+      {/* Dinheiro não fica negativo na gaveta. */}
+      {conta.ancoraNegativa && (
+        <Card data-ancora-negativa style={{ marginBottom: 14, borderColor: C.amber }}>
+          <div style={{ fontSize: 13.5, fontWeight: 800, color: C.amber, marginBottom: 6 }}>A tua última contagem foi negativa</div>
+          <div style={{ fontSize: 13, color: C.muted, lineHeight: 1.55 }}>
+            Em {fmtDate(conta.ancora.data)} a conferência ficou em <b style={{ color: C.text }}>{brl(conta.ancora.valor)}</b>. Gaveta e banco
+            não ficam negativos — esse número provavelmente foi o que o app mostrava, e não o que tinha de verdade.
+            Tudo o que vem depois parte dele e herda o erro. <b style={{ color: C.text }}>Conta o dinheiro de verdade</b> (gaveta + banco) e põe aqui.
+          </div>
+          <div style={{ marginTop: 10 }}><Btn small onClick={abrirConferencia}>Contar de verdade</Btn></div>
+        </Card>
+      )}
+
+      {pontos && (
+        <ConferirSaldo pontos={pontos} onLancar={(p) => setPedido({ ...p })} onCancelarVenda={cancelarVenda}
+          onLancarCaixa={(c) => onLancarCaixa && onLancarCaixa(receitaDoCaixa(c, uid()), c)}
+          onApagarDespesa={(id) => onDespesas && onDespesas((Array.isArray(despesas) ? despesas : []).filter((d) => d && d.id !== id))}
+          onSaoDiferentes={(chave) => anotar({ diferentes: [...((saldoCfg && saldoCfg.diferentes) || []), chave].slice(-300) })}
+          onServicoDoBar={() => anotar({ servicoDoBar: true })}
+          onGuardado={(ids) => anotar({ gavetaOk: [...((saldoCfg && saldoCfg.gavetaOk) || []), ...ids].slice(-400) })} />
+      )}
+
       {/* LANÇAR O QUE ESQUECI — antes de contar. Quem revê as notas lança o que
           faltou aqui mesmo e vê o número mudar; contar o dinheiro vem depois. */}
-      <LancarEsquecido receitas={receitas} despesas={despesas} onReceitas={onReceitas} onDespesas={onDespesas} hoje={hoje} />
+      <LancarEsquecido receitas={receitas} despesas={despesas} onReceitas={onReceitas} onDespesas={onDespesas} hoje={hoje} pedido={pedido} />
 
       {/* O QUE A CONTA IGNOROU: lançado depois de contar, mas com data até o dia
           da conferência. Antes isso sumia em silêncio — ela lançava a despesa e o
@@ -142,19 +212,6 @@ export default function SaldoDoBar({ receitas = [], despesas = [], conferencias 
         </Card>
       )}
 
-      {/* Dinheiro não fica negativo na gaveta. */}
-      {conta.ancoraNegativa && (
-        <Card data-ancora-negativa style={{ marginBottom: 14, borderColor: C.amber }}>
-          <div style={{ fontSize: 13.5, fontWeight: 800, color: C.amber, marginBottom: 6 }}>A tua última contagem foi negativa</div>
-          <div style={{ fontSize: 13, color: C.muted, lineHeight: 1.55 }}>
-            Em {fmtDate(conta.ancora.data)} a conferência ficou em <b style={{ color: C.text }}>{brl(conta.ancora.valor)}</b>. Gaveta e banco
-            não ficam negativos — esse número provavelmente foi o que o app mostrava, e não o que tinha de verdade.
-            Tudo o que vem depois parte dele e herda o erro. <b style={{ color: C.text }}>Conta o dinheiro de verdade</b> (gaveta + banco) e toca em
-            “Conferir agora”.
-          </div>
-        </Card>
-      )}
-
       {conta.semAncora && (
         <Card style={{ marginBottom: 14, borderColor: C.amber }}>
           <div style={{ fontSize: 13.5, fontWeight: 800, color: C.amber, marginBottom: 6 }}>Esse número ainda é um chute</div>
@@ -162,7 +219,7 @@ export default function SaldoDoBar({ receitas = [], despesas = [], conferencias 
             Sem um ponto de partida, ele soma tudo o que está lançado no app desde sempre — e tudo o que ficou
             de fora, antes de tu começar a usar ou num dia de correria, está faltando aí.
             <br /><br />
-            <b style={{ color: C.text }}>Conta hoje quanto tu tem</b> (gaveta + banco) e toca em “Contei o dinheiro”.
+            <b style={{ color: C.text }}>Conta hoje quanto tu tem</b> (gaveta, maquininha e banco) e toca em “Conferir agora”.
             A partir daí o número passa a ser de verdade, e cada conferência nova conserta o que tiver desandado.
           </div>
         </Card>
@@ -194,8 +251,7 @@ export default function SaldoDoBar({ receitas = [], despesas = [], conferencias 
       <Card style={{ marginBottom: 18 }}>
         <div style={{ fontSize: 15, fontWeight: 800, marginBottom: 5 }}>Contei o dinheiro</div>
         <div style={{ fontSize: 13, color: C.muted, marginBottom: 12, lineHeight: 1.5 }}>
-          Conta o que tem na gaveta mais o que tem na conta do banco, e põe aqui. O app compara com o que
-          esperava e te diz a diferença.
+          Põe quanto tem na gaveta, na maquininha e no banco. O app soma, compara com o que esperava e te diz a diferença.
         </div>
         <Btn onClick={abrirConferencia}>Conferir agora</Btn>
       </Card>
@@ -206,10 +262,15 @@ export default function SaldoDoBar({ receitas = [], despesas = [], conferencias 
           <form onSubmit={(e) => { e.preventDefault(); salvar(); }} style={{ width: '100%', maxWidth: 440 }}>
             <Card>
               <div style={{ fontSize: 16, fontWeight: 800, marginBottom: 4 }}>Quanto tu tem de verdade?</div>
-              <div style={{ fontSize: 12.5, color: C.muted, marginBottom: 12, lineHeight: 1.45 }}>Gaveta <b style={{ color: C.text }}>mais</b> o que tem no banco.</div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                <Field label="Contei (R$)"><NumInput value={contado} onChange={(v) => { setContado(v); setErroConf(''); }} /></Field>
-                <Field label="No dia"><TextInput type="date" value={dataConf} onChange={setDataConf} /></Field>
+              <div style={{ fontSize: 12.5, color: C.muted, marginBottom: 12, lineHeight: 1.45 }}>O app soma os três. Na maquininha, põe o saldo <b style={{ color: C.text }}>mais</b> o que está “a receber”.</div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
+                {PARTES.map(([k, rot]) => (
+                  <Field key={k} label={rot}><NumInput value={partes[k]} onChange={(v) => { setPartes((p) => ({ ...p, [k]: v })); setErroConf(''); }} /></Field>
+                ))}
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 12 }}>
+                <div style={{ width: 160 }}><TextInput type="date" value={dataConf} onChange={setDataConf} /></div>
+                <div data-total-contado style={{ fontSize: 18, fontWeight: 900, fontVariantNumeric: 'tabular-nums' }}>{contado != null ? brl(contado) : ''}</div>
               </div>
               {diferencaAgora != null && (
                 <div style={{ fontSize: 13.5, marginBottom: 12, color: Math.abs(diferencaAgora) < 0.005 ? C.green : C.amber, fontWeight: 700 }}>
@@ -226,6 +287,13 @@ export default function SaldoDoBar({ receitas = [], despesas = [], conferencias 
             </Card>
           </form>
         </div>
+      )}
+
+      {onTaxa && (
+        <TaxaMaquininha cfg={saldoCfg} despesas={despesas} ancora={conta.ancora}
+          onLigar={(t) => onTaxa({ ...t, ligada: true, desde }, { caixas: dadosCaixa && dadosCaixa.caixas })}
+          onMudar={(t, aPartirDe) => onTaxa(t, { refazerDesde: aPartirDe })}
+          onDesligar={() => onTaxa({ ligada: false })} />
       )}
 
       {/* A LINHA DO TEMPO QUE O DASHBOARD ZERA. */}
@@ -269,6 +337,11 @@ export default function SaldoDoBar({ receitas = [], despesas = [], conferencias 
                 <div style={{ fontSize: 11.5, color: C.faint, fontWeight: 700, marginTop: 2 }}>
                   contou {brl(c.valor)} · app esperava {brl(c.esperado)}
                 </div>
+                {c.partes && Object.keys(c.partes).length > 1 && (
+                  <div style={{ fontSize: 11.5, color: C.faint, marginTop: 1 }}>
+                    {PARTES.filter(([k]) => c.partes[k] != null).map(([k, rot]) => `${rot.toLowerCase()} ${brl(c.partes[k])}`).join(' · ')}
+                  </div>
+                )}
               </div>
               <div style={{ textAlign: 'right', flexShrink: 0 }}>
                 <div style={{ fontSize: 13.5, fontWeight: 800, color: Math.abs(c.diferenca) < 0.005 ? C.green : C.amber }}>
@@ -288,9 +361,8 @@ export default function SaldoDoBar({ receitas = [], despesas = [], conferencias 
         equipamento comprado e lucro que tu tirou pra ti. É diferente do relatório, que mede só o resultado da
         operação. A pergunta aqui não é “o bar deu lucro?”, é “quanto tem na mão?”.
         <br />
-        Venda no cartão conta no dia da venda, mas o dinheiro cai uns dias depois — então pode faltar um pouco
-        no dia em que tu conferir. Conferindo sempre mais ou menos no mesmo ponto do mês, essa diferença fica
-        estável e tu aprende o tamanho dela.
+        Venda no cartão conta no dia da venda, mas o dinheiro cai depois. Por isso, na hora de conferir, soma também o
+        que está “a receber” na maquininha.
       </div>
     </div>
   );

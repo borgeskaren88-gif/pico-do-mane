@@ -7,6 +7,8 @@ import { ContarNoFechamento, ResultadoConferencia, PadraoConferencias } from './
 import { useNomeDoPapel } from './useNomeDoPapel';
 import { LinhaConferir, ContarCedulas, totalCedulas, TabelaConferencia, Pistas, Extrato, MovimentoGaveta, PadraoDiferencas } from './CaixaConferencia';
 import { padraoDasDiferencas, rotuloMovimento } from '../lib/caixaConferencia';
+import { cartaoDoCaixa, lerTaxa, valorDaTaxa } from '../lib/taxaCartao';
+import { receitaDoCaixa } from '../lib/conferirSaldo';
 
 const METODOS = ['Dinheiro', 'Pix', 'Crédito', 'Débito'];
 const hora = (iso) => { if (!iso) return ''; const d = new Date(iso); return isNaN(d.getTime()) ? '' : d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); };
@@ -19,7 +21,7 @@ const dataHora = (iso) => { if (!iso) return ''; const d = new Date(iso); return
 // vendas, fichas e estoque é o servidor, e a lista do que contar vem pronta
 // dele. Assim a noite em que quem fecha é o atendimento dá exatamente o mesmo
 // resultado da noite em que quem fecha é a Karen.
-export default function Caixa({ papel = 'dona', receitas = null, onReceitas = null }) {
+export default function Caixa({ papel = 'dona', receitas = null, onLancar = null, saldoCfg = null }) {
   // Quem abriu o caixa aparece com o nome que a dona deu ao acesso ("CEO").
   const nomeDoPapel = useNomeDoPapel();
   const papelRot = (x) => (x === 'garcom' || x === 'dona' ? nomeDoPapel(x) : '');
@@ -494,6 +496,9 @@ export default function Caixa({ papel = 'dona', receitas = null, onReceitas = nu
                           recebido, que já entrou sozinho) vira receita num toque. */}
                       {papel !== 'garcom' && (() => {
                         const aLancar = Math.round(Math.max(0, num(c.recebido) - num(c.fiadoRecebido?.total)) * 100) / 100;
+                        const taxa = lerTaxa(saldoCfg);
+                        const cartao = cartaoDoCaixa(c);
+                        const fica = taxa.ligada && diaBR(c.abertoEm || c.fechadoEm) >= taxa.desde ? valorDaTaxa(cartao, taxa) : 0;
                         const lancado = Array.isArray(receitas) && receitas.find((r) => r && r.refCaixa === c.id);
                         return (
                           <div style={{ marginTop: 8, paddingTop: 8, borderTop: `1px solid ${C.line}` }}>
@@ -501,15 +506,13 @@ export default function Caixa({ papel = 'dona', receitas = null, onReceitas = nu
                               Venda do dia pra lançar em <b style={{ color: C.text }}>Receitas</b>:{' '}
                               <b style={{ color: C.green, fontVariantNumeric: 'tabular-nums' }}>{brl(aLancar)}</b>
                               {(c.fiadoRecebido?.total || 0) > 0 ? ' — o fiado recebido já entrou sozinho como Recebimento Atrasado.' : ''}
+                              {!lancado && fica > 0.005 ? <span data-taxa-do-caixa> A taxa da maquininha ({brl(fica)}) sai junto, em Despesas.</span> : null}
                             </div>
                             {lancado ? (
                               <div style={{ fontSize: 12.5, color: C.green, fontWeight: 700, marginTop: 7 }}>✓ Já lançado em Receitas.</div>
-                            ) : onReceitas && aLancar > 0.005 ? (
+                            ) : onLancar && aLancar > 0.005 ? (
                               <div style={{ marginTop: 9 }}>
-                                <Btn kind="ok" small onClick={() => onReceitas([{
-                                  id: uid(), data: diaBR(c.abertoEm || c.fechadoEm), categoria: 'Caixa',
-                                  descricao: 'Fechamento do caixa', valor: aLancar, obs: '', refCaixa: c.id,
-                                }, ...receitas])}>Lançar {brl(aLancar)} em Receitas</Btn>
+                                <Btn kind="ok" small onClick={() => onLancar(receitaDoCaixa({ id: c.id, dia: diaBR(c.abertoEm || c.fechadoEm), aLancar }, uid()), { id: c.id, ...cartao })}>Lançar {brl(aLancar)} em Receitas</Btn>
                               </div>
                             ) : null}
                           </div>

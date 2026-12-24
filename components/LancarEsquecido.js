@@ -1,5 +1,5 @@
 'use client';
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { C, Card, Btn, Field, NumInput, TextInput, Select } from './ui';
 import { brl, num, uid, fmtDate, limparNome, CATEGORIAS_DESPESA, FONTES_RECEITA, paraCampo } from '../lib/util';
 
@@ -13,7 +13,7 @@ import { brl, num, uid, fmtDate, limparNome, CATEGORIAS_DESPESA, FONTES_RECEITA,
 // contar — e lançar era ir até Finanças → Despesas, de onde não se via o saldo.
 // Aqui o formulário fica aberto entre um lançamento e outro (quem revisa
 // caderno lança vários seguidos) e o número lá em cima muda a cada um.
-export default function LancarEsquecido({ receitas = [], despesas = [], onReceitas, onDespesas, hoje }) {
+export default function LancarEsquecido({ receitas = [], despesas = [], onReceitas, onDespesas, hoje, pedido = null }) {
   const [aberto, setAberto] = useState(false);
   const [tipo, setTipo] = useState('despesa');
   const [valor, setValor] = useState('');
@@ -22,6 +22,17 @@ export default function LancarEsquecido({ receitas = [], despesas = [], onReceit
   const [data, setData] = useState(hoje);
   const [erro, setErro] = useState('');
   const [feitos, setFeitos] = useState([]);       // o que já lançou nesta sessão
+
+  // Outra parte da tela pediu pra lançar algo ("Lançar o que repassei"): abre já
+  // preenchido e traz o formulário pra frente dela.
+  const caixaRef = useRef(null);
+  useEffect(() => {
+    if (!pedido) return;
+    setAberto(true); setTipo(pedido.tipo || 'despesa'); setCategoria(''); setErro('');
+    setValor(pedido.valor || ''); setDescricao(pedido.descricao || ''); setData(hoje);
+    const t = setTimeout(() => { const el = caixaRef.current; if (el && el.scrollIntoView) el.scrollIntoView({ block: 'center' }); }, 80);
+    return () => clearTimeout(t);
+  }, [pedido]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const ehDespesa = tipo === 'despesa';
   const lista = ehDespesa ? despesas : receitas;
@@ -68,7 +79,7 @@ export default function LancarEsquecido({ receitas = [], despesas = [], onReceit
 
   return (
     <Card data-lancar-esquecido style={{ marginBottom: 14, borderColor: cor }}>
-      <form onSubmit={(e) => { e.preventDefault(); lancar(); }}>
+      <form ref={caixaRef} onSubmit={(e) => { e.preventDefault(); lancar(); }}>
         <div style={{ fontSize: 15, fontWeight: 800, marginBottom: 10 }}>Lançar o que esqueci</div>
         <div style={{ display: 'flex', gap: 6, marginBottom: 12 }}>
           {[['despesa', 'Saiu dinheiro'], ['receita', 'Entrou dinheiro']].map(([v, rot]) => (

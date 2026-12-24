@@ -60,7 +60,7 @@ function Delta({ atual, anterior, boaSubida = true }) {
 import { brl, num, totalCompra, todayISO, ymOf, limparNome, weekday, fmtDate, mesLabel, addDays, FONTES_RECEITA, FONTES_NAO_OPERACIONAL, CUSTO_VARIAVEL, DESPESA_OPERACIONAL, DESPESA_NAO_OPERACIONAL, CATEGORIAS_DESPESA, CATEGORIAS_PRODUTO, DIAS, MESES, pctBR } from '../lib/util';
 import { cmvDoMes, lerCMV, evolucaoCMV, compararCMV, variacaoProdutos, estoqueNoMes } from '../lib/cmv';
 
-export default function Relatorios({ diario, receitas, despesas, mes, setMes, vendas = [], compras = [], estoque = [], fichas = [], cardapio = [], negocio = '', contasFixas = null }) {
+export default function Relatorios({ diario, receitas, despesas, mes, setMes, vendas = [], compras = [], estoque = [], fichas = [], cardapio = [], negocio = '', contasFixas = null, saldoCfg = null }) {
   const [verDias, setVerDias] = useState(false); // abre o dia a dia da previsão
   const [verCMV, setVerCMV] = useState(false);   // abre a lista de produtos do CMV
   // O MIÚDO FICA DOBRADO.
@@ -228,7 +228,7 @@ export default function Relatorios({ diario, receitas, despesas, mes, setMes, ve
   const temPadraoSemana = porDiaSemana.some((d) => d.receita > 0 || d.despesa > 0);
 
   // As duas contas que o DRE não responde: o que vem, e o que é dela de fato.
-  const proximos30 = useMemo(() => previsao30({ despesas, compras, contasFixas }, vendas), [despesas, compras, vendas, contasFixas]);
+  const proximos30 = useMemo(() => previsao30({ despesas, compras, contasFixas, saldoCfg }, vendas), [despesas, compras, vendas, contasFixas, saldoCfg]);
   const disp = useMemo(() => disponivelDeVerdade({ receitas, despesas, compras, estoque }, vendas, mes), [receitas, despesas, compras, estoque, vendas, mes]);
   const ddmm = (d) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
   const piorDia = proximos30.linhas.length ? proximos30.linhas.reduce((p, l) => (l.saldo < p.saldo ? l : p), proximos30.linhas[0]) : null;
