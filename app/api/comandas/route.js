@@ -8,6 +8,7 @@ import { precoAgora, promoValeAgora } from '../../../lib/promocao';
 import { fiadoEmAberto, situacaoFiado } from '../../../lib/clientes';
 import { lerNegocio } from '../../../lib/negocio';
 import { modoDaCasa, ehPulseira, telefoneValido, telefoneBonito, registrarCliente } from '../../../lib/comandas';
+import { mesmaComanda } from '../../../lib/conferirSaldo';
 import { enviarPush, notificarEstoqueCritico, notificarComandaFechada, notificarSaidaSemVenda } from '../../../lib/push';
 
 export const dynamic = 'force-dynamic';
@@ -78,6 +79,25 @@ async function gravarComanda(sb, c) {
   );
   if (error) throw error;
 }
+
+// MEXER NUMA COMANDA QUE JÁ EXISTE — sem trazer de volta a que já fechou.
+//
+// 16/12, mesa 001: a conta fechou às 23h15, virou venda, e 57 segundos depois a
+// MESMA comanda (aberta no mesmo milésimo) fechou de novo: R$ 89,09 contados
+// duas vezes. Havia dois jeitos de ela sobreviver ao fechamento: o banco
+// engasgar na hora de apagar, ou outro aparelho gravar nela, com a cópia lida um
+// segundo antes, logo depois de apagada — o "grava ou cria" de cima CRIAVA de
+// novo. Os dois estão fechados: este aqui, e a trava em fecharComanda.
+//
+// Aqui só ATUALIZA. Se a linha não existe mais, é porque a conta já fechou.
+async function atualizarComanda(sb, c) {
+  const { data, error } = await sb.from('pdm_dados')
+    .update({ valor: c, atualizado_em: new Date().toISOString() })
+    .eq('chave', chaveDe(c.id)).select('chave');
+  if (error) throw error;
+  return Array.isArray(data) && data.length > 0;
+}
+const JA_FECHOU = () => NextResponse.json({ ok: false, erro: 'Comanda não encontrada ou já fechada.' }, { status: 404 });
 
 // Total da comanda (qtd x preço de cada item).
 function totalDe(c) {
@@ -236,14 +256,13 @@ function assinaturaItens(itens) {
 // logo em seguida (a pessoa toca de novo achando que não foi).
 const JANELA_MESA = 15 * 60 * 1000;
 const JANELA_BALCAO = 3 * 60 * 1000;
-async function vendaParecida(sb, c, total) {
+function vendaParecida(vendas, c, total) {
   const assin = assinaturaItens(c.itens);
   if (!assin) return null;
   const balcao = !!c.balcao;
   const janela = balcao ? JANELA_BALCAO : JANELA_MESA;
-  const { data } = await sb.from('pdm_dados').select('valor').like('chave', 'venda:%');
   const agora = Date.now();
-  const igual = (data || []).map((r) => r && r.valor)
+  const igual = vendas
     .filter((v) => v && v.fechadaEm && agora - Date.parse(v.fechadaEm) < janela
       && (balcao ? !!v.balcao : (!v.balcao && String(v.mesa) === String(c.mesa)))
       && Math.abs((Number(v.total) || 0) - total) < 0.01 && assinaturaItens(v.itens) === assin)
@@ -380,8 +399,22 @@ async function fecharComanda(sb, c, body, p) {
     // não entrou e a garrafa baixa dose que não saiu. Se a MESMA mesa (ou o
     // balcão) acabou de fechar uma conta com OS MESMOS itens e o MESMO total,
     // o app pergunta antes. Confirmou (é outra conta igual)? Fecha.
+    const { data: vendaRows } = await sb.from('pdm_dados').select('valor').like('chave', 'venda:%');
+    const jaVendidas = (vendaRows || []).map((r) => r && r.valor).filter(Boolean);
+    // ESTA MESMA COMANDA JÁ VIROU VENDA? Aí não há o que perguntar: a primeira
+    // valeu e o que sobrou na mesa é resto. Tira o resto e responde que fechou —
+    // nem o "OK, é outra conta" passa daqui, porque não é outra, é esta.
+    if (!c.balcao) {
+      const cara = assinaturaItens(c.itens);
+      const jaFoi = jaVendidas.find((v) => mesmaComanda({ ...c, comandaId: c.id, id: `comanda-${c.id}` }, v)
+        && Math.abs((Number(v.total) || 0) - total) < 0.01 && assinaturaItens(v.itens) === cara);
+      if (jaFoi) {
+        if (c.persistida !== false) await sb.from('pdm_dados').delete().eq('chave', chaveDe(c.id));
+        return { venda: jaFoi };
+      }
+    }
     if (!body?.confirmarRepetida) {
-      const repetida = await vendaParecida(sb, c, total);
+      const repetida = vendaParecida(jaVendidas, c, total);
       if (repetida) {
         return {
           falhou: true, status: 409, repetida,
@@ -393,6 +426,8 @@ async function fecharComanda(sb, c, body, p) {
     const { data: caixaRows } = await sb.from('pdm_dados').select('valor').like('chave', 'caixa:%');
     const caixaAberto = (caixaRows || []).map((r) => r.valor).find((x) => x && x.aberto);
     const venda = {
+      // De qual comanda veio: é o que impede a mesma de virar duas vendas.
+      ...(c.balcao ? {} : { comandaId: c.id }),
       id: uid(), data: diaOperacional(), mesa: c.mesa, ...(ehPulseira(c) ? { pulseira: true, telefone: c.telefone || '' } : {}), total, subtotal, servico, desconto, descontoPct, pessoas,
       // Os parciais entram na venda como pagamento normal: foi dinheiro que
       // entrou nesta conta, só que mais cedo. O caixa soma daqui.
@@ -436,8 +471,12 @@ async function fecharComanda(sb, c, body, p) {
     // A comanda do balcão nunca chegou a ser gravada (nasce e fecha no mesmo
     // pedido), então não há linha pra apagar.
     if (c.persistida !== false) {
-      const { error: eD } = await sb.from('pdm_dados').delete().eq('chave', chaveDe(c.id));
-      if (eD) throw eD;
+      // A venda já está salva. Se o banco engasgar bem aqui, tenta de novo; e se
+      // nem assim sair, segue em frente: dizer "deu erro" faria a pessoa fechar
+      // outra vez, e a trava lá de cima já reconhece a comanda que sobrou.
+      const apagar = () => sb.from('pdm_dados').delete().eq('chave', chaveDe(c.id));
+      const { error: eD } = await apagar();
+      if (eD) await apagar();
     }
     // Baixa do estoque pela ficha técnica dos itens vendidos. Best-effort: se
     // algo falhar aqui, a venda NÃO é afetada (a reconciliação pega depois,
@@ -933,7 +972,7 @@ export async function POST(request) {
       // A HORA DO ÚLTIMO PEDIDO. É o que o mapa de mesas usa pra pintar a
       // mesa que está há tempo sem pedir nada (amarela, depois vermelha).
       c.pedidoEm = new Date().toISOString();
-      await gravarComanda(sb, c);
+      if (!(await atualizarComanda(sb, c))) return JA_FECHOU();
       return NextResponse.json({ ok: true, comanda: c });
     }
 
@@ -944,14 +983,14 @@ export async function POST(request) {
       const antes = c.itens.find((it) => it.id === itemId);
       if (antes && qtd > (Number(antes.qtd) || 0)) c.pedidoEm = new Date().toISOString();
       c.itens = qtd <= 0 ? c.itens.filter((it) => it.id !== itemId) : c.itens.map((it) => (it.id === itemId ? { ...it, qtd } : it));
-      await gravarComanda(sb, c);
+      if (!(await atualizarComanda(sb, c))) return JA_FECHOU();
       return NextResponse.json({ ok: true, comanda: c });
     }
 
     if (acao === 'remover') {
       const itemId = txt(body?.itemId, 40);
       c.itens = c.itens.filter((it) => it.id !== itemId);
-      await gravarComanda(sb, c);
+      if (!(await atualizarComanda(sb, c))) return JA_FECHOU();
       return NextResponse.json({ ok: true, comanda: c });
     }
 
@@ -963,7 +1002,7 @@ export async function POST(request) {
       if ('obs' in body) c.obs = txt(body?.obs, 200);
       if ('pessoas' in body) { const n = Math.floor(Number(body?.pessoas)); c.pessoas = n >= 1 && n <= 99 ? n : 0; }
       if ('servico' in body) c.servico = !!body.servico; // taxa de 10% liga/desliga
-      await gravarComanda(sb, c);
+      if (!(await atualizarComanda(sb, c))) return JA_FECHOU();
       return NextResponse.json({ ok: true, comanda: c });
     }
 
@@ -1004,7 +1043,7 @@ export async function POST(request) {
         em: new Date().toISOString(), por: p,
       };
       const atualizada = { ...c, parciais: [...arrP(c.parciais), parcial] };
-      await gravarComanda(sb, atualizada);
+      if (!(await atualizarComanda(sb, atualizada))) return JA_FECHOU();
       return NextResponse.json({ ok: true, comanda: atualizada, jaPago: Math.round((jaPago + valor) * 100) / 100 });
     }
 
@@ -1015,7 +1054,7 @@ export async function POST(request) {
       const depois = antes.filter((x) => x && x.id !== parcialId);
       if (depois.length === antes.length) return NextResponse.json({ ok: false, erro: 'Pagamento não encontrado.' }, { status: 404 });
       const atualizada = { ...c, parciais: depois };
-      await gravarComanda(sb, atualizada);
+      if (!(await atualizarComanda(sb, atualizada))) return JA_FECHOU();
       return NextResponse.json({ ok: true, comanda: atualizada, jaPago: somaParciais(atualizada) });
     }
 

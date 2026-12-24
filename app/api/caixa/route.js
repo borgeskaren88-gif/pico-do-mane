@@ -9,6 +9,8 @@ import {
   esperadoPorForma, compararFormas, limparConferido, pistasDoCaixa, extratoDoCaixa,
   fiadosEmAberto, recebidosForaDoCaixa, diaBR, rotuloVenda, somaMovimentos, FORMAS_TROCA,
 } from '../../../lib/caixaConferencia';
+import { cartaoDoCaixa } from '../../../lib/taxaCartao';
+import { resumirCaixa, vendasEmDobro } from '../../../lib/conferirSaldo';
 
 export const dynamic = 'force-dynamic';
 
@@ -260,6 +262,23 @@ export async function GET(request) {
     }
 
     const todas = await todasAsVendas(sb);
+
+    // PRA CONFERIR O "QUANTO EU TENHO": os caixas desde a última contagem, só
+    // com os números que a conta usa, e a comanda que virou venda duas vezes.
+    // É tela de dinheiro da casa: só a dona.
+    const desde = String(params.get('saldo') || '');
+    if (/^\d{4}-\d{2}-\d{2}$/.test(desde)) {
+      if (p !== 'dona') return NextResponse.json({ ok: false, erro: 'Não autorizado.' }, { status: 403 });
+      const lista = caixas
+        .map((c) => ({ c, dia: diaBR(c.abertoEm || c.fechadoEm) }))
+        .filter((x) => x.dia >= desde)
+        .map(({ c, dia }) => resumirCaixa(c, { dia, cartao: cartaoDoCaixa(c) }));
+      return NextResponse.json({
+        ok: true,
+        caixas: lista.filter((c) => !c.aberto), abertos: lista.filter((c) => c.aberto),
+        repetidas: vendasEmDobro(todas.filter((v) => v && v.data >= desde)),
+      });
+    }
 
     // O EXTRATO DE UM CAIXA JÁ FECHADO — pra caçar a sobra no dia seguinte,
     // com o extrato do banco na mão. Coisa de quem confere (o resto fecha às cegas).

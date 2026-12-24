@@ -162,8 +162,11 @@ http.createServer(async (req, res) => {
   if (req.method === 'PATCH') {
     const patch = JSON.parse((await corpo(req)) || '{}');
     const passa = filtrar(u.searchParams);
-    for (const [ch, v] of dados.entries()) if (passa(ch)) { dados.set(ch, { ...v, ...patch.valor }); escritas += 1; }
-    return responder([], rotulo);
+    // Igual ao banco de verdade: TROCA o valor inteiro, só do que existe, e
+    // devolve o que mudou. Quem atualiza o que já foi apagado recebe zero linhas.
+    const mudou = [];
+    for (const [ch, v] of [...dados.entries()]) if (passa(ch)) { dados.set(ch, 'valor' in patch ? patch.valor : v); escritas += 1; mudou.push({ chave: ch, valor: dados.get(ch) }); }
+    return responder(mudou, rotulo);
   }
 
   res.writeHead(405); res.end();
