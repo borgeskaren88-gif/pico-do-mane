@@ -3,8 +3,8 @@ import { NextResponse } from 'next/server';
 import { nomeCookie, papelDaSessao } from '../../../lib/auth';
 import { bancoDaSessao } from '../../../lib/negocioAtual';
 import { novoItemEstoque, aplicarMovimentoItem, editarMetadadosItem, aplicarBaixasVendas, aplicarEntradasEstoque, recalcularCustosPelasCompras, resolverCompraNoEstoque, entradaDaCompra, fundirItens, repontarFichas, tirarDasFichas, repontarCompras, comprasPendentesDeEstoque, igualNome, ehPorcionado, linhaDe } from '../../../lib/estoque';
-import { separarSacos, abastecerLinha, contarPorcao } from '../../../lib/porcoes';
-import { limparNome, num, numQtd, todayISO } from '../../../lib/util';
+import { separarSacos, abastecerLinha, contarPorcao, consumoPorSaco } from '../../../lib/porcoes';
+import { limparNome, num, numQtd, qtd3, todayISO } from '../../../lib/util';
 import { notificarEstoqueCritico, notificarSaidaSemVenda } from '../../../lib/push';
 import { lerNegocio, nomeDoPapel } from '../../../lib/negocio';
 import { desfazerContagensDoDia } from '../../../lib/controleDoses';
@@ -220,14 +220,19 @@ async function executar(p, body) {
       if (acao === 'porcaoSeparar') {
         const bruto = itens.find((it) => it.id === alvo.separar.brutoId);
         if (!bruto) return NextResponse.json({ ok: false, erro: 'O pacote fechado desse item não está mais no estoque.' }, { status: 400 });
-        r = separarSacos(alvo, bruto, body?.sacos, quem);
+        const usado = numQtd(body?.usado);
+        const viraSaco = Math.round(num(body?.sacos)) * consumoPorSaco(alvo, bruto);
+        if (usado > 0 && usado < viraSaco - 0.0005) {
+          return NextResponse.json({ ok: false, erro: 'O peso antes de limpar é menor que o dos saquinhos. Confere os dois.' }, { status: 400 });
+        }
+        r = separarSacos(alvo, bruto, body?.sacos, quem, usado);
         if (r) brutoNovo = r.bruto;
       } else if (acao === 'porcaoAbastecer') {
         r = abastecerLinha(alvo, body?.sacos, quem);
         if (!r) return NextResponse.json({ ok: false, erro: 'O Salva-Vidas está vazio — não tem o que levar pra frente.' }, { status: 400 });
       } else {
         const brutoDe = itens.find((it) => it.id === alvo.separar.brutoId) || null;
-        r = contarPorcao(alvo, body?.linha, body?.salva, quem, brutoDe, body?.tirarDoPacote === true);
+        r = contarPorcao(alvo, body?.linha, body?.salva, quem, brutoDe, body?.tirarDoPacote === true, body?.inteira == null ? null : numQtd(body.inteira));
         if (r && r.bruto) brutoNovo = r.bruto;
       }
       if (!r) return NextResponse.json({ ok: false, erro: 'Não consegui registrar. Confere a quantidade.' }, { status: 400 });
@@ -239,11 +244,25 @@ async function executar(p, body) {
       // Separar consome o pacote fechado: é a hora certa de avisar que ele
       // cruzou o mínimo, porque é agora que dá tempo de comprar.
       if (brutoNovo) { try { await notificarEstoqueCritico(sb, arr(blob.estoque), itens); } catch (e) { /* push nunca quebra o movimento */ } }
+      if (r.limpeza > 0) {
+        try {
+          await notificarSaidaSemVenda(sb, { titulo: `Perda na limpeza: ${limparNome(brutoNovo.nome)}`, descricao: `${qtd3(r.limpeza)} ${brutoNovo.unidade || 'un'} · ${quem}`, valor: r.limpeza * num(brutoNovo.custo) });
+        } catch (e) { /* push nunca quebra o movimento */ }
+      }
       return NextResponse.json({ ok: true, itens: itensPara(p, novo.estoque) });
     }
 
     // A partir daqui, só a dona.
     if (p !== 'dona') return NextResponse.json({ ok: false, erro: 'Essa ação é só da dona.' }, { status: 403 });
+
+    // "Vem um pacote de 2 kg": o tamanho do pacote inteiro. Zero apaga.
+    if (acao === 'porcaoPacote') {
+      const alvo = itens.find((it) => it.id === String(body?.id || ''));
+      if (!ehPorcionado(alvo)) return NextResponse.json({ ok: false, erro: 'Item não encontrado.' }, { status: 404 });
+      itens = itens.map((it) => (it === alvo ? editarMetadadosItem(it, { separar: { ...it.separar, pacote: numQtd(body?.pacote) } }) : it));
+      const novo = await gravarEstoque(sb, blob, { estoque: itens });
+      return NextResponse.json({ ok: true, itens: novo.estoque });
+    }
 
     // ESCONDER DA LISTA (e mostrar de novo). O item não some do estoque nem das
     // fichas — só deixa de aparecer na lista e de entrar nos avisos de "comprar".
