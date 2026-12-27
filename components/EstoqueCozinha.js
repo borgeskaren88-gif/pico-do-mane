@@ -1,8 +1,8 @@
 'use client';
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { C, Card, Btn, TextInput, QtdInput, Empty, SecTitle, PageTitle } from './ui';
-import { num, fmtDate, todayISO, diaOperacional, CATEGORIAS_PRODUTO, numQtd } from '../lib/util';
-import { diasParaVencer, nivelValidade, textoValidade, itensVencendo, ehPorcionado } from '../lib/estoque';
+import { num, fmtDate, todayISO, diaOperacional, CATEGORIAS_PRODUTO, numQtd, qtd3 } from '../lib/util';
+import { diasParaVencer, nivelValidade, textoValidade, itensVencendo, ehPorcionado, tirouDoSaldo } from '../lib/estoque';
 
 // Quem mexe na geladeira e no freezer é a cozinha — então o aviso de validade
 // tem que estar aqui também, não só na tela da dona.
@@ -108,7 +108,7 @@ export default function EstoqueCozinha() {
           </button>
           {abertaCat && <div>
           {g.itens.map((it) => {
-            const saldo = num(it.saldo);
+            const saldo = qtd3(num(it.saldo));
             const aberto = verMov === it.id;
             const dias = saldo > 0 ? diasParaVencer(it, hoje) : null;
             const corVal = CORES_VAL[nivelValidade(dias)] || '';
@@ -176,8 +176,8 @@ export default function EstoqueCozinha() {
                     {(it.movimentos || []).slice(0, 12).map((m) => (
                       <div key={m.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 12, color: C.muted, padding: '3px 0' }}>
                         <span>{fmtDate(m.data)} · {m.motivo}</span>
-                        <span style={{ fontVariantNumeric: 'tabular-nums', color: (m.tipo === 'saida' || m.tipo === 'venda') ? C.red : m.tipo === 'contagem' ? C.muted : C.green }}>
-                          {(m.tipo === 'saida' || m.tipo === 'venda') ? '−' : m.tipo === 'contagem' ? '=' : '+'}{m.tipo === 'contagem' ? m.saldoDepois : num(m.qtd)} → {m.saldoDepois}
+                        <span style={{ fontVariantNumeric: 'tabular-nums', color: tirouDoSaldo(m) ? C.red : m.tipo === 'contagem' ? C.muted : C.green }}>
+                          {tirouDoSaldo(m) ? '−' : m.tipo === 'contagem' ? '=' : '+'}{qtd3(m.tipo === 'contagem' ? m.saldoDepois : num(m.qtd))}{num(m.semSaldo) > 0 ? ` (${qtd3(m.semSaldo)} sem saldo)` : ''} → {qtd3(m.saldoDepois)}
                         </span>
                       </div>
                     ))}

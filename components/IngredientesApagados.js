@@ -1,8 +1,9 @@
 'use client';
 import React, { useMemo, useState } from 'react';
 import { C, Card, Btn, Icone, inputStyle } from './ui';
-import { brl, num, numQtd, limparNome } from '../lib/util';
-import { ingredientesApagados, qtdNaUnidadeDoItem, conversaoDaReceita } from '../lib/estoque';
+import { brl, num, numQtd, limparNome, diaOperacional } from '../lib/util';
+import { ingredientesApagados, qtdNaUnidadeDoItem, conversaoDaReceita, sugerirItemEstoque } from '../lib/estoque';
+import { vendidosNoPeriodo } from '../lib/naoSaiu';
 
 // FICHA QUE PEDE UM INGREDIENTE QUE JÁ NÃO EXISTE.
 //
@@ -14,8 +15,20 @@ import { ingredientesApagados, qtdNaUnidadeDoItem, conversaoDaReceita } from '..
 // ingrediente), escolhe o item certo uma vez, e troca em todas as fichas.
 const qtdTxt = (q) => String(Math.round(numQtd(q) * 1000) / 1000).replace('.', ',');
 
-function Grupo({ g, estoque, onAcao }) {
-  const [para, setPara] = useState('');
+// O palpite. Do ingrediente apagado não sobrou nem o nome, mas quando um produto
+// é SÓ ele ("Gelo - Pacote"), o nome do produto entrega. Só vale se a unidade da
+// ficha conversa com a do item.
+function palpite(g, estoque) {
+  const u = g.usos.find((x) => x.sozinho);
+  const s = u && sugerirItemEstoque(u.nome, estoque);
+  return s && g.usos.every((x) => conversaoDaReceita(x.unidade, s.item).ok) ? s.item.id : '';
+}
+
+function Grupo({ g, estoque, vendidos, onAcao }) {
+  const sugerido = useMemo(() => palpite(g, estoque), [g, estoque]);
+  const [escolha, setPara] = useState(null);
+  const para = escolha == null ? sugerido : escolha;
+  const vendeu = g.usos.reduce((s, u) => s + (vendidos.get(u.cardapioId)?.qtd || 0), 0);
   const [busy, setBusy] = useState(false);
   const [erro, setErro] = useState('');
   const item = estoque.find((e) => e.id === para);
@@ -37,6 +50,7 @@ function Grupo({ g, estoque, onAcao }) {
   return (
     <div data-ingrediente-apagado={g.estoqueId} style={{ borderTop: `1px solid ${C.hair}`, paddingTop: 12, marginTop: 12 }}>
       <div style={{ fontSize: 13.5, fontWeight: 700, color: C.text }}>{n === 1 ? '1 produto pede' : `${n} produtos pedem`} o mesmo ingrediente apagado:</div>
+      {vendeu > 0 && <div style={{ fontSize: 12.5, color: C.amber, fontWeight: 700, marginTop: 3 }}>{vendeu === 1 ? 'Vendeu 1' : `Vendeu ${Math.round(vendeu)}`} em 30 dias sem tirar esse ingrediente do estoque.</div>}
       <div style={{ fontSize: 13, color: C.muted, lineHeight: 1.6, marginTop: 4 }}>
         {g.usos.map((u) => {
           const conv = item && conversaoDaReceita(u.unidade, item).ok ? qtdNaUnidadeDoItem(u.qtd, u.unidade, item) : null;
@@ -55,6 +69,7 @@ function Grupo({ g, estoque, onAcao }) {
         <option value="">Qual item do estoque é esse?</option>
         {estoque.map((e) => <option key={e.id} value={e.id}>{limparNome(e.nome)} ({e.unidade})</option>)}
       </select>
+      {sugerido && para === sugerido && <div style={{ fontSize: 12.5, color: C.muted, marginTop: 6 }}>Parece ser esse. Confere antes de trocar.</div>}
       {semConversa.length > 0 && (
         <div style={{ fontSize: 12.5, color: C.amber, marginTop: 8, lineHeight: 1.45 }}>
           A ficha está em <b>{semConversa[0].unidade}</b> e o estoque desse item está em <b>{item.unidade}</b>, sem dizer quanto vem em cada um. Preenche o conteúdo dele no Estoque antes, ou escolhe outro.
@@ -69,7 +84,8 @@ function Grupo({ g, estoque, onAcao }) {
   );
 }
 
-export default function IngredientesApagados({ fichas = [], cardapio = [], estoque = [], onAcao }) {
+export default function IngredientesApagados({ fichas = [], cardapio = [], estoque = [], vendas = [], onAcao }) {
+  const vendidos = useMemo(() => vendidosNoPeriodo(vendas, diaOperacional()), [vendas]);
   const grupos = useMemo(() => ingredientesApagados(fichas, cardapio, estoque), [fichas, cardapio, estoque]);
   const ordenado = useMemo(
     () => [...estoque].sort((a, b) => (a.nome || '').localeCompare(b.nome || '', 'pt-BR', { sensitivity: 'base' })),
@@ -84,7 +100,7 @@ export default function IngredientesApagados({ fichas = [], cardapio = [], estoq
       <div style={{ fontSize: 13, color: C.muted, lineHeight: 1.5, marginTop: 4 }}>
         Quando esses produtos são vendidos, o ingrediente não baixa e o custo deles aparece menor do que é. Diz qual é o item certo e eu troco em todas as fichas.
       </div>
-      {grupos.map((g) => <Grupo key={g.estoqueId} g={g} estoque={ordenado} onAcao={onAcao} />)}
+      {grupos.map((g) => <Grupo key={g.estoqueId} g={g} estoque={ordenado} vendidos={vendidos} onAcao={onAcao} />)}
     </Card>
   );
 }

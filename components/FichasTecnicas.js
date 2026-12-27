@@ -1,7 +1,7 @@
 'use client';
 import React, { useState, useMemo, useEffect } from 'react';
 import { C, Card, Btn, Field, Select, NumInput, Empty, SecTitle, PageTitle, inputStyle, Icone } from './ui';
-import { num, uid, paraCampo, brl, todayISO, ymOf } from '../lib/util';
+import { num, uid, paraCampo, brl, todayISO, ymOf, qtd3 } from '../lib/util';
 import { UNIDADES, detalheProducao } from '../lib/estoque';
 import { estoqueNoMes } from '../lib/cmv';
 import { fichaCompleta } from '../lib/fichaCompleta';
@@ -188,7 +188,7 @@ export default function FichasTecnicas({ cardapio = [], estoque = [], fichas = [
       </Card>
 
       {/* Antes de tudo: ficha quebrada é custo errado agora. */}
-      <IngredientesApagados fichas={fichas} cardapio={cardapio} estoque={estoque} onAcao={onAcao} />
+      <IngredientesApagados fichas={fichas} cardapio={cardapio} estoque={estoque} vendas={vendas} onAcao={onAcao} />
 
       {/* O ÓLEO QUE FALTA EM TODA FICHA.
           Fica aqui em cima, antes do modelo: é o buraco de custo que ela tem
@@ -291,7 +291,7 @@ export default function FichasTecnicas({ cardapio = [], estoque = [], fichas = [
                     {rende > 0 ? <><Icone nome="alerta" style={{ marginRight: 4 }} />trava no </> : '✗ falta '}<b>{prod.gargalo.nome}</b>
                     {prod.gargalo.saldo != null && (prod.gargalo.aSeparar > 0
                       ? ` (só dá pra ~${prod.gargalo.possivel}: ${prod.gargalo.prontos} prontos + ${prod.gargalo.aSeparar} pra separar)`
-                      : ` (só dá pra ~${prod.gargalo.possivel}; tem ${num(prod.gargalo.saldo)} ${prod.gargalo.unidade || ''})`)}
+                      : ` (só dá pra ~${prod.gargalo.possivel}; tem ${qtd3(num(prod.gargalo.saldo))} ${prod.gargalo.unidade || ''})`)}
                   </div>
                 )}
               </div>

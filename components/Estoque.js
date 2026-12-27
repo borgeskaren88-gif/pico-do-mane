@@ -1,11 +1,13 @@
 'use client';
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { C, Card, Btn, Field, TextInput, NumInput, Select, Empty, Resumo, SecTitle, PageTitle, inputStyle, QtdInput, Icone } from './ui';
-import { brl, num, fmtDate, limparNome, todayISO, diaOperacional, CATEGORIAS_PRODUTO, numQtd, paraCampo } from '../lib/util';
+import { brl, num, fmtDate, limparNome, todayISO, diaOperacional, CATEGORIAS_PRODUTO, numQtd, paraCampo, qtd3 } from '../lib/util';
 import { analisarAbastecimento } from '../lib/abastecimento';
 import PainelAbastecimento from './PainelAbastecimento';
+import IngredientesApagados from './IngredientesApagados';
+import NaoSaiu from './NaoSaiu';
 import EstoqueCartoes from './EstoqueCartoes';
-import { UNIDADES, UNIDADES_CONTEUDO, MOTIVOS_SAIDA, custoPelasCompras, igualNome, diasParaVencer, nivelValidade, textoValidade, itensVencendo, gruposDuplicados, fatorEntre, leituraDeReposicao, curvaABC, ordenarLotes, coberturaEmDias, insumosComUnidadeSolta, conteudoContradiz, comprasComCustoEstranho, conversaoDaReceita, ehPorcionado, linhaDe, salvaDe, pratosQueUsam } from '../lib/estoque';
+import { UNIDADES, UNIDADES_CONTEUDO, MOTIVOS_SAIDA, custoPelasCompras, igualNome, diasParaVencer, nivelValidade, textoValidade, itensVencendo, gruposDuplicados, fatorEntre, leituraDeReposicao, curvaABC, ordenarLotes, tirouDoSaldo, coberturaEmDias, insumosComUnidadeSolta, conteudoContradiz, comprasComCustoEstranho, conversaoDaReceita, ehPorcionado, linhaDe, salvaDe, pratosQueUsam } from '../lib/estoque';
 import { painelDasPorcoes, consumoPorSaco, porcoesSemFicha, fichasComPacoteESaco, sacosAMais } from '../lib/porcoes';
 import { prazoDeEntregaDoProduto } from '../lib/cotacao';
 import EntradaPorVoz from './EntradaPorVoz';
@@ -153,7 +155,7 @@ function PenteFino({ grupos, onJuntar, onIgnorar, ocupado }) {
   );
 }
 
-export default function Estoque({ itens = [], carregado = true, onAcao, compras = [], cotacoes = [], fichas = [], cardapio = [], duplicadosIgnorados = [], onRepor, onLevarPraCompras, naLista = new Set(), pendentesNaLista = 0, onVerLista }) {
+export default function Estoque({ vendas = [], naoUsam = [], onMontarFicha, itens = [], carregado = true, onAcao, compras = [], cotacoes = [], fichas = [], cardapio = [], duplicadosIgnorados = [], onRepor, onLevarPraCompras, naLista = new Set(), pendentesNaLista = 0, onVerLista }) {
   const [novo, setNovo] = useState(itemVazio());
   const [editId, setEditId] = useState(null);
   const [acao, setAcao] = useState(null);   // { id, tipo: 'entrada'|'saida'|'contagem' }
@@ -596,6 +598,10 @@ export default function Estoque({ itens = [], carregado = true, onAcao, compras 
 
       {/* O QUE FAZER HOJE — a resposta em português, no topo. */}
       <PainelAbastecimento analise={analise} onPorNaLista={onRepor ? reporNaLista : null} onEsconder={esconder} ocupado={busy} />
+
+      {/* VENDEU E NÃO SAIU: ingrediente apagado, produto sem ficha, saldo zerado. */}
+      <IngredientesApagados fichas={fichas} cardapio={cardapio} estoque={itens} vendas={vendas} onAcao={onAcao} />
+      <NaoSaiu vendas={vendas} fichas={fichas} cardapio={cardapio} estoque={itens} naoUsam={naoUsam} onAcao={onAcao} onMontarFicha={onMontarFicha} />
 
       {/* UNIDADE SOLTA — o erro mais caro que o sistema consegue cometer em
           silêncio. A receita pede ml, o item está em pote, e ninguém disse
@@ -1328,8 +1334,8 @@ export default function Estoque({ itens = [], carregado = true, onAcao, compras 
                         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 12, color: C.muted, alignItems: 'center' }}>
                           <span style={{ minWidth: 0 }}>{fmtDate(m.data)} · {m.motivo}</span>
                           <span style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
-                            <span style={{ fontVariantNumeric: 'tabular-nums', color: (m.tipo === 'saida' || m.tipo === 'venda') ? C.red : m.tipo === 'contagem' ? C.muted : C.green }}>
-                              {(m.tipo === 'saida' || m.tipo === 'venda') ? '−' : m.tipo === 'contagem' ? '=' : '+'}{m.tipo === 'contagem' ? m.saldoDepois : num(m.qtd)} → {m.saldoDepois}
+                            <span style={{ fontVariantNumeric: 'tabular-nums', color: tirouDoSaldo(m) ? C.red : m.tipo === 'contagem' ? C.muted : C.green }}>
+                              {tirouDoSaldo(m) ? '−' : m.tipo === 'contagem' ? '=' : '+'}{qtd3(m.tipo === 'contagem' ? m.saldoDepois : num(m.qtd))}{num(m.semSaldo) > 0 ? ` (${qtd3(m.semSaldo)} sem saldo)` : ''} → {qtd3(m.saldoDepois)}
                             </span>
                             <button onClick={() => setMenuMov(menu ? null : m.id)} title="Corrigir esta linha" style={{ background: 'none', border: 'none', color: menu ? C.accent : C.faint, cursor: 'pointer', fontSize: 15, lineHeight: 1, padding: '0 2px' }}>×</button>
                           </span>

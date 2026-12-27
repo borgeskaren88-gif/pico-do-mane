@@ -2,6 +2,7 @@ import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import { nomeCookie, papelDaSessao } from '../../../lib/auth';
 import { bancoDaSessao } from '../../../lib/negocioAtual';
+import { lerComEtiqueta, gravarSeForAMesma } from '../../../lib/painelSeguro';
 
 export const dynamic = 'force-dynamic';
 
@@ -46,9 +47,8 @@ export async function POST(request) {
   }
   try {
     const sb = bancoDaSessao();
-    const { data, error } = await sb.from('pdm_dados').select('valor').eq('chave', CHAVE).maybeSingle();
-    if (error) throw error;
-    const blob = data?.valor || {};
+    const lido = await lerComEtiqueta(sb);
+    const blob = lido.valor;
     const garrafas = Array.isArray(blob.garrafas) ? blob.garrafas.slice() : [];
 
     if (body?.acao === 'abrir') {
@@ -74,11 +74,7 @@ export async function POST(request) {
       return NextResponse.json({ ok: false, erro: 'Ação inválida.' }, { status: 400 });
     }
 
-    const { error: err2 } = await sb.from('pdm_dados').upsert(
-      { chave: CHAVE, valor: { ...blob, garrafas }, atualizado_em: new Date().toISOString() },
-      { onConflict: 'chave' }
-    );
-    if (err2) throw err2;
+    await gravarSeForAMesma(sb, { ...blob, garrafas }, lido);
     return NextResponse.json({ ok: true });
   } catch (e) {
     return NextResponse.json({ ok: false, erro: e?.message || 'Erro ao salvar a garrafa.' }, { status: 500 });

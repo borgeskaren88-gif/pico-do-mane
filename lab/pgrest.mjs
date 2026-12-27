@@ -9,13 +9,18 @@ import fs from 'fs';
 
 const PORTA = Number(process.env.LAB_PORT || 54321);
 const dados = new Map();
+// A coluna `atualizado_em`: é a etiqueta que diz se alguém gravou no meio. Quem
+// grava sem mandar uma (os testes, semeando) ganha a hora de agora, sempre maior.
+const carimbos = new Map();
+let ultimo = 0;
+const carimbar = (ch, quando) => { ultimo = Math.max(Date.now(), ultimo + 1); carimbos.set(ch, quando || new Date(ultimo).toISOString()); };
 const saida = {};   // por consulta: quantas vezes e quantos bytes
 let escritas = 0;
 let falha = { trecho: '', metodo: 'GET', vezes: 0 };
 const TETO = Number(process.env.LAB_TETO || 1000); // o "Max rows" padrão do Supabase
 
 if (process.env.LAB_SEED && fs.existsSync(process.env.LAB_SEED)) {
-  for (const [k, v] of Object.entries(JSON.parse(fs.readFileSync(process.env.LAB_SEED, 'utf8')))) dados.set(k, v);
+  for (const [k, v] of Object.entries(JSON.parse(fs.readFileSync(process.env.LAB_SEED, 'utf8')))) { dados.set(k, v); carimbar(k); }
 }
 
 const corpo = (req) => new Promise((r) => { let s = ''; req.on('data', (c) => { s += c; }); req.on('end', () => r(s)); });
@@ -31,6 +36,12 @@ const marcar = (rotulo, bytes) => {
 // `chave=eq.x` e `chave=like.pre*` — o suficiente pro que o app pede.
 function filtrar(qs) {
   const f = qs.get('chave') || '';
+  const etiqueta = qs.get('atualizado_em') || '';
+  if (etiqueta.startsWith('eq.')) {
+    const q2 = new URLSearchParams(qs); q2.delete('atualizado_em');
+    const passa = filtrar(q2);
+    return (ch) => passa(ch) && Date.parse(carimbos.get(ch)) === Date.parse(etiqueta.slice(3));
+  }
   if (f.startsWith('eq.')) { const k = f.slice(3); return (ch) => ch === k; }
   // `chave=in.("a","b")` — o rádio lê e apaga vários recados de uma vez.
   if (f.startsWith('in.(') && f.endsWith(')')) {
@@ -136,7 +147,7 @@ http.createServer(async (req, res) => {
 
   if (req.method === 'GET') {
     const passa = filtrar(u.searchParams);
-    let linhas = [...dados.entries()].filter(([ch]) => passa(ch)).map(([chave, valor]) => ({ chave, valor }));
+    let linhas = [...dados.entries()].filter(([ch]) => passa(ch)).map(([chave, valor]) => ({ chave, valor, ...((u.searchParams.get('select') || '').includes('atualizado_em') ? { atualizado_em: carimbos.get(chave) } : {}) }));
     if ((u.searchParams.get('order') || '').startsWith('chave')) linhas.sort((a, b) => (a.chave < b.chave ? -1 : a.chave > b.chave ? 1 : 0));
     // O TETO DE 1.000 LINHAS, igual ao Supabase de verdade: ele corta e não
     // avisa. Sem isto aqui, o laboratório entregava tudo e o defeito só
@@ -149,7 +160,7 @@ http.createServer(async (req, res) => {
 
   if (req.method === 'POST') {
     const lista = JSON.parse((await corpo(req)) || '[]');
-    for (const l of (Array.isArray(lista) ? lista : [lista])) { dados.set(l.chave, l.valor); escritas += 1; }
+    for (const l of (Array.isArray(lista) ? lista : [lista])) { dados.set(l.chave, l.valor); carimbar(l.chave, l.atualizado_em); escritas += 1; }
     return responder(lista, rotulo);
   }
 
@@ -165,7 +176,7 @@ http.createServer(async (req, res) => {
     // Igual ao banco de verdade: TROCA o valor inteiro, só do que existe, e
     // devolve o que mudou. Quem atualiza o que já foi apagado recebe zero linhas.
     const mudou = [];
-    for (const [ch, v] of [...dados.entries()]) if (passa(ch)) { dados.set(ch, 'valor' in patch ? patch.valor : v); escritas += 1; mudou.push({ chave: ch, valor: dados.get(ch) }); }
+    for (const [ch, v] of [...dados.entries()]) if (passa(ch)) { dados.set(ch, 'valor' in patch ? patch.valor : v); carimbar(ch, patch.atualizado_em); escritas += 1; mudou.push({ chave: ch, valor: dados.get(ch) }); }
     return responder(mudou, rotulo);
   }
 
