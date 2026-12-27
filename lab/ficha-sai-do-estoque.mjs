@@ -99,6 +99,9 @@ console.log('\n### a conta, sem tela');
   const est = E.devolverVenda(r.estoque, r.bilhetes[0], [4], 'Estorno', {});
   cobra('corrigiu 4 de 5: 3 nunca saíram, volta 1', de(est.estoque, 'lata').saldo === 1 && !E.semSaldoDe(de(est.estoque, 'lata')).length, de(est.estoque, 'lata').saldo);
 
+  const pote = E.aplicarBaixasVendas([{ id: 'acai', nome: 'Açaí', unidade: 'pote', saldo: 5 }], [{ cardapioId: 'x', itens: [{ estoqueId: 'acai', qtd: '300', unidade: 'ml' }] }], [venda('v6', [['x', 1]])], [], false);
+  cobra('300 ml de um "pote" sem conteúdo: não inventa 295 potes devendo', !E.semSaldoDe(pote.estoque[0]).length);
+
   // O mesmo produto com dois nomes.
   const dois = [{ id: 'onion', nome: 'Onion rings', unidade: 'kg', saldo: 0, semSaldo: [{ data: HOJE, qtd: 0.4 }] }, { id: 'aneis', nome: 'Anéis de Cebola 1,5kg', unidade: 'kg', saldo: 10.4 }, saco('aneis200', 'Anéis 200g', 'onion', 200, 0, 0)];
   const j = E.fundirItens(dois, [{ cardapioId: 'fav', itens: [{ estoqueId: 'onion', qtd: '200', unidade: 'g' }] }], [], 'aneis', ['onion']);
