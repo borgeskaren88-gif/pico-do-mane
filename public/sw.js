@@ -1,7 +1,7 @@
 // Service worker enxuto do PicoOS.
-// Estratégia conservadora: SEMPRE tenta a rede primeiro (assim o site nunca
-// "trava" numa versão antiga) e só cai no cache quando está offline / sem
-// internet. As chamadas de dados (/api/...) nunca são cacheadas, pra não
+// Estratégia conservadora: a PÁGINA sempre tenta a rede primeiro (assim o site
+// nunca "trava" numa versão antiga) e só cai no cache quando está offline / sem
+// internet. Os pedaços do app, que nunca mudam de conteúdo, saem do guardado. As chamadas de dados (/api/...) nunca são cacheadas, pra não
 // mostrar número velho nem atrapalhar o salvamento.
 const CACHE = 'picoos-v6';
 
@@ -23,6 +23,27 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return; // recursos externos: não intervém
   if (url.pathname.startsWith('/api/')) return; // dados: sempre rede, sem cache
+
+  // OS PEDAÇOS DO APP: SE JÁ ESTÃO NO APARELHO, NÃO ESPERA A INTERNET.
+  //
+  // "Não abre o sistema no computador", com a capa parada em "Está demorando".
+  // O guardado só servia quando a rede dava ERRO, e internet fraca não dá erro:
+  // fica pendurada, e o app esperando junto por um arquivo que já tinha.
+  //
+  // Aqui não existe risco de versão velha: o nome do arquivo muda quando o
+  // conteúdo muda. Quem decide a versão é a página, e essa continua vindo da rede.
+  if (url.pathname.startsWith('/_next/static/')) {
+    e.respondWith(
+      caches.match(req).catch(() => null).then((hit) => hit || fetch(req).then((res) => {
+        if (res && res.ok) {
+          const copy = res.clone();
+          e.waitUntil(caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {}));
+        }
+        return res;
+      }))
+    );
+    return;
+  }
 
   // "É a abertura de uma página?" Só pra essas faz sentido devolver a página
   // guardada quando a internet cai — é assim que o app abre offline.
