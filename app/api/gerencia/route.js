@@ -2,6 +2,7 @@ import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import { nomeCookie, papelDaSessao, acessoDaSessao } from '../../../lib/auth';
 import { bancoDaSessao } from '../../../lib/negocioAtual';
+import { mudarPainel } from '../../../lib/painelSeguro';
 import { num, ymOf, todayISO, diaOperacional, FONTES_NAO_OPERACIONAL } from '../../../lib/util';
 import { calcularMeta } from '../../../lib/meta';
 import { montarDashboardDiretor, partesDoDia } from '../../../lib/dashboardDiretor';
@@ -135,17 +136,14 @@ export async function POST(request) {
   if (body?.acao === 'tarefa') {
     try {
       const sb = bancoDaSessao();
-      const blob = await lerPainel(sb);
       const id = String(body?.id || '');
-      const lista = arr(blob.tarefasGerente);
-      if (!lista.some((t) => t && t.id === id)) return NextResponse.json({ ok: false, erro: 'Tarefa não encontrada.' }, { status: 404 });
       const feito = !!body?.feito;
-      const nova = lista.map((t) => (t && t.id === id ? { ...t, feito, feitoEm: feito ? Date.now() : null } : t));
-      const { error } = await sb.from('pdm_dados').upsert(
-        { chave: PAINEL, valor: { ...blob, tarefasGerente: nova }, atualizado_em: new Date().toISOString() },
-        { onConflict: 'chave' },
-      );
-      if (error) throw error;
+      const { gravou } = await mudarPainel(sb, (painel) => {
+        const lista = arr(painel.tarefasGerente);
+        if (!lista.some((t) => t && t.id === id)) return null;
+        return { tarefasGerente: lista.map((t) => (t && t.id === id ? { ...t, feito, feitoEm: feito ? Date.now() : null } : t)) };
+      });
+      if (!gravou) return NextResponse.json({ ok: false, erro: 'Tarefa não encontrada.' }, { status: 404 });
       return NextResponse.json({ ok: true });
     } catch (e) {
       return NextResponse.json({ ok: false, erro: e?.message || 'Erro ao marcar.' }, { status: 500 });

@@ -2,17 +2,17 @@ import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import { nomeCookie, papelDaSessao } from '../../../lib/auth';
 import { bancoDaSessao } from '../../../lib/negocioAtual';
-import { novoItemEstoque, aplicarMovimentoItem, editarMetadadosItem, aplicarBaixasVendas, aplicarEntradasEstoque, recalcularCustosPelasCompras, resolverCompraNoEstoque, entradaDaCompra, fundirItens, repontarFichas, tirarDasFichas, repontarCompras, comprasPendentesDeEstoque, igualNome, ehPorcionado } from '../../../lib/estoque';
+import { novoItemEstoque, aplicarMovimentoItem, editarMetadadosItem, aplicarBaixasVendas, aplicarEntradasEstoque, recalcularCustosPelasCompras, resolverCompraNoEstoque, entradaDaCompra, fundirItens, repontarFichas, tirarDasFichas, repontarCompras, comprasPendentesDeEstoque, igualNome, ehPorcionado, linhaDe } from '../../../lib/estoque';
 import { separarSacos, abastecerLinha, contarPorcao } from '../../../lib/porcoes';
 import { limparNome, num, numQtd, todayISO } from '../../../lib/util';
 import { notificarEstoqueCritico, notificarSaidaSemVenda } from '../../../lib/push';
 import { lerNegocio, nomeDoPapel } from '../../../lib/negocio';
 import { desfazerContagensDoDia } from '../../../lib/controleDoses';
 import { mesclarFichas } from '../../../lib/fichaCompleta';
+import { lerComEtiqueta, gravarSeForAMesma, tentarDeNovo } from '../../../lib/painelSeguro';
+import { guardarBilhetes } from '../../../lib/bilheteBaixa';
 
 export const dynamic = 'force-dynamic';
-
-const PAINEL = 'painel';
 
 // Ler o estoque e mexer no SALDO (entrada/saída/contagem) vale para a dona e a
 // cozinha (a cozinha ajuda a cuidar do estoque no dia a dia). Cadastrar, editar,
@@ -22,30 +22,25 @@ function papelAtual() {
   return papelDaSessao(cookies().get(nomeCookie())?.value);
 }
 
+// O painel lido no começo do pedido guarda a ETIQUETA dele. Quem grava confere:
+// se alguém salvou no meio, a ação inteira é refeita em cima do painel novo (ver
+// lib/painelSeguro). Assim uma compra lançada enquanto uma mesa fecha não apaga a
+// baixa da mesa, nem o contrário.
+const lidos = new WeakMap();
 async function lerPainel(sb) {
-  const { data } = await sb.from('pdm_dados').select('valor').eq('chave', PAINEL).maybeSingle();
-  return data?.valor || {};
+  const lido = await lerComEtiqueta(sb);
+  lidos.set(lido.valor, lido);
+  return lido.valor;
 }
 
+// Troca só as chaves do patch (estoque/fichas/estoqueBaixas…). `patch` pode ser
+// uma função, que recebe o painel como está no banco.
 async function gravarEstoque(sb, blob, patch) {
-  // Relê o blob MAIS RECENTE agora (não usa a cópia lida no início do request) e
-  // troca só as chaves do patch (estoque/fichas/estoqueBaixas). Assim um
-  // salvamento paralelo do cardápio/clientes (feito pela dona em outra tela, via
-  // /api/data) NÃO é apagado por uma cópia velha — era isso que sumia com o
-  // cardápio/combos quando a sincronização do estoque rodava ao mesmo tempo.
-  const { data: atual } = await sb.from('pdm_dados').select('valor').eq('chave', PAINEL).maybeSingle();
-  const base = (atual?.valor && typeof atual.valor === 'object') ? atual.valor : (blob || {});
-  // `patch` pode ser uma FUNÇÃO, e aí ela é aplicada sobre o blob FRESCO.
-  // Isso é obrigatório pra quem reescreve uma lista inteira (compras, fichas):
-  // montar a lista a partir da cópia lida no começo do request apagaria o que
-  // foi salvo em paralelo por /api/data entre as duas leituras — uma compra
-  // registrada nesse intervalo sumia das Contas a Pagar.
+  const lido = lidos.get(blob);
+  const base = lido.valor;
   const novo = { ...base, ...(typeof patch === 'function' ? patch(base) : patch) };
-  const { error } = await sb.from('pdm_dados').upsert(
-    { chave: PAINEL, valor: novo, atualizado_em: new Date().toISOString() },
-    { onConflict: 'chave' }
-  );
-  if (error) throw error;
+  const etiqueta = await gravarSeForAMesma(sb, novo, lido);
+  lidos.set(blob, { existe: true, valor: novo, etiqueta });
   return novo;
 }
 
@@ -66,6 +61,7 @@ export async function GET() {
       itens: itensPara(p, blob.estoque),
       fichas: p === 'dona' ? arr(blob.fichas) : [],
       duplicadosIgnorados: p === 'dona' ? arr(blob.duplicadosIgnorados) : [],
+      naoUsamEstoque: p === 'dona' ? arr(blob.naoUsamEstoque) : [],
     });
   } catch (e) {
     return NextResponse.json({ ok: false, erro: e?.message || 'Erro ao carregar o estoque.' }, { status: 500 });
@@ -77,6 +73,14 @@ export async function POST(request) {
   if (p !== 'dona' && p !== 'cozinha' && p !== 'gerente') return NextResponse.json({ ok: false, erro: 'Não autorizado.' }, { status: 401 });
   let body;
   try { body = await request.json(); } catch { return NextResponse.json({ ok: false, erro: 'JSON inválido.' }, { status: 400 }); }
+  try {
+    return await tentarDeNovo(() => executar(p, body));
+  } catch (e) {
+    return NextResponse.json({ ok: false, erro: e?.message || 'Erro ao salvar o estoque.' }, { status: 500 });
+  }
+}
+
+async function executar(p, body) {
   const acao = String(body?.acao || '');
   try {
     const sb = bancoDaSessao();
@@ -319,10 +323,18 @@ export async function POST(request) {
         achou = true;
         let saldo = num(it.saldo);
         const q = num(mov.qtd);
-        if (mov.tipo === 'saida' || mov.tipo === 'venda') saldo = saldo + q;
+        // Da venda, volta só o que saiu de verdade: o que foi vendido com o
+        // saldo zerado nunca esteve na prateleira pra voltar.
+        if (mov.tipo === 'saida' || mov.tipo === 'venda') saldo = saldo + Math.max(0, q - num(mov.semSaldo));
         else if (mov.tipo === 'entrada' || mov.tipo === 'compra') saldo = Math.max(0, saldo - q);
-        saldo = Math.round(saldo * 1000) / 1000;
-        return { ...it, saldo, movimentos: (it.movimentos || []).filter((m) => m.id !== movId) };
+        saldo = Math.round(saldo * 100000) / 100000;
+        const volta = { ...it, saldo, movimentos: (it.movimentos || []).filter((m) => m.id !== movId) };
+        // Item em sacos: o saldo é a soma dos dois freezers, e tem que continuar sendo.
+        if (ehPorcionado(it)) {
+          volta.linha = Math.min(linhaDe(it), saldo);
+          volta.salva = Math.round((saldo - volta.linha) * 1000) / 1000;
+        }
+        return volta;
       });
       if (!achou) return NextResponse.json({ ok: false, erro: 'Movimento não encontrado.' }, { status: 404 });
       const novo = await gravarEstoque(sb, blob, { estoque: itens });
@@ -507,6 +519,15 @@ export async function POST(request) {
       return NextResponse.json({ ok: true, itens, duplicadosIgnorados: arr(novo.duplicadosIgnorados) });
     }
 
+    // Produto que se vende e não gasta nada do estoque: sai do aviso "vendeu e
+    // não saiu".
+    if (acao === 'naoUsaEstoque') {
+      const id = String(body?.cardapioId || '');
+      if (!id) return NextResponse.json({ ok: false, erro: 'Escolhe o produto.' }, { status: 400 });
+      const novo = await gravarEstoque(sb, blob, (base) => ({ naoUsamEstoque: [...new Set([...arr(base.naoUsamEstoque).map(String), id])] }));
+      return NextResponse.json({ ok: true, itens, naoUsamEstoque: arr(novo.naoUsamEstoque) });
+    }
+
     if (acao === 'fichas') {
       // Mescla sobre o blob FRESCO: ficha que chega sem `preparo` (tela antiga,
       // ajudantes) mantém o modo de preparo que já estava guardado.
@@ -569,6 +590,7 @@ export async function POST(request) {
       const r = aplicarBaixasVendas(itens, arr(blob.fichas), vendas, arr(blob.estoqueBaixas));
       if (r.mudou || r.baixadas !== arr(blob.estoqueBaixas)) {
         const novo = await gravarEstoque(sb, blob, { estoque: r.estoque, estoqueBaixas: r.baixadas });
+        await guardarBilhetes(sb, r.bilhetes);
         if (r.mudou) { try { await notificarEstoqueCritico(sb, itens, r.estoque); } catch (e) { /* push nunca quebra a sincronização */ } }
         return NextResponse.json({ ok: true, itens: arr(novo.estoque), fichas: arr(novo.fichas), resumo: r.resumo });
       }
@@ -577,6 +599,7 @@ export async function POST(request) {
 
     return NextResponse.json({ ok: false, erro: 'Ação inválida.' }, { status: 400 });
   } catch (e) {
+    if (e?.painelMudou) throw e; // alguém salvou no meio: quem chamou refaz
     return NextResponse.json({ ok: false, erro: e?.message || 'Erro ao salvar o estoque.' }, { status: 500 });
   }
 }

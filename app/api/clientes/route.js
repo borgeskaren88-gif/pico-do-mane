@@ -2,6 +2,7 @@ import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import { nomeCookie, papelDaSessao } from '../../../lib/auth';
 import { bancoDaSessao } from '../../../lib/negocioAtual';
+import { mudarPainel } from '../../../lib/painelSeguro';
 import { num, uid, limparNome, abertoDaVenda } from '../../../lib/util';
 
 export const dynamic = 'force-dynamic';
@@ -74,31 +75,30 @@ export async function POST(request) {
   try {
     const sb = bancoDaSessao();
     // Relê o painel na hora de gravar: o que a dona salvou em outra tela não some.
-    const blob = await lerPainel(sb);
-    const lista = arr(blob.clientes);
-    if (lista.some((c) => c && c.id !== id && norm(c.nome) === norm(nome))) {
-      return NextResponse.json({ ok: false, erro: `Já existe um cliente chamado "${nome}".` }, { status: 400 });
-    }
-    let nova;
-    if (id) {
-      if (!lista.some((c) => c && c.id === id)) return NextResponse.json({ ok: false, erro: 'Cliente não encontrado.' }, { status: 404 });
+    let recusa = null;
+    const novoId = uid();
+    const { painel } = await mudarPainel(sb, (blob) => {
+      recusa = null;
+      const lista = arr(blob.clientes);
+      if (lista.some((c) => c && c.id !== id && norm(c.nome) === norm(nome))) {
+        recusa = { erro: `Já existe um cliente chamado "${nome}".`, status: 400 };
+        return null;
+      }
+      if (!id) return { clientes: [{ id: novoId, nome, telefone, limite, bloquear, criadoPor: p }, ...lista] };
+      if (!lista.some((c) => c && c.id === id)) { recusa = { erro: 'Cliente não encontrado.', status: 404 }; return null; }
       // `liberarFiado` é um pedido explícito: corrigir um telefone não pode, sem
       // querer, abrir fiado pra quem nasceu da pulseira.
-      nova = lista.map((c) => {
-        if (!c || c.id !== id) return c;
-        const r = { ...c, nome, telefone, limite, bloquear };
-        if (body?.liberarFiado === true && p === 'dona') delete r.semFiado;
-        return r;
-      });
-    } else {
-      nova = [{ id: uid(), nome, telefone, limite, bloquear, criadoPor: p }, ...lista];
-    }
-    const { error } = await sb.from('pdm_dados').upsert(
-      { chave: PAINEL, valor: { ...blob, clientes: nova }, atualizado_em: new Date().toISOString() },
-      { onConflict: 'chave' },
-    );
-    if (error) throw error;
-    return NextResponse.json(await resposta(sb, { ...blob, clientes: nova }));
+      return {
+        clientes: lista.map((c) => {
+          if (!c || c.id !== id) return c;
+          const r = { ...c, nome, telefone, limite, bloquear };
+          if (body?.liberarFiado === true && p === 'dona') delete r.semFiado;
+          return r;
+        }),
+      };
+    });
+    if (recusa) return NextResponse.json({ ok: false, erro: recusa.erro }, { status: recusa.status });
+    return NextResponse.json(await resposta(sb, painel));
   } catch (e) {
     return NextResponse.json({ ok: false, erro: e?.message || 'Não consegui salvar o cliente.' }, { status: 500 });
   }

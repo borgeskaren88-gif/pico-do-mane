@@ -2,13 +2,15 @@ import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import { nomeCookie, papelDaSessao } from '../../../lib/auth';
 import { bancoDaSessao } from '../../../lib/negocioAtual';
-import { disponibilidadeCardapio, aplicarBaixasVendas, aplicarMovimentoItem, qtdNaUnidadeDoItem, ingredientesDoSabor } from '../../../lib/estoque';
+import { disponibilidadeCardapio, aplicarBaixasVendas, aplicarMovimentoItem, repartirSaida, ingredientesDoSabor } from '../../../lib/estoque';
 import { num, limparNome, fiadoDaVenda, abertoDaVenda, brl, diaOperacional } from '../../../lib/util';
 import { precoAgora, promoValeAgora } from '../../../lib/promocao';
 import { fiadoEmAberto, situacaoFiado } from '../../../lib/clientes';
 import { lerNegocio } from '../../../lib/negocio';
 import { modoDaCasa, ehPulseira, telefoneValido, telefoneBonito, registrarCliente } from '../../../lib/comandas';
 import { mesmaComanda } from '../../../lib/conferirSaldo';
+import { mudarPainel } from '../../../lib/painelSeguro';
+import { guardarBilhetes } from '../../../lib/bilheteBaixa';
 import { enviarPush, notificarEstoqueCritico, notificarComandaFechada, notificarSaidaSemVenda } from '../../../lib/push';
 
 export const dynamic = 'force-dynamic';
@@ -57,19 +59,6 @@ function mesasDe(blob) {
 async function lerComanda(sb, id) {
   const { data } = await sb.from('pdm_dados').select('valor').eq('chave', chaveDe(id)).maybeSingle();
   return data?.valor || null;
-}
-
-// Grava SÓ algumas chaves do painel (estoque/clientes/mesasQtd…), relendo o
-// blob mais recente na hora da gravação. Assim não apaga cardápio/clientes que a
-// dona salvou em paralelo por outra tela (bug do cardápio que sumia).
-async function gravarPainelParcial(sb, patch) {
-  const { data } = await sb.from('pdm_dados').select('valor').eq('chave', PAINEL).maybeSingle();
-  const base = (data?.valor && typeof data.valor === 'object') ? data.valor : {};
-  const { error } = await sb.from('pdm_dados').upsert(
-    { chave: PAINEL, valor: { ...base, ...patch }, atualizado_em: new Date().toISOString() },
-    { onConflict: 'chave' }
-  );
-  if (error) throw error;
 }
 
 async function gravarComanda(sb, c) {
@@ -482,21 +471,25 @@ async function fecharComanda(sb, c, body, p) {
     // algo falhar aqui, a venda NÃO é afetada (a reconciliação pega depois,
     // via /api/estoque sincronizar, porque a venda ainda não está em baixas).
     try {
-      const blobAtual = await lerPainel(sb);
-      const rb = aplicarBaixasVendas(arr(blobAtual.estoque), arr(blobAtual.fichas), [venda], arr(blobAtual.estoqueBaixas), false);
-      if (rb.mudou) {
-        await gravarPainelParcial(sb, { estoque: rb.estoque, estoqueBaixas: rb.baixadas });
+      let rb = null;
+      const g = await mudarPainel(sb, (painel) => {
+        rb = aplicarBaixasVendas(arr(painel.estoque), arr(painel.fichas), [venda], arr(painel.estoqueBaixas), false);
+        return rb.mudou ? { estoque: rb.estoque, estoqueBaixas: rb.baixadas } : null;
+      });
+      if (g.gravou) {
+        await guardarBilhetes(sb, rb.bilhetes);
         // Avisa na hora se algum item acabou/chegou no mínimo com essa venda.
-        try { await notificarEstoqueCritico(sb, blobAtual.estoque, rb.estoque); } catch (e) { /* push nunca quebra a venda */ }
+        try { await notificarEstoqueCritico(sb, g.antes.estoque, rb.estoque); } catch (e) { /* push nunca quebra a venda */ }
       }
     } catch (e) { /* estoque nunca quebra a venda */ }
     // Pulseira: quem pegou vira cliente (ou ganha o telefone, se já existia só
     // com o nome). Best-effort, e dentro de try: a venda já está salva.
     if (ehPulseira(c) && c.telefone) {
       try {
-        const blobC = await lerPainel(sb);
-        const r = registrarCliente(arr(blobC.clientes), { nome: c.nome, telefone: c.telefone, id: uid(), por: p });
-        if (r.mudou) await gravarPainelParcial(sb, { clientes: r.clientes });
+        await mudarPainel(sb, (painel) => {
+          const r = registrarCliente(arr(painel.clientes), { nome: c.nome, telefone: c.telefone, id: uid(), por: p });
+          return r.mudou ? { clientes: r.clientes } : null;
+        });
       } catch (e) { /* cadastro nunca quebra a venda */ }
     }
     // Aviso na hora da comanda fechada (fiado ou valor alto, conforme a dona
@@ -685,7 +678,7 @@ export async function POST(request) {
         patch.mesasQtd = n;
       }
       if (!Object.keys(patch).length) return NextResponse.json({ ok: false, erro: 'Nada pra configurar.' }, { status: 400 });
-      await gravarPainelParcial(sb, patch);
+      await mudarPainel(sb, () => patch);
       return NextResponse.json({ ok: true, ...patch });
     }
 
@@ -791,14 +784,12 @@ export async function POST(request) {
       const nome = txt(body?.nome, 60);
       if (!nome) return NextResponse.json({ ok: false, erro: 'Informe o nome.' }, { status: 400 });
       const norm = (s) => (s || '').trim().toLowerCase();
-      const blob = await lerPainel(sb);
-      const clientes = Array.isArray(blob.clientes) ? blob.clientes : [];
-      if (clientes.some((cli) => norm(cli?.nome) === norm(nome))) {
-        return NextResponse.json({ ok: true, jaExistia: true });
-      }
       const novo = { id: uid(), nome, telefone: '', limite: '', bloquear: false };
-      await gravarPainelParcial(sb, { clientes: [novo, ...clientes] });
-      return NextResponse.json({ ok: true, cliente: novo });
+      const g = await mudarPainel(sb, (painel) => {
+        const clientes = arr(painel.clientes);
+        return clientes.some((cli) => norm(cli?.nome) === norm(nome)) ? null : { clientes: [novo, ...clientes] };
+      });
+      return NextResponse.json(g.gravou ? { ok: true, cliente: novo } : { ok: true, jaExistia: true });
     }
 
     // Registrar perda/quebra: o garçom (ou a dona) baixa um item do estoque por
@@ -818,13 +809,14 @@ export async function POST(request) {
       if (motivo === 'Consumo da casa' && !quem) {
         return NextResponse.json({ ok: false, erro: 'Diz quem pegou — é pra isso que serve o consumo da casa.', faltaQuem: true }, { status: 400 });
       }
-      const blob = await lerPainel(sb);
-      const estoque = Array.isArray(blob.estoque) ? blob.estoque : [];
-      let achou = false;
-      const novos = estoque.map((it) => { if (it.id !== itemId) return it; achou = true; return aplicarMovimentoItem(it, 'saida', qtd, motivo + (quem ? ` · ${quem}` : '') + ' (atendimento)', undefined, { ...(quem ? { quem } : {}), por: p }); });
-      if (!achou) return NextResponse.json({ ok: false, erro: 'Item não encontrado no estoque.' }, { status: 404 });
-      await gravarPainelParcial(sb, { estoque: novos });
-      try { await notificarEstoqueCritico(sb, estoque, novos); } catch (e) { /* push nunca quebra a baixa */ }
+      let novos = [];
+      const g = await mudarPainel(sb, (painel) => {
+        if (!arr(painel.estoque).some((it) => it.id === itemId)) return null;
+        novos = painel.estoque.map((it) => (it.id !== itemId ? it : aplicarMovimentoItem(it, 'saida', qtd, motivo + (quem ? ` · ${quem}` : '') + ' (atendimento)', undefined, { ...(quem ? { quem } : {}), por: p })));
+        return { estoque: novos };
+      });
+      if (!g.gravou) return NextResponse.json({ ok: false, erro: 'Item não encontrado no estoque.' }, { status: 404 });
+      try { await notificarEstoqueCritico(sb, g.antes.estoque, novos); } catch (e) { /* push nunca quebra a baixa */ }
       try {
         const it = novos.find((x) => x.id === itemId);
         await notificarSaidaSemVenda(sb, {
@@ -858,7 +850,6 @@ export async function POST(request) {
         return NextResponse.json({ ok: false, erro: 'Diz quem pegou — é pra isso que serve o consumo da casa.', faltaQuem: true }, { status: 400 });
       }
       const blob = await lerPainel(sb);
-      const estoque = Array.isArray(blob.estoque) ? blob.estoque : [];
       const fichas = Array.isArray(blob.fichas) ? blob.fichas : [];
       const cardapio = Array.isArray(blob.cardapio) ? blob.cardapio : [];
       const ficha = fichas.find((f) => f.cardapioId === cardapioId);
@@ -877,7 +868,6 @@ export async function POST(request) {
         if (sv) for (const g of ingredientesDoSabor(sv)) extras.push({ estoqueId: g.estoqueId, qtd: g.qtd, unidade: g.unidade || '' });
       }
 
-      const novoEstoque = estoque.slice();
       const nomeCompleto = saborNome ? `${prato} (${saborNome})` : prato;
       const motivo = `${motivoBase} · ${nomeCompleto}${quem ? ` · ${quem}` : ''}`;
       // O BILHETE DA BAIXA, pra poder desfazer.
@@ -890,21 +880,26 @@ export async function POST(request) {
       // Devolvendo o pedido em vez do tirado, o estoque sairia maior do que
       // era antes do erro — um conserto que estraga mais que o estrago.
       const idCortesia = uid();
-      const baixas = [];
-      let mudou = false;
-      for (const ing of [...ficha.itens, ...extras]) {
-        const idx = novoEstoque.findIndex((x) => x.id === ing.estoqueId);
-        if (idx < 0) continue;
-        const baixa = qtd * qtdNaUnidadeDoItem(ing.qtd, ing.unidade, novoEstoque[idx]);
-        if (!(baixa > 0)) continue;
-        const antes = num(novoEstoque[idx].saldo);
-        novoEstoque[idx] = aplicarMovimentoItem(novoEstoque[idx], 'saida', baixa, motivo, undefined, { ...(quem ? { quem } : {}), por: p, produto: nomeCompleto, refCortesia: idCortesia });
-        const saiu = Math.round((antes - num(novoEstoque[idx].saldo)) * 1000) / 1000;
-        if (saiu > 0) baixas.push({ estoqueId: ing.estoqueId, qtd: saiu });
-        mudou = true;
-      }
-      if (!mudou) return NextResponse.json({ ok: false, erro: 'Não achei ingredientes pra baixar (confira a ficha).' }, { status: 400 });
-      await gravarPainelParcial(sb, { estoque: novoEstoque });
+      let baixas = [];
+      let novoEstoque = [];
+      const g = await mudarPainel(sb, (painel) => {
+        baixas = [];
+        novoEstoque = arr(painel.estoque).slice();
+        let mudou = false;
+        for (const ing of [...ficha.itens, ...extras]) {
+          // Do mesmo lugar que a venda tiraria: do saco ou do pacote.
+          for (const parte of repartirSaida(novoEstoque, ing, qtd)) {
+            const it = novoEstoque[parte.i];
+            const antes = num(it.saldo);
+            novoEstoque[parte.i] = aplicarMovimentoItem(it, 'saida', parte.qtd + parte.falta, motivo, undefined, { ...(quem ? { quem } : {}), por: p, produto: nomeCompleto, refCortesia: idCortesia });
+            const saiu = Math.round((antes - num(novoEstoque[parte.i].saldo)) * 100000) / 100000;
+            if (saiu > 0) baixas.push({ estoqueId: it.id, qtd: saiu });
+            mudou = true;
+          }
+        }
+        return mudou ? { estoque: novoEstoque } : null;
+      });
+      if (!g.gravou) return NextResponse.json({ ok: false, erro: 'Não achei ingredientes pra baixar (confira a ficha).' }, { status: 400 });
       // Uma linha por lançamento, fora do painel: o painel é lido inteiro a
       // cada abertura do app, e isto aqui é histórico que só a tela de
       // cortesia abre.
@@ -914,7 +909,7 @@ export async function POST(request) {
           valor: { id: idCortesia, ts: Date.now(), data: diaOperacional(), prato: nomeCompleto, qtd, motivo: motivoBase, quem, por: p, baixas },
         }]);
       } catch (e) { /* o histórico é um luxo; a baixa já aconteceu */ }
-      try { await notificarEstoqueCritico(sb, estoque, novoEstoque); } catch (e) { /* push nunca quebra a baixa */ }
+      try { await notificarEstoqueCritico(sb, g.antes.estoque, novoEstoque); } catch (e) { /* push nunca quebra a baixa */ }
       try { await notificarSaidaSemVenda(sb, { titulo: `${motivoBase}: ${nomeCompleto}`, descricao: `${qtd} ${qtd === 1 ? 'unidade' : 'unidades'}${quem ? ` · ${quem}` : ''} · lançado pel${p === 'dona' ? 'a dona' : p === 'gerente' ? 'a gerência' : 'o atendimento'}` }); } catch (e) { /* push nunca quebra a baixa */ }
       return NextResponse.json({ ok: true, prato: nomeCompleto, quem, id: idCortesia });
     }
@@ -936,19 +931,19 @@ export async function POST(request) {
       const reg = (linhas || [])[0]?.valor;
       if (!reg) return NextResponse.json({ ok: false, erro: 'Esse lançamento não está mais aqui.' }, { status: 404 });
 
-      const blob = await lerPainel(sb);
-      const estoque = arr(blob.estoque).slice();
       const motivoVolta = `Desfeito · ${reg.motivo} · ${reg.prato}`;
-      let voltou = false;
-      for (const b of arr(reg.baixas)) {
-        const idx = estoque.findIndex((x) => x.id === b.estoqueId);
-        if (idx < 0) continue;
-        const q = num(b.qtd);
-        if (!(q > 0)) continue;
-        estoque[idx] = aplicarMovimentoItem(estoque[idx], 'entrada', q, motivoVolta, undefined, { por: p, produto: reg.prato, desfazCortesia: idAlvo });
-        voltou = true;
-      }
-      if (voltou) await gravarPainelParcial(sb, { estoque });
+      const { gravou: voltou } = await mudarPainel(sb, (painel) => {
+        const estoque = arr(painel.estoque).slice();
+        let voltouAlgo = false;
+        for (const b of arr(reg.baixas)) {
+          const idx = estoque.findIndex((x) => x.id === b.estoqueId);
+          const q = num(b.qtd);
+          if (idx < 0 || !(q > 0)) continue;
+          estoque[idx] = aplicarMovimentoItem(estoque[idx], 'entrada', q, motivoVolta, undefined, { por: p, produto: reg.prato, desfazCortesia: idAlvo });
+          voltouAlgo = true;
+        }
+        return voltouAlgo ? { estoque } : null;
+      });
       // A linha sai mesmo que não tenha sobrado item pra devolver (item
       // apagado do estoque depois): deixar o lançamento na lista com um
       // "desfazer" que não faz nada é pior que tirá-lo.

@@ -2,6 +2,7 @@ import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import { nomeCookie, papelDaSessao } from '../../../lib/auth';
 import { bancoDaSessao } from '../../../lib/negocioAtual';
+import { mudarPainel } from '../../../lib/painelSeguro';
 
 export const dynamic = 'force-dynamic';
 
@@ -104,13 +105,7 @@ export async function POST(request) {
     // Relê o blob mais recente e troca SÓ as chaves da cozinha. Nunca toca em
     // compras/receitas/despesas/cardápio etc. — assim uma ação da cozinha jamais
     // reverte um dado que a dona acabou de gravar (ex.: conta marcada paga).
-    const { data: atual } = await sb.from('pdm_dados').select('valor').eq('chave', CHAVE).maybeSingle();
-    const base = (atual?.valor && typeof atual.valor === 'object') ? atual.valor : {};
-    const { error: err2 } = await sb.from('pdm_dados').upsert(
-      { chave: CHAVE, valor: { ...base, ...patch }, atualizado_em: new Date().toISOString() },
-      { onConflict: 'chave' }
-    );
-    if (err2) throw err2;
+    await mudarPainel(sb, () => patch);
     return NextResponse.json({ ok: true });
   } catch (e) {
     return NextResponse.json({ ok: false, erro: e?.message || 'Erro ao salvar a lista.' }, { status: 500 });

@@ -1,7 +1,7 @@
 'use client';
 import React, { useMemo, useState } from 'react';
 import { C, Card, Btn, SecTitle, PageTitle, Empty } from './ui';
-import { num, fmtDate } from '../lib/util';
+import { num, fmtDate, qtd3 } from '../lib/util';
 import { qtdNaUnidadeDoItem } from '../lib/estoque';
 
 // Conferência de Estoque: cruza vendas × fichas × estoque pra achar dois tipos
@@ -127,7 +127,7 @@ export default function ConferenciaEstoque({ estoque = [], fichas = [], cardapio
         <Empty>Nenhum item no estoque ainda.</Empty>
       ) : (
         itensOrdenados.map((it) => {
-          const sistema = num(it.saldo);
+          const sistema = qtd3(num(it.saldo));
           const digitado = contagem[it.id];
           const temValor = digitado !== '' && digitado != null;
           const real = num(digitado);

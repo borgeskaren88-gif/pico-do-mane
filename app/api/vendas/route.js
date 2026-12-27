@@ -2,11 +2,13 @@ import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import { nomeCookie, papelDaSessao } from '../../../lib/auth';
 import { bancoDaSessao } from '../../../lib/negocioAtual';
+import { mudarPainel } from '../../../lib/painelSeguro';
+import { lerBilhete, guardarBilhetes, apagarBilhete } from '../../../lib/bilheteBaixa';
 // `limparNome` e `abertoDaVenda` entram aqui pelo 'juntar'. O build NÃO acusa
 // identificador solto — só quebra na hora de rodar, com ela na frente.
 import { limparNome, abertoDaVenda } from '../../../lib/util';
 import { corrigirVenda, ajustarCaixaFechado } from '../../../lib/corrigirVenda';
-import { aplicarMovimentoItem, qtdNaUnidadeDoItem } from '../../../lib/estoque';
+import { aplicarMovimentoItem, qtdNaUnidadeDoItem, devolverVenda } from '../../../lib/estoque';
 
 export const dynamic = 'force-dynamic';
 
@@ -150,15 +152,11 @@ export async function POST(request) {
       }
       // O nome errado sai do cadastro de clientes, senão ela torna a escolher
       // ele na próxima conta e o problema volta na semana que vem.
-      const { data: pr } = await sb.from('pdm_dados').select('valor').eq('chave', 'painel').maybeSingle();
-      const blob = pr?.valor || {};
-      const antes = Array.isArray(blob.clientes) ? blob.clientes : [];
-      const ficam = antes.filter((c) => norm(c && c.nome) !== norm(de));
-      let tirouDoCadastro = false;
-      if (ficam.length !== antes.length) {
-        await sb.from('pdm_dados').upsert({ chave: 'painel', valor: { ...blob, clientes: ficam }, atualizado_em: new Date().toISOString() }, { onConflict: 'chave' });
-        tirouDoCadastro = true;
-      }
+      const { gravou: tirouDoCadastro } = await mudarPainel(sb, (painel) => {
+        const antes = Array.isArray(painel.clientes) ? painel.clientes : [];
+        const ficam = antes.filter((c) => norm(c && c.nome) !== norm(de));
+        return ficam.length !== antes.length ? { clientes: ficam } : null;
+      });
       return NextResponse.json({ ok: true, movidas, total: Math.round(total * 100) / 100, tirouDoCadastro });
     } catch (e) {
       return NextResponse.json({ ok: false, erro: e?.message || 'Erro ao juntar as contas.' }, { status: 500 });
@@ -304,37 +302,41 @@ export async function POST(request) {
       // A DOSE VOLTA PRO ESTOQUE — só se esta venda chegou a baixar o estoque
       // (venda antiga, de antes das fichas, nunca tirou nada; devolver criaria
       // garrafa do nada).
-      const devolvidos = [];
+      let devolvidos = [];
       try {
-        const { data: pd } = await sb.from('pdm_dados').select('valor').eq('chave', 'painel').maybeSingle();
-        const blob = (pd?.valor && typeof pd.valor === 'object') ? pd.valor : {};
-        const baixou = Array.isArray(blob.estoqueBaixas) && blob.estoqueBaixas.includes(v.id);
-        if (baixou) {
-          const fichas = new Map((Array.isArray(blob.fichas) ? blob.fichas : []).filter((f) => f && f.cardapioId).map((f) => [f.cardapioId, Array.isArray(f.itens) ? f.itens : []]));
-          const estoque = (Array.isArray(blob.estoque) ? blob.estoque : []).slice();
-          const motivo = `Estorno · venda ${r.cancelada ? 'cancelada' : 'corrigida'} (${v.pulseira ? 'Pulseira' : 'Mesa'} ${v.mesa || '—'})`;
-          const tocados = new Set();
+        // O bilhete da baixa diz de onde cada coisa saiu (saco ou pacote). Venda
+        // de antes de ele existir devolve pela ficha técnica, como sempre foi.
+        const bilhete = await lerBilhete(sb, v);
+        const motivo = `Estorno · venda ${r.cancelada ? 'cancelada' : 'corrigida'} (${v.pulseira ? 'Pulseira' : 'Mesa'} ${v.mesa || '—'})`;
+        const marca = { por: 'dona', estorno: v.id };
+        const qtds = body.qtds.map(Number);
+        const tirados = v.itens.map((it, k) => (Number(it.qtd) || 0) - (qtds[k] || 0));
+        let sobrou = null;
+        await mudarPainel(sb, (painel) => {
+          devolvidos = [];
+          if (!(Array.isArray(painel.estoqueBaixas) && painel.estoqueBaixas.includes(v.id))) return null;
+          if (bilhete) {
+            const d = devolverVenda(painel.estoque, bilhete, tirados, motivo, marca);
+            devolvidos = d.devolvidos.map(({ id, ...x }) => x);
+            sobrou = d.bilhete;
+            return { estoque: d.estoque };
+          }
+          const fichas = new Map((Array.isArray(painel.fichas) ? painel.fichas : []).filter((f) => f && f.cardapioId).map((f) => [f.cardapioId, Array.isArray(f.itens) ? f.itens : []]));
+          const estoque = (Array.isArray(painel.estoque) ? painel.estoque : []).slice();
           for (const rem of r.removidos) {
             for (const ing of [...(fichas.get(rem.cardapioId) || []), ...rem.extras]) {
               const i = estoque.findIndex((x) => x && x.id === ing.estoqueId);
               if (i < 0) continue;
-              const qtd = Math.round(rem.qtd * qtdNaUnidadeDoItem(ing.qtd, ing.unidade, estoque[i]) * 1000) / 1000;
+              const qtd = Math.round(rem.qtd * qtdNaUnidadeDoItem(ing.qtd, ing.unidade, estoque[i]) * 100000) / 100000;
               if (!(qtd > 0)) continue;
-              estoque[i] = aplicarMovimentoItem(estoque[i], 'entrada', qtd, motivo, undefined, { por: 'dona', estorno: v.id });
-              tocados.add(estoque[i].id);
+              estoque[i] = aplicarMovimentoItem(estoque[i], 'entrada', qtd, motivo, undefined, marca);
               devolvidos.push({ nome: limparNome(estoque[i].nome), qtd, unidade: estoque[i].unidade || 'un' });
             }
           }
-          if (devolvidos.length) {
-            // Relê o painel na hora de gravar e troca SÓ o estoque.
-            const { data: atual } = await sb.from('pdm_dados').select('valor').eq('chave', 'painel').maybeSingle();
-            const base = (atual?.valor && typeof atual.valor === 'object') ? atual.valor : blob;
-            const porId = new Map(estoque.map((x) => [x.id, x]));
-            const estoqueFinal = (Array.isArray(base.estoque) ? base.estoque : []).map((x) => (x && tocados.has(x.id) ? porId.get(x.id) : x));
-            const { error: eE } = await sb.from('pdm_dados').upsert({ chave: 'painel', valor: { ...base, estoque: estoqueFinal }, atualizado_em: new Date().toISOString() }, { onConflict: 'chave' });
-            if (eE) throw eE;
-          }
-        }
+          return devolvidos.length ? { estoque } : null;
+        });
+        if (r.cancelada) await apagarBilhete(sb, v.id);
+        else if (sobrou) await guardarBilhetes(sb, [sobrou]);
       } catch (e) { /* a venda já está certa; o estoque se acerta na contagem */ }
 
       // O CAIXA. Aberto: soma sozinho. Fechado: refaz os números guardados.

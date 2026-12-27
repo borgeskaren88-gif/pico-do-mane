@@ -233,6 +233,7 @@ export default function Dashboard() {
   const [clientes, setClientes] = useState([]);
   const [estoque, setEstoque] = useState([]);
   const [fichas, setFichas] = useState([]);         // fichas técnicas (fonte: /api/estoque)
+  const [naoUsam, setNaoUsam] = useState([]); // produtos que se vendem e não gastam estoque
   const [dupIgnorados, setDupIgnorados] = useState([]); // grupos que ela já disse que não são o mesmo produto
   const [estCarregado, setEstCarregado] = useState(false);
   const [subEstoque, setSubEstoque] = useState('itens'); // 'itens' | 'fichas'
@@ -722,7 +723,7 @@ export default function Dashboard() {
       }
       const r = await fetch('/api/estoque', { cache: 'no-store' });
       const j = await r.json();
-      if (j?.ok) { setEstoque(j.itens || []); setFichas(j.fichas || []); setDupIgnorados(j.duplicadosIgnorados || []); }
+      if (j?.ok) { setEstoque(j.itens || []); setFichas(j.fichas || []); setDupIgnorados(j.duplicadosIgnorados || []); setNaoUsam(j.naoUsamEstoque || []); }
     } catch { /* ignora */ }
     finally { setEstCarregado(true); }
   }, []);
@@ -746,6 +747,7 @@ export default function Dashboard() {
         if (Array.isArray(j.itens)) setEstoque(j.itens);
         if (Array.isArray(j.fichas)) setFichas(j.fichas);
         if (Array.isArray(j.duplicadosIgnorados)) setDupIgnorados(j.duplicadosIgnorados);
+        if (Array.isArray(j.naoUsamEstoque)) setNaoUsam(j.naoUsamEstoque);
         // Juntar itens repetidos remenda as compras que apontavam pro item
         // absorvido — o servidor devolve a lista já corrigida.
         if (Array.isArray(j.compras)) setCompras(j.compras);
@@ -1241,7 +1243,7 @@ export default function Dashboard() {
                     (pílulas, não bloco cheio) e quebra linha em vez de rolar:
                     no celular a última ficava cortada no meio. */}
                 <Abas nivel={2} itens={[['itens', 'Estoque'], ['fichas', 'Fichas técnicas'], ['arquivos', 'Fichas em PDF'], ['conferencia', 'Conferência'], ['cortesia', 'Saiu sem vender']]} valor={subEstoque} onEscolher={setSubEstoque} />
-                {subEstoque === 'itens' && <Estoque itens={estoque} carregado={estCarregado} onAcao={estoqueAcao} compras={comprasMerc} cotacoes={cotacoes} fichas={fichas} cardapio={cardapio} duplicadosIgnorados={dupIgnorados} onRepor={reporLista} onLevarPraCompras={levarPraCompras} naLista={new Set(listaCompras.filter((i) => !i.comprado).map((i) => (i.nome || '').trim().toLowerCase()))} pendentesNaLista={listaCompras.filter((i) => !i.comprado).length} onVerLista={() => { setSubAbast('lista'); if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'auto' }); }} />}
+                {subEstoque === 'itens' && <Estoque vendas={vendas} naoUsam={naoUsam} onMontarFicha={() => setSubEstoque('fichas')} itens={estoque} carregado={estCarregado} onAcao={estoqueAcao} compras={comprasMerc} cotacoes={cotacoes} fichas={fichas} cardapio={cardapio} duplicadosIgnorados={dupIgnorados} onRepor={reporLista} onLevarPraCompras={levarPraCompras} naLista={new Set(listaCompras.filter((i) => !i.comprado).map((i) => (i.nome || '').trim().toLowerCase()))} pendentesNaLista={listaCompras.filter((i) => !i.comprado).length} onVerLista={() => { setSubAbast('lista'); if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'auto' }); }} />}
                 {subEstoque === 'fichas' && <FichasTecnicas cardapio={cardapio} estoque={estoque} fichas={fichas} vendas={vendas} compras={comprasMerc} fritadeira={fritadeira} onFritadeira={upd.fritadeira} onAcao={estoqueAcao} />}
                 {subEstoque === 'arquivos' && <FichasArquivo />}
                 {subEstoque === 'conferencia' && (<>
