@@ -50,17 +50,10 @@ const abrirContei = async () => {
 
 console.log('\n### contou 4 sacos a mais → a tela pergunta e tira 1,6 kg do pacote');
 await abrirContei();
-const q = pg.locator('input[inputmode="decimal"], input[type="text"]');
-// os dois campos da contagem: frente e fundo
-const campos = await pg.evaluate(() => [...document.querySelectorAll('div')].filter((d) => /Quanto tem AGORA em cada freezer/.test(d.innerText || '') && d.querySelectorAll('input').length >= 2).map((d) => d.querySelectorAll('input').length).slice(-1));
-cobra('abriu o formulário de contagem', campos.length > 0);
-await pg.evaluate(() => {
-  const caixa = [...document.querySelectorAll('div')].filter((d) => /Quanto tem AGORA em cada freezer/.test(d.innerText || '') && d.querySelectorAll('input[type="text"],input:not([type])').length >= 2).slice(-1)[0];
-  const ins = [...caixa.querySelectorAll('input')].filter((i) => i.type !== 'checkbox');
-  const set = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
-  set.call(ins[0], '4'); ins[0].dispatchEvent(new Event('input', { bubbles: true }));
-  set.call(ins[1], '0'); ins[1].dispatchEvent(new Event('input', { bubbles: true }));
-});
+const campo = (id) => pg.locator(`[data-tres-lugares="bat400"] [data-campo="${id}"] input`);
+cobra('abriu o formulário de contagem', await campo('linha').count() === 1 && await campo('salva').count() === 1);
+await campo('linha').fill('4');
+await campo('salva').fill('0');
 await pg.waitForTimeout(500);
 let t = await texto();
 cobra('mostra a pergunta com "tirar 1,6 kg de Batata frita"', /tirar 1,6 kg de Batata frita/.test(t), (t.match(/[^\n]*saíram do pacote[^\n]*/) || ['(sem pergunta)'])[0]);
@@ -82,12 +75,7 @@ cobra('pacote continua em 5,5 kg', Math.abs(Number(String(bat.saldo).replace(','
 
 console.log('\n### desmarcou a caixa: só conta, não mexe no pacote');
 await abrirContei();
-await pg.evaluate(() => {
-  const caixa = [...document.querySelectorAll('div')].filter((d) => /Quanto tem AGORA em cada freezer/.test(d.innerText || '') && d.querySelectorAll('input').length >= 2).slice(-1)[0];
-  const ins = [...caixa.querySelectorAll('input')].filter((i) => i.type !== 'checkbox');
-  const set = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
-  set.call(ins[0], '6'); ins[0].dispatchEvent(new Event('input', { bubbles: true }));
-});
+await campo('linha').fill('6');
 await pg.waitForTimeout(400);
 await pg.locator('label[data-tirar-pacote] input').uncheck();
 await clicar('Confirmar'); await pg.waitForTimeout(1500);

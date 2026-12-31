@@ -8,19 +8,20 @@ import IngredientesApagados from './IngredientesApagados';
 import NaoSaiu from './NaoSaiu';
 import EstoqueCartoes from './EstoqueCartoes';
 import { UNIDADES, UNIDADES_CONTEUDO, MOTIVOS_SAIDA, custoPelasCompras, igualNome, diasParaVencer, nivelValidade, textoValidade, itensVencendo, gruposDuplicados, fatorEntre, leituraDeReposicao, curvaABC, ordenarLotes, tirouDoSaldo, coberturaEmDias, insumosComUnidadeSolta, conteudoContradiz, comprasComCustoEstranho, conversaoDaReceita, ehPorcionado, linhaDe, salvaDe, pratosQueUsam } from '../lib/estoque';
-import { painelDasPorcoes, consumoPorSaco, porcoesSemFicha, fichasComPacoteESaco, sacosAMais } from '../lib/porcoes';
+import TresLugares from './TresLugares';
+import { painelDasPorcoes, consumoPorSaco, porcoesSemFicha, fichasComPacoteESaco } from '../lib/porcoes';
 import { prazoDeEntregaDoProduto } from '../lib/cotacao';
 import EntradaPorVoz from './EntradaPorVoz';
 
 const itemVazio = () => ({ nome: '', categoria: '', unidade: 'un', saldo: '', minimo: '', custo: '', conteudo: '', conteudoUnid: '', validade: '',
   // Porcionamento: o item que e separado em sacos (batata 400 g) aponta
   // pro pacote fechado de onde ele sai, e diz quanto cada saco leva.
-  sepAtivo: false, sepBrutoId: '', sepGramas: '', sepUnidade: 'g', sepMinLinha: '5', sepMinSalva: '5' });
+  sepAtivo: false, sepBrutoId: '', sepGramas: '', sepUnidade: 'g', sepMinLinha: '5', sepMinSalva: '5', sepPacote: '' });
 
 // A regra de porcionamento montada a partir do formulario. `null` desliga — e e
 // o null que faz o item voltar a ser um item comum, sem freezer nenhum.
 const regraDeSeparar = (f) => ((f.sepAtivo && f.sepBrutoId && numQtd(f.sepGramas) > 0)
-  ? { brutoId: f.sepBrutoId, gramas: numQtd(f.sepGramas), unidade: f.sepUnidade || 'g', minLinha: num(f.sepMinLinha), minSalva: num(f.sepMinSalva) }
+  ? { brutoId: f.sepBrutoId, gramas: numQtd(f.sepGramas), unidade: f.sepUnidade || 'g', minLinha: num(f.sepMinLinha), minSalva: num(f.sepMinSalva), pacote: numQtd(f.sepPacote) }
   : null);
 
 // A cor de quem está pra vencer. Vermelho é "usa hoje ou perde"; amarelo ainda
@@ -421,7 +422,7 @@ export default function Estoque({ vendas = [], naoUsam = [], onMontarFicha, iten
     setEditId(it.id);
     setNovo({ nome: it.nome || '', categoria: it.categoria || '', unidade: it.unidade || 'un', saldo: '', minimo: paraCampo(it.minimo ?? ''), custo: paraCampo(it.custo ?? ''), conteudo: paraCampo(it.conteudo ?? ''), conteudoUnid: it.conteudoUnid || '', validade: it.validade || '',
       sepAtivo: !!(it.separar && it.separar.brutoId), sepBrutoId: it.separar?.brutoId || '', sepGramas: paraCampo(it.separar?.gramas ?? ''),
-      sepUnidade: it.separar?.unidade || 'g', sepMinLinha: paraCampo(it.separar?.minLinha ?? '5'), sepMinSalva: paraCampo(it.separar?.minSalva ?? '5') });
+      sepUnidade: it.separar?.unidade || 'g', sepMinLinha: paraCampo(it.separar?.minLinha ?? '5'), sepMinSalva: paraCampo(it.separar?.minSalva ?? '5'), sepPacote: paraCampo(it.separar?.pacote ?? '') });
     // Leva ela ATE O FORMULARIO, nao pro topo da pagina.
     //
     // O formulario fica abaixo de todos os avisos, e `scrollTo(0)` subia pra
@@ -510,38 +511,10 @@ export default function Estoque({ vendas = [], naoUsam = [], onMontarFicha, iten
   // Onde o formulario de item esta na pagina, pra "Editar" e "Arrumar" poderem
   // levar ela ate la em vez de so mudar um estado que ela nao ve.
   const formRef = useRef(null);
-  const [pAcao, setPAcao] = useState(null); // { id, tipo: 'separar'|'abastecer'|'contar' }
-  const [pQtd, setPQtd] = useState('');
-  const [pQtd2, setPQtd2] = useState('');
-  const [pErro, setPErro] = useState('');
-  const [pTirar, setPTirar] = useState(true);
-
-  const abrirPorcao = (p, tipo) => {
-    setPErro('');
-    setPAcao({ id: p.id, tipo });
-    setPTirar(true);
-    if (tipo === 'separar') setPQtd(String(p.precisaSeparar || ''));
-    else if (tipo === 'abastecer') setPQtd(String(p.podeAbastecer || ''));
-    else { setPQtd(fmtQtd(p.linha)); setPQtd2(fmtQtd(p.salva)); }
-  };
-  const fecharPorcao = () => { setPAcao(null); setPQtd(''); setPQtd2(''); setPErro(''); };
-  const confirmarPorcao = async () => {
-    if (busy || !pAcao) return;
-    const corpo = pAcao.tipo === 'contar'
-      ? { acao: 'porcaoContar', id: pAcao.id, linha: numQtd(pQtd), salva: numQtd(pQtd2), tirarDoPacote: pTirar }
-      : { acao: pAcao.tipo === 'separar' ? 'porcaoSeparar' : 'porcaoAbastecer', id: pAcao.id, sacos: numQtd(pQtd) };
-    if (pAcao.tipo !== 'contar' && !(numQtd(pQtd) > 0)) return;
-    setBusy(true); setPErro('');
-    const j = await onAcao(corpo);
-    setBusy(false);
-    if (j && j.ok) fecharPorcao(); else setPErro((j && j.erro) || 'Não consegui registrar.');
-  };
-
   // O quadro das porções: onde estão os sacos e o que falta separar.
   const porcoes = useMemo(() => painelDasPorcoes(itens), [itens]);
 
-  // Porção que a ficha ainda não usa: e a venda continua comendo do pacote
-  // fechado, contando a mesma batata duas vezes.
+  // Porção que nenhuma ficha usa, nem pelo saco nem pelo pacote: vende e não sai.
   const semFichaPorcao = useMemo(() => porcoesSemFicha(itens, fichas), [itens, fichas]);
 
   // O contrário: a ficha trocada, mas com a linha velha ainda lá. As duas
@@ -966,10 +939,7 @@ export default function Estoque({ vendas = [], naoUsam = [], onMontarFicha, iten
             <div style={{ fontSize: 12, color: C.red, background: C.panel2, borderRadius: 10, padding: '10px 12px', marginBottom: 12, lineHeight: 1.5, fontWeight: 600 }}>
               {semFichaPorcao.map((f) => (
                 <div key={f.id} style={{ marginBottom: 4 }}>
-                  Nenhuma ficha técnica usa <b>{f.nome}</b> ainda
-                  {f.brutoEmUso
-                    ? <> — e tem ficha usando <b>{f.brutoNome}</b> direto. Enquanto for assim, a venda come do pacote fechado <b>além</b> do que a cozinha ensacou, e a mesma comida é contada duas vezes.</>
-                    : <>. Põe <b>1 saco</b> de {f.nome} na ficha da porção pra venda começar a baixar da Linha de Frente.</>}
+                  Nenhuma ficha técnica usa <b>{f.nome}</b> ainda. Põe na ficha da porção, pra venda tirar daqui.
                 </div>
               ))}
             </div>
@@ -987,86 +957,10 @@ export default function Estoque({ vendas = [], naoUsam = [], onMontarFicha, iten
           )}
 
           {porcoes.lista.map((p) => {
-            const cor = { vazio: C.red, critico: C.red, atencao: C.amber, ok: C.green }[p.nivel];
-            // Contagem com sacos a mais = saco que saiu do pacote fechado.
-            let aMaisP = { sacos: 0, gasto: 0 };
-            if (pAcao && pAcao.id === p.id && pAcao.tipo === 'contar') {
-              const itP = itens.find((x) => x.id === p.id);
-              const brP = itP && itens.find((x) => x.id === itP.separar?.brutoId);
-              aMaisP = sacosAMais(itP, brP, numQtd(pQtd), numQtd(pQtd2));
-            }
             return (
-              <div key={p.id} style={{ borderTop: `1px solid ${C.hair}`, padding: '10px 0 2px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'baseline' }}>
-                  <div style={{ fontSize: 14, fontWeight: 700, minWidth: 0 }}>{p.nome}</div>
-                  <div style={{ fontSize: 12.5, color: C.faint, flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>
-                    frente <b style={{ color: p.linha < p.minLinha ? C.red : C.text }}>{fmtQtd(p.linha)}</b>
-                    {' · '}fundo <b style={{ color: p.salva < p.minSalva ? C.amber : C.text }}>{fmtQtd(p.salva)}</b>
-                    {p.rendeDoBruto != null && <>{' · '}dá +{p.rendeDoBruto}</>}
-                  </div>
-                </div>
-                {/* O fechado nunca deixou de ser contado — mas só aparecia
-                    traduzido em sacos ("dá +53"), e nessa forma ninguém
-                    reconhece o próprio estoque. Agora aparece também do jeito
-                    que ela conta na prateleira. */}
-                {p.brutoNome && (
-                  <div style={{ fontSize: 11.5, color: C.faint, marginTop: 2 }}>
-                    fechado: {p.brutoNome} · <b style={{ color: C.muted }}>{fmtQtd(p.brutoSaldo)} {p.brutoUnidade}</b>
-                  </div>
-                )}
-                {p.recado && <div style={{ fontSize: 12, color: cor, fontWeight: 600, marginTop: 4, lineHeight: 1.45 }}>{p.recado}</div>}
-                {/* Saldo discordando dos dois freezers: alguma saída antiga
-                    mexeu só no total. Uma contagem resolve — mas só se alguém
-                    souber que precisa contar. */}
-                {p.desencontro !== 0 && (
-                  <div style={{ fontSize: 12, color: C.red, fontWeight: 700, marginTop: 4, lineHeight: 1.45 }}>
-                    Os dois freezers somam {fmtQtd(p.total)}, mas o saldo do item diz {fmtQtd(p.saldo)}.
-                    {' '}Dá um <b>Contei</b> com o que tem de verdade pra acertar os dois.
-                  </div>
-                )}
-
-                {!(pAcao && pAcao.id === p.id) ? (
-                  /* O botão da vez acende; os outros continuam ali, apagados.
-                     Antes os três tinham o mesmo peso, e "Levei pra frente"
-                     ficava colado num recado que mandava SEPARAR — quem lê
-                     correndo lê o botão, não a frase. */
-                  <div style={{ display: 'flex', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
-                    {[['separar', 'Separei'], ['abastecer', 'Levei pra frente'], ['contar', 'Contei']].map(([tipo, rot]) => (
-                      <Btn key={tipo} kind={p.acao === tipo ? 'primary' : 'ghost'} small onClick={() => abrirPorcao(p, tipo)}>{rot}</Btn>
-                    ))}
-                  </div>
-                ) : (
-                  <div style={{ marginTop: 10, background: C.panel2, borderRadius: 10, padding: 10 }}>
-                    <div style={{ fontSize: 12.5, fontWeight: 700, color: C.accent, marginBottom: 8 }}>
-                      {pAcao.tipo === 'separar' ? 'Quantos sacos foram separados?'
-                        : pAcao.tipo === 'abastecer' ? 'Quantos foram do Salva-Vidas pra Linha de Frente?'
-                          : 'Quanto tem AGORA em cada freezer? Saco aberto pela metade conta como 0,5.'}
-                    </div>
-                    <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start', flexWrap: 'wrap', marginBottom: 8 }}>
-                      <div style={{ width: 130 }}>
-                        <QtdInput value={pQtd} onChange={setPQtd} placeholder="0" />
-                        {pAcao.tipo === 'contar' && <div style={{ fontSize: 11, color: C.faint, marginTop: 3 }}>na Linha de Frente</div>}
-                      </div>
-                      {pAcao.tipo === 'contar' && (
-                        <div style={{ width: 130 }}>
-                          <QtdInput value={pQtd2} onChange={setPQtd2} placeholder="0" />
-                          <div style={{ fontSize: 11, color: C.faint, marginTop: 3 }}>no Salva-Vidas</div>
-                        </div>
-                      )}
-                    </div>
-                    {pAcao.tipo === 'contar' && aMaisP.sacos > 0 && (
-                      <label data-tirar-pacote style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 12.5, lineHeight: 1.45, marginBottom: 8, cursor: 'pointer' }}>
-                        <input type="checkbox" checked={pTirar} onChange={(e) => setPTirar(e.target.checked)} style={{ marginTop: 3 }} />
-                        <span>Esses <b>{fmtQtd(aMaisP.sacos)}</b> saco(s) a mais saíram do pacote fechado — <b>tirar {fmtQtd(aMaisP.gasto)} {p.brutoUnidade}</b> de {p.brutoNome}</span>
-                      </label>
-                    )}
-                    {pErro && <div style={{ fontSize: 12, color: C.red, fontWeight: 700, marginBottom: 8, lineHeight: 1.45 }}>{pErro}</div>}
-                    <div style={{ display: 'flex', gap: 8 }}>
-                      <Btn small onClick={confirmarPorcao} disabled={busy}>{busy ? 'Salvando…' : 'Confirmar'}</Btn>
-                      <Btn kind="ghost" small onClick={fecharPorcao}>Cancelar</Btn>
-                    </div>
-                  </div>
-                )}
+              <div key={p.id} style={{ borderTop: `1px solid ${C.hair}`, padding: '12px 0 14px' }}>
+                <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 6 }}>{p.nome}</div>
+                <TresLugares p={p} itens={itens} dona onAcao={onAcao} />
               </div>
             );
           })}
@@ -1143,6 +1037,7 @@ export default function Estoque({ vendas = [], naoUsam = [], onMontarFicha, iten
                   <div style={{ width: 90 }}><Select value={novo.sepUnidade} onChange={set('sepUnidade')} options={UNIDADES_CONTEUDO} placeholder="g" /></div>
                 </div>
               </Field>
+              <Field label="Quanto vem no pacote inteiro? (opcional)"><NumInput value={novo.sepPacote} onChange={set('sepPacote')} placeholder="batata: 2 (kg)" /></Field>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                 <Field label="Mínimo na Linha de Frente"><NumInput value={novo.sepMinLinha} onChange={set('sepMinLinha')} /></Field>
                 <Field label="Mínimo no Salva-Vidas"><NumInput value={novo.sepMinSalva} onChange={set('sepMinSalva')} /></Field>
