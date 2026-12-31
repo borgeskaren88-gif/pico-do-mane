@@ -3,6 +3,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { BarChart, Bar, XAxis, CartesianGrid, ResponsiveContainer, Tooltip } from 'recharts';
 import { C, Card, Btn, KPI, Empty } from './ui';
 import MetaMes from './MetaMes';
+import VendasPeriodo from './VendasPeriodo';
 import { brl, num, totalCompra, todayISO, ymOf, weekday, fmtDate, mesLabel, addDays, agruparContasAbertas, FONTES_NAO_OPERACIONAL, DESPESA_NAO_OPERACIONAL, diaOperacional, pctBR } from '../lib/util';
 import { saiuSemVender } from '../lib/fechamento';
 
@@ -103,6 +104,8 @@ export default function Hoje({ diario, receitas, despesas, compras, garrafas, ta
     try { localStorage.setItem('picoos-dash-detalhes', aberto ? '1' : '0'); } catch { /* ignora */ }
   };
 
+  const meta = onMetas ? <MetaMes canto metas={metas} receitas={receitas} realizado={rec} oculto={oculto} onSalvar={onMetas} /> : null;
+
   return (
     <div>
       {/* Cabeçalho */}
@@ -157,9 +160,15 @@ export default function Hoje({ diario, receitas, despesas, compras, garrafas, ta
         <div style={{ flex: '999 1 260px', minWidth: 0 }}>
           {resumo && React.isValidElement(resumo) ? React.cloneElement(resumo, { ocultar: !mostrarValores }) : resumo}
         </div>
-        {onMetas && (
-          <MetaMes canto metas={metas} receitas={receitas} realizado={rec} oculto={oculto} onSalvar={onMetas} />
-        )}
+        {/* AS VENDAS EM CIMA DA META, no mesmo bloco: "quero que acima da meta
+            eu consiga ver as vendas, se está subindo ou descendo". Casa sem
+            venda nenhuma (o app de contas) continua só com o relógio. */}
+        {vendas.length > 0 ? (
+          <div style={{ flex: '1 1 300px', minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+            <VendasPeriodo vendas={vendas} mostrar={mostrarValores} onAbrir={() => setTab('vendas')} />
+            {meta}
+          </div>
+        ) : meta}
       </div>
 
       {/* EM CAMADAS: HOJE, DEPOIS O MÊS, DEPOIS O RESTO.
