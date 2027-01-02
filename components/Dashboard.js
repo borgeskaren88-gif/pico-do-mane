@@ -30,6 +30,7 @@ import Lancamentos from './Lancamentos';
 import Compras from './Compras';
 import ContasPagar from './ContasPagar';
 import Cotacoes from './Cotacoes';
+import ProcurarProduto, { CampoProcurar } from './ProcurarProduto';
 import Relatorios from './Relatorios';
 import TetoMEI from './TetoMEI';
 import RaioX from './RaioX';
@@ -814,6 +815,10 @@ export default function Dashboard() {
   // A cor do destaque (azul, verde, roxo…). Vazio = o azul de sempre.
   const [cor, setCor] = useState('');
   const [configAberta, setConfigAberta] = useState(false);
+  const [procurando, setProcurando] = useState(false);
+  const fecharProcura = useCallback(() => setProcurando(false), []);
+  // Abre na hora com o que já está no aparelho; o saldo novo chega por trás.
+  const abrirProcura = () => { setProcurando(true); carregarEstoque({}); };
   useEffect(() => {
     const atual = document.documentElement.getAttribute('data-theme') === 'claro' ? 'claro' : 'escuro';
     setTema(atual);
@@ -1144,8 +1149,13 @@ export default function Dashboard() {
             </button>
             <div style={{ display: 'flex', alignItems: 'center', gap: 9, flex: 1, minWidth: 0 }}>
               <LogoMark size={28} radius={9} />
-              <div style={{ fontSize: 16, fontWeight: 900 }}>PicoOS</div>
+              {/* No celular fica só o símbolo: o lugar do nome é da lupa. */}
+              <div className="pos-marca" style={{ fontSize: 16, fontWeight: 900 }}>PicoOS</div>
             </div>
+            <button onClick={abrirProcura} aria-label="Procurar produto" title="Procurar produto: quanto tem e quanto custa" data-abrir-procurar="topo"
+              style={{ background: 'transparent', border: `1px solid ${C.line}`, color: C.accent, borderRadius: 10, padding: '7px 9px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+              <Icone nome="busca" tam={20} />
+            </button>
             <div id="pp-slot" style={{ display: 'flex', flexShrink: 0 }} />
             {tab !== 'despesarapida' && (
               <button onClick={() => setTab('despesarapida')} aria-label="Despesa rápida" title="Despesa rápida"
@@ -1212,6 +1222,7 @@ export default function Dashboard() {
         )}
         {tab === 'abastecimento' && (
           <>
+            <CampoProcurar onAbrir={abrirProcura} />
             <Abas nivel={1} itens={[['estoque', 'Estoque'], ['margem', 'Margem'], ['preco', 'Preço certo'], ['lista', 'Lista de Compras'], ['compras', 'Compras'], ['fornecedores', 'Fornecedores'], ['cotacoes', 'Cotações']]} valor={subAbast} onEscolher={setSubAbast} />
 
             {avisoBaixa && (
@@ -1344,6 +1355,8 @@ export default function Dashboard() {
         </div>
       </div>
 
+      {/* A lupa do topo: quanto tem e quanto custa, de qualquer tela. */}
+      {procurando && <ProcurarProduto estoque={estoque} compras={comprasMerc} cotacoes={cotacoes} onCotacoes={upd.cotacoes} onFechar={fecharProcura} />}
       {/* A engrenagem abre por cima de tudo: funciona igual no iPad (lateral
           fixa) e no celular (menu que desliza). */}
       <Config
