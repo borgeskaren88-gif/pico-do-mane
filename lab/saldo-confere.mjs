@@ -185,6 +185,8 @@ cobra('"ficam pro bar" tira a pergunta dos 10%', (await pg.locator('[data-so-tu-
 
 console.log('\n### A TAXA QUE ELA APAGA NÃO VOLTA');
 await clica('Despesas', 800);
+// A tela abre no mês de hoje. Nos primeiros dias do mês, o caixa de 6 dias atrás é do mês passado.
+await pg.locator('select').filter({ has: pg.locator(`option[value="${dia(6).slice(0, 7)}"]`) }).first().selectOption(dia(6).slice(0, 7)); await pg.waitForTimeout(400);
 await pg.locator('.nao-partir').filter({ hasText: 'Taxa da maquininha' }).filter({ hasText: '11,78' }).last().locator('button', { hasText: '×' }).click();
 await pg.waitForTimeout(1200);
 cobra('apagou a de R$ 11,78', taxas(await painel()).map((d) => d.refCaixa).join() === 'k3', taxas(await painel()).map((d) => d.refCaixa).join());

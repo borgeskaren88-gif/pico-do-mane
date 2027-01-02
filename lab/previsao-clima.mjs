@@ -165,8 +165,11 @@ cobra(`chuva forte: ~metade do normal (${forte.n} dias, ${forte.mediana && forte
 cobra(`chuva fraca: perto do normal (${fraca.n} dias, ${fraca.mediana && fraca.mediana.toFixed(2)})`, fraca.n >= 8 && Math.abs(fraca.mediana - 1) < 0.08);
 cobra('feriado e dia fechado ficam de fora', ef.lista.every((x) => !P.feriadoDe(x.data) && x.valor > 0));
 cobra('sem histórico ou sem chuva: nada (não quebra)', K.efeitoDaChuva({ serie: { primeiro: '', valor: new Map() }, hoje: HOJE, chuva: cl.chuva.dias }).dias === 0 && K.efeitoDaChuva({ serie, hoje: HOJE, chuva: null }).dias === 0);
-const poucos = K.efeitoDaChuva({ serie, hoje: HOJE, chuva: Object.fromEntries(Object.entries(cl.chuva.dias).filter(([d, mm]) => mm < 15 || d > somaDias(HOJE, -40))) });
-cobra('com menos de 4 dias de chuva forte, não arrisca número', poucos.faixas.forte.n < 4 && poucos.faixas.forte.mediana === null, JSON.stringify(poucos.faixas.forte));
+// Três dias de chuva forte que contaram, escolhidos um por um. Antes eram "os dos
+// últimos 40 dias", e em 02/01/2027 caíram quatro ali: o teste falhava pelo calendário.
+const tresFortes = new Set(ef.lista.filter((x) => cl.chuva.dias[x.data] >= 15).slice(0, 3).map((x) => x.data));
+const poucos = K.efeitoDaChuva({ serie, hoje: HOJE, chuva: Object.fromEntries(Object.entries(cl.chuva.dias).filter(([d, mm]) => mm < 15 || tresFortes.has(d))) });
+cobra('com menos de 4 dias de chuva forte, não arrisca número', poucos.faixas.forte.n === 3 && poucos.faixas.forte.mediana === null, JSON.stringify(poucos.faixas.forte));
 
 console.log('\n### A TELA');
 cobra(`o dia de chuva (${CHUVA}) mostra "🌧️ chuva"`, (await txt(`[data-pv-dia="${CHUVA}"] [data-pv-tempo="c"]`)) === '🌧️ chuva', await txt(`[data-pv-dia="${CHUVA}"] [data-pv-tempo]`));
