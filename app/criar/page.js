@@ -1,6 +1,7 @@
 import { notFound } from 'next/navigation';
 import { consoleLigado } from '../../lib/auth';
 import CriarBar from '../../components/CriarBar';
+import ContaVisita from '../../components/ContaVisita';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,5 +14,5 @@ export const metadata = {
 
 export default function Criar() {
   if (!consoleLigado()) notFound();
-  return <CriarBar />;
+  return <><ContaVisita pagina="criar" /><CriarBar /></>;
 }

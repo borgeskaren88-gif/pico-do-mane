@@ -47,6 +47,9 @@ await gravar([
   pulseira(103, { pedidoEm: atras(5) }), // acabou de pedir
   pulseira(104, {}), // de antes do app saber a hora do pedido: não pinta
   pulseira(105, { abertaEm: atras(45), itens: [] }), // pegou a pulseira há 45 min e não pediu nada: amarela
+  // Amanhã, no calendário: de madrugada (até as 6h) a reserva de cima é de ontem, e a
+  // lista da cozinha só mostra o que ainda vem.
+  ['reserva:rsv2', { id: 'rsv2', nome: 'Paula Nunes', pessoas: 3, data: maisDias(calBR, 1), hora: '19:30', mesa: '' }],
   ['reserva:rsv1', { id: 'rsv1', nome: 'Carlos Mendes', pessoas: 2, data: HOJE, hora: '19:30', mesa: '4' }],
 ]);
 const ESPERADO = { 101: 'vermelho', 102: 'amarelo', 103: '', 104: '', 105: 'amarelo' };
@@ -147,7 +150,7 @@ cobra('7 abas, todas à vista no celular', !!nav && nav.sobra <= 1 && nav.cabe &
 cobra('nenhuma "Central de Operações" na tela da cozinha', !/Central de Operações/.test(limpa(await coz.locator('body').innerText())));
 await coz.locator('[data-aba-equipe="reservas"]').click(); await coz.waitForTimeout(1800);
 { const t = limpa(await coz.locator('body').innerText());
-  cobra('as Reservas continuam no menu dela', /pra cozinha se preparar/.test(t) && (t.match(/Carlos Mendes/g) || []).length >= 2, String((t.match(/Carlos Mendes/g) || []).length)); }
+  cobra('as Reservas continuam no menu dela', /pra cozinha se preparar/.test(t) && /Paula Nunes/.test(t) && (horaBR < 6 || (t.match(/Carlos Mendes/g) || []).length >= 2), (t.match(/Carlos Mendes|Paula Nunes/g) || []).join()); }
 cobra('a cozinha não lê as comandas', (await pedir(coz, '/api/comandas')).status === 401);
 cobra('nem abre comanda', (await pedir(coz, '/api/comandas', { acao: 'abrir', mesa: '120', nome: 'Joana', telefone: '48988887777', pessoas: 3 })).status === 401);
 cobra('e o caixa continua fechado pra ela', (await pedir(coz, '/api/caixa')).status === 401);

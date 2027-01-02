@@ -6,6 +6,8 @@ import { lerNegocios, criarNegocio, lerConfigVenda } from '../../../lib/negocios
 import { bancoDo, bancoAdmin } from '../../../lib/banco';
 import { definirSenhaDona } from '../../../lib/senha';
 import { assinaturaNova, codigoLivre, TESTE_DIAS } from '../../../lib/assinatura';
+import { notificarCadastroNovo } from '../../../lib/push';
+import { codigoDaCasa } from '../../../lib/darciLiberado';
 
 export const dynamic = 'force-dynamic';
 
@@ -84,6 +86,7 @@ export async function POST(request) {
   if (!lim.ok) return erro('Muitos cadastros daqui hoje. Tenta amanhã ou fala com a gente pelo WhatsApp.', 429);
 
   let codigo = '';
+  const assinatura = { ...assinaturaNova(), origem: 'cadastro' };
   try {
     // Duas pessoas cadastrando "Bar do Zé" no mesmo segundo: a segunda pega o
     // "-2". Se mesmo assim bater, tenta de novo com a lista relida.
@@ -92,7 +95,7 @@ export async function POST(request) {
       try {
         await criarNegocio({
           codigo: c, nome: nomeBar,
-          assinatura: { ...assinaturaNova(), origem: 'cadastro' },
+          assinatura,
           contato: { nome: dona, whatsapp: whatsapp.length <= 11 ? '55' + whatsapp : whatsapp, email, cidade },
         });
         codigo = c;
@@ -114,6 +117,8 @@ export async function POST(request) {
   } catch (e) {
     return erro(e?.message || 'Não deu certo.', 500);
   }
+
+  await notificarCadastroNovo(bancoDo(codigoDaCasa()), { codigo, nome: nomeBar, dona, cidade, testeAte: assinatura.testeAte });
 
   // Já sai logada como dona do bar novo. No celular fica lembrado (como no
   // login normal); no computador vale enquanto o navegador estiver aberto.

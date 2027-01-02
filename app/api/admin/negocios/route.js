@@ -3,7 +3,8 @@ import { NextResponse } from 'next/server';
 import { nomeCookieAdmin, ehAdmin, consoleLigado } from '../../../../lib/auth';
 import { lerNegocios, lerNegocio, criarNegocio, mudarNegocio, lerConfigVenda, gravarConfigVenda } from '../../../../lib/negocios';
 import { situacao, assinaturaNova } from '../../../../lib/assinatura';
-import { bancoDo, nomeDeNegocioValido } from '../../../../lib/banco';
+import { bancoDo, bancoAdmin, nomeDeNegocioValido } from '../../../../lib/banco';
+import { PREFIXO_VISITA, resumirVisitas, visitasVencidas } from '../../../../lib/visitas';
 import { definirSenhaDona } from '../../../../lib/senha';
 
 export const dynamic = 'force-dynamic';
@@ -26,6 +27,20 @@ async function ultimoMovimento(codigo) {
   } catch { return null; }
 }
 
+// Quantas pessoas abriram a página, chegaram no formulário e criaram. Lê só o
+// NOME das linhas. Aproveita e joga fora as que já não entram em conta nenhuma.
+// Se falhar devolve null, e a tela diz que não deu: zero seria mentira.
+async function visitas(todos) {
+  try {
+    const sb = bancoAdmin();
+    const { data } = await sb.from('pdm_dados').select('chave').like('chave', PREFIXO_VISITA + '%');
+    const chaves = (data || []).map((r) => r.chave);
+    const velhas = visitasVencidas(chaves).slice(0, 200);
+    if (velhas.length) await sb.from('pdm_dados').delete().in('chave', velhas);
+    return resumirVisitas(chaves, Object.values(todos).filter((n) => n?.assinatura?.origem === 'cadastro').map((n) => n.criadoEm));
+  } catch { return null; }
+}
+
 export async function GET() {
   if (!autorizado()) return fora();
   const todos = await lerNegocios();
@@ -45,7 +60,7 @@ export async function GET() {
     contato: todos[codigo]?.contato || null,
   })));
   const config = await lerConfigVenda().catch(() => ({ preco: 99.9, cadastroAberto: true }));
-  return NextResponse.json({ ok: true, negocios, config });
+  return NextResponse.json({ ok: true, negocios, config, visitas: await visitas(todos) });
 }
 
 export async function POST(request) {

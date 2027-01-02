@@ -1,6 +1,7 @@
 'use client';
 import React, { useState, useEffect, useCallback } from 'react';
 import { C, Card, Btn, Field, TextInput, inputStyle, LogoMark, pageBg } from './ui';
+import { leituraDasVisitas, menosDias, diaBrasil } from '../lib/visitas';
 
 // A SALA DE MÁQUINAS.
 //
@@ -39,6 +40,7 @@ export default function Console() {
   const [recemCriado, setRecemCriado] = useState(null);
   const [config, setConfig] = useState(null);
   const [precoTxt, setPrecoTxt] = useState('');
+  const [visitas, setVisitas] = useState(null);
 
   const carregar = useCallback(async () => {
     try {
@@ -46,7 +48,7 @@ export default function Console() {
       if (r.status === 401) { setDentro(false); return; }
       const j = await r.json();
       if (j.ok) {
-        setNegocios(j.negocios || []); setDentro(true);
+        setNegocios(j.negocios || []); setVisitas(j.visitas || null); setDentro(true);
         if (j.config) { setConfig(j.config); setPrecoTxt(String(j.config.preco).replace('.', ',')); }
       }
     } catch { setErro('Sem conexão.'); }
@@ -124,6 +126,7 @@ export default function Console() {
               <Btn kind="primary" type="submit">Entrar</Btn>
             </form>
           </Card>
+          <div style={{ textAlign: 'center', marginTop: 16 }}><VoltarPicoOS /></div>
         </div>
       </div>
     );
@@ -140,7 +143,10 @@ export default function Console() {
                 : `${negocios.length} ${negocios.length === 1 ? 'negócio' : 'negócios'} · ${negocios.filter((n) => n.ativo).length} ativo(s)`}
             </div>
           </div>
-          <button onClick={sair} style={{ background: 'none', border: `1px solid ${C.line}`, color: C.muted, borderRadius: 9, padding: '8px 12px', fontSize: 13, cursor: 'pointer' }}>Sair</button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+            <VoltarPicoOS />
+            <button onClick={sair} style={{ background: 'none', border: `1px solid ${C.line}`, color: C.muted, borderRadius: 9, padding: '8px 12px', fontSize: 13, cursor: 'pointer' }}>Sair</button>
+          </div>
         </div>
 
         {msg && <Card style={{ marginBottom: 14, borderColor: C.red }}><div style={{ fontSize: 13.5, color: C.red }}>{msg}</div></Card>}
@@ -161,6 +167,8 @@ export default function Console() {
             <div style={{ marginTop: 12 }}><Btn kind="ghost" onClick={() => setRecemCriado(null)}>Já mandei</Btn></div>
           </Card>
         )}
+
+        <Visitas v={visitas} />
 
         {config && (
           <Card style={{ marginBottom: 18 }} data-config-venda>
@@ -201,7 +209,7 @@ export default function Console() {
               <div style={{ minWidth: 0 }}>
                 <div style={{ fontSize: 15.5, fontWeight: 800 }}>{n.nome}</div>
                 <div style={{ fontSize: 12.5, color: C.muted, marginTop: 2 }}>
-                  código <b>{n.codigo}</b> · desde {dataBR(n.criadoEm)} · {faz(n.ultimoMovimento)}
+                  código <b>{n.codigo}</b> · desde {dataBR(n.criadoEm)} · {faz(n.ultimoMovimento)}{n.origem === 'cadastro' ? ' · se cadastrou pela página' : ''}
                 </div>
                 {!n.ativo && <div style={{ fontSize: 12.5, color: C.red, marginTop: 4, fontWeight: 700 }}>Suspenso — não consegue entrar. Os dados estão todos aqui.</div>}
                 {n.ativo && n.situacao && <SeloAssinatura n={n} />}
@@ -238,6 +246,47 @@ export default function Console() {
 }
 
 const LINK = { background: 'none', border: 'none', color: C.faint, fontSize: 12.5, cursor: 'pointer', padding: 0 };
+
+// O aviso de cadastro novo abre esta tela por cima do PicoOS, e no aplicativo do
+// celular não existe botão de voltar: sem isto a pessoa fica presa aqui.
+function VoltarPicoOS() {
+  return <a href="/" data-voltar-picoos style={{ color: C.accent, fontSize: 13, fontWeight: 700, textDecoration: 'none', padding: '8px 0' }}>← PicoOS</a>;
+}
+
+// QUEM ABRIU A PÁGINA (lib/visitas.js): abriram → formulário → criaram.
+function Visitas({ v }) {
+  const linhas = [['abriram', 'Abriram a página'], ['formulario', 'Foram até o formulário'], ['criaram', 'Criaram o negócio']];
+  const colunas = [['hoje', 'Hoje'], ['semana', '7 dias'], ['mes', '30 dias']];
+  const cel = { textAlign: 'right', padding: '9px 0 9px 8px', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' };
+  const frase = leituraDasVisitas(v);
+  const recente = v && v.desde > menosDias(diaBrasil(), 29);
+  return (
+    <Card style={{ marginBottom: 18 }} data-visitas>
+      <div style={{ fontSize: 15, fontWeight: 800, marginBottom: 8 }}>Quem abriu a página do PicoOS</div>
+      {!v ? <div style={{ fontSize: 13.5, color: C.muted }}>Não consegui ler as visitas agora. Abre de novo daqui a pouco.</div> : (<>
+        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14 }}>
+          <thead><tr>
+            <th />
+            {colunas.map(([k, t]) => <th key={k} style={{ ...cel, paddingTop: 0, fontSize: 12, fontWeight: 600, color: C.faint }}>{t}</th>)}
+          </tr></thead>
+          <tbody>
+            {linhas.map(([l, t]) => (
+              <tr key={l} style={{ borderTop: `1px solid ${C.hair}` }}>
+                <td style={{ padding: '9px 0', color: C.muted }}>{t}</td>
+                {colunas.map(([k]) => <td key={k} data-visita={`${l}-${k}`} style={{ ...cel, fontWeight: 800 }}>{v[k][l]}</td>)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {frase && <div data-visitas-leitura style={{ fontSize: 13.5, color: C.text, marginTop: 8, lineHeight: 1.5 }}>{frase}</div>}
+        <div style={{ fontSize: 12.5, color: C.faint, marginTop: 8, lineHeight: 1.5 }}>
+          Cada pessoa conta uma vez por dia. Aparelho que já entrou no PicoOS não conta.
+          {recente ? ` Contando desde ${v.desde.slice(8, 10)}/${v.desde.slice(5, 7)}.` : ''}
+        </div>
+      </>)}
+    </Card>
+  );
+}
 
 // Em que pé está a assinatura de cada bar, numa linha colorida.
 function SeloAssinatura({ n }) {
