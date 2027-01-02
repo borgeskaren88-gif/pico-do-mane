@@ -1,7 +1,7 @@
 'use client';
 import React, { useState, useMemo } from 'react';
 import { C, Card, Btn, KPI, Field, TextInput, NumInput, Select, Empty, SecTitle, PageTitle } from './ui';
-import { brl, num, totalCompra, todayISO, fmtDate, addDays, daysBetween, uid, limparNome, montarParcelas, agruparContasAbertas, CATEGORIAS_PRODUTO, JUROS_ATRASO, ymOf, mesLabel } from '../lib/util';
+import { brl, num, totalCompra, todayISO, fmtDate, addDays, daysBetween, uid, limparNome, montarParcelas, agruparContasAbertas, separarJuros, CATEGORIAS_PRODUTO, JUROS_ATRASO, ymOf, mesLabel } from '../lib/util';
 import CalendarioFluxo from './CalendarioFluxo';
 import ContasFixas from './ContasFixas';
 import { ehContaFixa, despesaParecida, restoDaConta, valorTxt, DE_PESSOAL } from '../lib/contasFixas';
@@ -109,9 +109,9 @@ export default function ContasPagar({ dados, onChange, despesas = [], onPagament
   const pagarGrupo = (g, jurosEntrada = '') => {
     const ids = new Set(g.itens.map((x) => x.id));
     const despId = uid();
-    const juros = num(jurosEntrada);
     const fixa = fixaDe(g);
     const valorPago = fixa ? num(pagoTxt) : g.total;
+    const juros = separarJuros(jurosEntrada, valorPago);
     if (!(valorPago > 0)) return;
     const resto = fixa && deixaResto ? restoDaConta(fixa, valorPago, `fixa-${fixa.fixaId}-${fixa.fixaMes}-${uid()}`) : null;
     const atraso = g.vencimento && g.vencimento < hoje ? daysBetween(g.vencimento, hoje) : 0;
@@ -181,7 +181,9 @@ export default function ContasPagar({ dados, onChange, despesas = [], onPagament
     setEditForm({
       fornecedor: g.fornecedor || '',
       categoria: g.itens[0].categoria || '',
-      itens: g.itens.map((it) => ({ id: it.id, produto: it.produto || '', vencimento: it.vencimento || '', valor: it.valorUnit || '' })),
+      // Um grupo é UM boleto: a data é dele, não de cada item da nota.
+      vencimento: g.vencimento || '',
+      itens: g.itens.map((it) => ({ id: it.id, produto: it.produto || '', valor: it.valorUnit || '' })),
     });
   };
   const cancelarEdicao = () => { setEditChave(null); setEditForm(null); };
@@ -190,7 +192,7 @@ export default function ContasPagar({ dados, onChange, despesas = [], onPagament
     onChange(dados.map((x) => {
       if (!m.has(x.id)) return x;
       const e = m.get(x.id);
-      return { ...x, fornecedor: limparNome(editForm.fornecedor), categoria: editForm.categoria, produto: limparNome(e.produto), vencimento: e.vencimento, valorUnit: e.valor || '0' };
+      return { ...x, fornecedor: limparNome(editForm.fornecedor), categoria: editForm.categoria, produto: limparNome(e.produto), vencimento: editForm.vencimento, valorUnit: e.valor || '0' };
     }));
     cancelarEdicao();
   };
@@ -346,14 +348,12 @@ export default function ContasPagar({ dados, onChange, despesas = [], onPagament
                 <div style={{ fontSize: 14, fontWeight: 800, marginBottom: 12 }}>Editar conta</div>
                 <Field label="Fornecedor / conta"><TextInput value={editForm.fornecedor} onChange={setEditField('fornecedor')} /></Field>
                 {!fixaDe(g) && <Field label="Categoria"><Select value={editForm.categoria} onChange={setEditField('categoria')} options={CATEGORIAS_PRODUTO} /></Field>}
+                <Field label="Vencimento"><TextInput type="date" value={editForm.vencimento} onChange={setEditField('vencimento')} /></Field>
                 {editForm.itens.map((it, i) => (
                   <div key={it.id} style={{ marginBottom: 6, paddingTop: editForm.itens.length > 1 && i > 0 ? 10 : 0, borderTop: editForm.itens.length > 1 && i > 0 ? `1px solid ${C.line}` : 'none' }}>
-                    {editForm.itens.length > 1 && <div style={{ fontSize: 12, color: C.faint, fontWeight: 700, marginBottom: 6 }}>{i + 1}ª parcela</div>}
+                    {editForm.itens.length > 1 && <div style={{ fontSize: 12, color: C.faint, fontWeight: 700, marginBottom: 6 }}>Item {i + 1}</div>}
                     <Field label="Descrição"><TextInput value={it.produto} onChange={setEditItem(i, 'produto')} /></Field>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                      <Field label="Vencimento"><TextInput type="date" value={it.vencimento} onChange={setEditItem(i, 'vencimento')} /></Field>
-                      <Field label="Valor (R$)"><NumInput value={it.valor} onChange={setEditItem(i, 'valor')} /></Field>
-                    </div>
+                    <Field label="Valor (R$)"><NumInput value={it.valor} onChange={setEditItem(i, 'valor')} /></Field>
                   </div>
                 ))}
                 <div style={{ display: 'flex', gap: 10, marginTop: 4 }}>
@@ -366,6 +366,8 @@ export default function ContasPagar({ dados, onChange, despesas = [], onPagament
           const fixa = fixaDe(g);
           const parecida = fixa ? despesaParecida(fixa, despesas, dados) : null;
           const falta = fixa ? Math.round((g.total - num(pagoTxt)) * 100) / 100 : 0;
+          const base = fixa ? num(pagoTxt) : g.total;
+          const juros = pagando === g.chave ? separarJuros(jurosTxt, base) : 0;
           return (
             <Card key={g.chave} data-conta={titulo} style={{ marginBottom: 8, padding: '12px 14px', borderColor: cor }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}>
@@ -405,17 +407,17 @@ export default function ContasPagar({ dados, onChange, despesas = [], onPagament
                   {vencida && (
                     <>
                       <div style={{ fontSize: 13, color: C.muted, marginBottom: 9, lineHeight: 1.5 }}>
-                        Venceu há {daysBetween(g.vencimento, hoje)} dia(s). Se veio juros ou multa junto, põe aqui.
-                        Se pagou só o valor do boleto, deixa em branco.
+                        Venceu há {daysBetween(g.vencimento, hoje)} dia(s). {fixa ? 'Se veio juros ou multa junto, põe aqui.' : 'Põe o total que saiu da conta, e eu separo os juros.'}
+                        {' '}Se pagou só o valor {fixa ? 'da conta' : 'do boleto'}, deixa em branco.
                       </div>
-                      <Field label="Juros e multa (R$)"><NumInput value={jurosTxt} onChange={setJurosTxt} /></Field>
+                      <Field label={fixa ? 'Juros e multa (R$)' : 'Total pago, com juros (R$)'}><NumInput value={jurosTxt} onChange={setJurosTxt} /></Field>
                     </>
                   )}
                   <div style={{ fontSize: 14, marginBottom: 11 }}>
-                    Sai do caixa: <b style={{ color: C.text }}>{brl((fixa ? num(pagoTxt) : g.total) + num(jurosTxt))}</b>
-                    {num(jurosTxt) > 0.005 && (
+                    Sai do caixa: <b style={{ color: C.text }}>{brl(base + juros)}</b>
+                    {juros > 0.005 && (
                       <div style={{ fontSize: 12, color: C.amber, marginTop: 3, fontWeight: 700 }}>
-                        {fixa ? 'conta' : 'boleto'} {brl(fixa ? num(pagoTxt) : g.total)} + juros {brl(num(jurosTxt))} — {(num(jurosTxt) / Math.max(0.01, fixa ? num(pagoTxt) : g.total) * 100).toFixed(1).replace('.', ',')}% a mais
+                        {fixa ? 'conta' : 'boleto'} {brl(base)} + juros {brl(juros)} — {(juros / Math.max(0.01, base) * 100).toFixed(1).replace('.', ',')}% a mais
                       </div>
                     )}
                   </div>

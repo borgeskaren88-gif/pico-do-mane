@@ -6,6 +6,7 @@ import MetaMes from './MetaMes';
 import VendasPeriodo from './VendasPeriodo';
 import { brl, num, totalCompra, todayISO, ymOf, weekday, fmtDate, mesLabel, addDays, agruparContasAbertas, FONTES_NAO_OPERACIONAL, DESPESA_NAO_OPERACIONAL, diaOperacional, pctBR } from '../lib/util';
 import { saiuSemVender } from '../lib/fechamento';
+import { ehContaFixa } from '../lib/contasFixas';
 
 const TAB = { fontVariantNumeric: 'tabular-nums' };
 
@@ -50,6 +51,9 @@ export default function Hoje({ diario, receitas, despesas, compras, garrafas, ta
   const jaTem = diario.some((d) => d.data === hoje);
   const abertas = compras.filter((c) => c.pago !== 'Sim');
   const totalPagar = abertas.reduce((s, c) => s + totalCompra(c), 0);
+  // As contas fixas do mês entram todas no dia 1º: sem separar, o cartão pula
+  // de mil pra onze mil e parece dívida com fornecedor.
+  const fixasPagar = abertas.filter(ehContaFixa).reduce((s, c) => s + totalCompra(c), 0);
   const gruposAbertos = agruparContasAbertas(abertas);
   const vencidas = gruposAbertos.filter((g) => g.vencimento && g.vencimento < hoje);
 
@@ -263,7 +267,8 @@ export default function Hoje({ diario, receitas, despesas, compras, garrafas, ta
             <KPI titulo="Receita do mês" valor={oculto(brl(rec))} cor={C.green} />
             <KPI titulo="Despesas do mês" valor={oculto(brl(desp))} cor={C.red} />
             <KPI titulo="Lucro operacional" valor={oculto(brl(lucro))} cor={lucro >= 0 ? C.green : C.red} />
-            <KPI titulo="Margem" valor={mostrarValores ? pctBR(margem) : '••••'} cor={margem >= 0 ? C.green : C.red} />
+            {/* Sem venda no mês não existe margem: "0,0%" em verde, ao lado de um prejuízo, mentia. */}
+            <KPI titulo="Margem" valor={!mostrarValores ? '••••' : rec > 0 ? pctBR(margem) : '—'} cor={rec > 0 ? (margem >= 0 ? C.green : C.red) : C.muted} />
           </div>
           {/* O SALDO FINAL SÓ QUANDO DIZ ALGO NOVO.
               Sem empréstimo, aporte ou investimento no mês ele é exatamente o
@@ -283,6 +288,12 @@ export default function Hoje({ diario, receitas, despesas, compras, garrafas, ta
                   <div style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: '.07em', color: C.faint, fontWeight: 800 }}>Contas a pagar em aberto</div>
                   <div style={{ fontSize: 22, fontWeight: 800, color: C.red, marginTop: 6, ...TAB }}>{oculto(brl(totalPagar))}</div>
                   <div style={{ fontSize: 12, color: vencidas.length ? C.red : C.faint, marginTop: 2 }}>{gruposAbertos.length} conta(s){vencidas.length ? ` · ${vencidas.length} vencida(s)` : ''}</div>
+                  {fixasPagar > 0.005 && totalPagar - fixasPagar > 0.005 && (
+                    <div data-pagar-partes style={{ fontSize: 13, color: C.muted, marginTop: 8, lineHeight: 1.6, ...TAB }}>
+                      Contas fixas do mês: <b style={{ color: C.text }}>{oculto(brl(fixasPagar))}</b><br />
+                      Fornecedores: <b style={{ color: C.text }}>{oculto(brl(totalPagar - fixasPagar))}</b>
+                    </div>
+                  )}
                 </div>
               </Leva>
             </Card>
