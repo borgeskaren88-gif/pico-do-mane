@@ -1,4 +1,5 @@
 import Apresentacao from '../../components/Apresentacao';
+import ContaVisita from '../../components/ContaVisita';
 import { lerConfigVenda } from '../../lib/negocios';
 
 export const dynamic = 'force-dynamic';
@@ -23,5 +24,5 @@ export const metadata = {
 export default async function Conheca() {
   // O preço vem da sala de máquinas: mudou lá, muda aqui.
   const cfg = await lerConfigVenda().catch(() => ({ preco: 99.9 }));
-  return <Apresentacao preco={cfg.preco} />;
+  return <><ContaVisita pagina="conheca" /><Apresentacao preco={cfg.preco} /></>;
 }

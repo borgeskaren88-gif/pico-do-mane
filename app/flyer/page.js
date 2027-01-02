@@ -1,6 +1,7 @@
 import { notFound } from 'next/navigation';
 import { consoleLigado } from '../../lib/auth';
 import FlyerPagina from '../../components/FlyerPagina';
+import ContaVisita from '../../components/ContaVisita';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,5 +32,5 @@ export const metadata = {
 
 export default function Flyer() {
   if (!consoleLigado()) notFound();
-  return <FlyerPagina />;
+  return <><ContaVisita pagina="flyer" /><FlyerPagina /></>;
 }
