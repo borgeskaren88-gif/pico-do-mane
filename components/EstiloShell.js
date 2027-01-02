@@ -41,6 +41,7 @@ export default function EstiloShell() {
 .pos-overlay{display:block;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:55}
 .pos-topbar{display:flex;align-items:center;gap:12px;padding:calc(12px + env(safe-area-inset-top)) 16px 12px;border-bottom:1px solid ${C.hair};position:sticky;top:0;background:${C.barBg};backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);z-index:10}
 }
+@media (max-width:430px){.pos-marca{display:none}}
 `}</style>
   );
 }
